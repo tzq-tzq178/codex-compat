@@ -1,0 +1,97 @@
+/**
+ * JSON report.
+ *
+ * The envelope is already redacted upstream, so this renderer has exactly one
+ * job: emit it in a stable, diffable shape. Reports get committed as CI
+ * artefacts and compared between runs, so key order must not depend on object
+ * literal order, and there must be no trailing whitespace anywhere.
+ */
+
+import type { ReportEnvelope } from '../types.js';
+
+/** Rebuild the envelope with a fixed key order at every level. */
+function ordered(envelope: ReportEnvelope): unknown {
+  const counters = envelope.counters;
+  const endpoint = envelope.endpoint;
+  const verdict = envelope.verdict;
+  const tool = envelope.tool;
+
+  return {
+    schemaVersion: envelope.schemaVersion,
+    tool: { name: tool.name, version: tool.version },
+    generatedAt: envelope.generatedAt,
+    model: envelope.model,
+    mode: envelope.mode,
+    endpoint: {
+      display: endpoint.display,
+      normalized: endpoint.normalized,
+      class: endpoint.class,
+      notes: endpoint.notes,
+    },
+    verdict: {
+      level: verdict.level,
+      protocolCeiling: verdict.protocolCeiling,
+      realCliTested: verdict.realCliTested,
+      warnings: verdict.warnings,
+      criticalFailures: verdict.criticalFailures,
+      reasons: verdict.reasons,
+    },
+    scenarios: envelope.scenarios.map((scenario) => ({
+      id: scenario.id,
+      title: scenario.title,
+      status: scenario.status,
+      requests: scenario.requests,
+      ...(scenario.skippedReason ? { skippedReason: scenario.skippedReason } : {}),
+      ...(scenario.modes
+        ? { modes: scenario.modes.map((mode) => ({ id: mode.id, title: mode.title, status: mode.status, assertionIds: mode.assertionIds })) }
+        : {}),
+    })),
+    assertions: envelope.assertions.map((assertion) => ({
+      id: assertion.id,
+      scenario: assertion.scenario,
+      name: assertion.name,
+      level: assertion.level,
+      status: assertion.status,
+      expected: assertion.expected,
+      actual: assertion.actual,
+      evidence: assertion.evidence,
+      ...(assertion.httpStatus === undefined ? {} : { httpStatus: assertion.httpStatus }),
+      ...(assertion.fixId ? { fixId: assertion.fixId } : {}),
+    })),
+    fixes: envelope.fixes.map((fix) => ({
+      id: fix.id,
+      title: fix.title,
+      action: fix.action,
+      confidence: fix.confidence,
+      appliesTo: fix.appliesTo,
+      triggeredBy: fix.triggeredBy,
+    })),
+    scope: {
+      endpointType: envelope.scope.endpointType,
+      tested: envelope.scope.tested,
+      notTested: envelope.scope.notTested,
+      cliSmoke: envelope.scope.cliSmoke
+        ? {
+            attempted: envelope.scope.cliSmoke.attempted,
+            ok: envelope.scope.cliSmoke.ok,
+            cliVersion: envelope.scope.cliSmoke.cliVersion,
+            model: envelope.scope.cliSmoke.model,
+            configDir: envelope.scope.cliSmoke.configDir,
+            notes: envelope.scope.cliSmoke.notes,
+          }
+        : null,
+    },
+    counters: {
+      requests: counters.requests,
+      maxRequests: counters.maxRequests,
+      timeouts: counters.timeouts,
+      skippedScenarios: counters.skippedScenarios,
+    },
+    // Only ever present when --include-raw-snippets was passed explicitly.
+    ...(envelope.rawSnippets ? { rawSnippets: envelope.rawSnippets } : {}),
+  };
+}
+
+export function renderJson(envelope: ReportEnvelope): string {
+  return `${JSON.stringify(ordered(envelope), null, 2)}\n`;
+}

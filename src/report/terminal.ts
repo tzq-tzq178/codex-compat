@@ -1,0 +1,255 @@
+/**
+ * Terminal report.
+ *
+ * This is the shape most users will actually see, so it is ordered the way a
+ * person reads a smoke test: what was tested, what the verdict is, which
+ * scenario broke, then the evidence and the suggested fix. Everything is
+ * column-aligned using display width so evidence containing CJK text does not
+ * shear the table apart.
+ */
+
+import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
+import { computeCoverage } from '../verdict.js';
+import {
+  createPalette,
+  displayWidth,
+  padRight,
+  STATUS_GLYPH,
+  STATUS_WORD,
+  truncate,
+  VERDICT_WORD,
+  wrap,
+  type Palette,
+} from './shared.js';
+
+export interface TerminalOptions {
+  /** Absolute maximum line width; long evidence wraps rather than overflows. */
+  width?: number;
+  color?: boolean;
+  /** Print every assertion instead of only failures and warnings. */
+  verbose?: boolean;
+}
+
+const GUTTER = '  ';
+
+function statusColor(palette: Palette, status: Status): string {
+  if (!palette.enabled) return '';
+  switch (status) {
+    case 'pass':
+      return palette.green;
+    case 'warn':
+      return palette.yellow;
+    case 'fail':
+      return palette.red;
+    default:
+      return palette.dim;
+  }
+}
+
+function mark(palette: Palette, status: Status): string {
+  return `${statusColor(palette, status)}${STATUS_GLYPH[status]}${palette.reset}`;
+}
+
+function verdictColor(palette: Palette, level: ReportEnvelope['verdict']['level']): string {
+  if (!palette.enabled) return '';
+  return level === 'NOT-READY' ? palette.red : level === 'RESPONSES-COMPATIBLE' ? palette.green : palette.cyan;
+}
+
+function table(
+  headers: string[],
+  rows: string[][],
+  aligns: Array<'left' | 'right'>,
+): string[] {
+  const widths = headers.map((header, index) => {
+    const cellWidths = rows.map((row) => displayWidth(row[index] ?? ''));
+    return Math.max(displayWidth(header), ...cellWidths);
+  });
+  const render = (cells: string[]) =>
+    GUTTER +
+    cells
+      .map((value, index) => {
+        const target = widths[index] ?? 0;
+        return aligns[index] === 'right'
+          ? ' '.repeat(Math.max(0, target - displayWidth(value))) + value
+          : padRight(value, target);
+      })
+      .join('  ')
+      .trimEnd();
+  const lines = [render(headers)];
+  lines.push(GUTTER + widths.map((width) => '─'.repeat(width)).join('  '));
+  for (const row of rows) lines.push(render(row));
+  return lines;
+}
+
+function scenarioTable(envelope: ReportEnvelope, palette: Palette): string[] {
+  const rows = envelope.scenarios.map((scenario) => {
+    const coverage = computeCoverage([scenario], scenario.assertions);
+    return [
+      scenario.id,
+      truncate(scenario.title, 34),
+      scenario.status === 'skipped' ? 'SKIPPED' : scenario.status.toUpperCase(),
+      `${coverage.passed}/${coverage.warned}/${coverage.failed}/${coverage.skipped}`,
+      String(scenario.requests),
+    ];
+  });
+  const totalCoverage = computeCoverage(envelope.scenarios, envelope.assertions);
+  rows.push([
+    '—',
+    'total',
+    '',
+    `${totalCoverage.passed}/${totalCoverage.warned}/${totalCoverage.failed}/${totalCoverage.skipped}`,
+    String(envelope.counters.requests),
+  ]);
+  const lines = table(['#', 'scenario', 'result', 'p/w/f/s', 'req'], rows, ['left', 'left', 'left', 'left', 'right']);
+  // Colour the result column without breaking alignment: the glyph is already
+  // padded, so re-colouring only the cell text keeps the columns intact.
+  return lines.map((line) => {
+    if (!palette.enabled) return line;
+    for (const scenario of envelope.scenarios) {
+      const status = scenario.status === 'skipped' ? 'skip' : scenario.status === 'pass' ? 'pass' : 'fail';
+      const token = scenario.status === 'skipped' ? 'SKIPPED' : scenario.status.toUpperCase();
+      const index = line.indexOf(token);
+      if (index >= 0 && line.includes(scenario.id)) {
+        return line.slice(0, index) + statusColor(palette, status) + token + palette.reset + line.slice(index + token.length);
+      }
+    }
+    return line;
+  });
+}
+
+function assertionLines(
+  assertions: AssertionResult[],
+  palette: Palette,
+  width: number,
+  verbose: boolean,
+): string[] {
+  const lines: string[] = [];
+  const shown = verbose ? assertions : assertions.filter((assertion) => assertion.status === 'fail' || assertion.status === 'warn');
+  if (shown.length === 0) {
+    lines.push(`${GUTTER}${palette.dim}no failures or warnings; ${assertions.length} assertion(s) passed or were skipped${palette.reset}`);
+    return lines;
+  }
+  for (const assertion of shown) {
+    const head = `${mark(palette, assertion.status)} ${padRight(assertion.id, 30)} ${palette.dim}${STATUS_WORD[assertion.status]} ${assertion.level}${palette.reset}`;
+    lines.push(`${GUTTER}${head}`);
+    const bodyWidth = Math.max(24, width - GUTTER.length - 4);
+    for (const column of [
+      ['expected', assertion.expected],
+      ['actual  ', assertion.actual],
+      ['evidence', assertion.evidence],
+    ] as Array<[string, string]>) {
+      const [label, value] = column;
+      if (value.trim() === '' || (label.trim() === 'evidence' && assertion.status === 'pass')) continue;
+      const wrapped = wrap(value.replace(/[\r\n]+/g, ' ⏎ '), bodyWidth, 12);
+      for (const [index, piece] of wrapped.entries()) {
+        const prefix = index === 0 ? `${palette.dim}${label}${palette.reset}` : ' '.repeat(label.length);
+        lines.push(`${GUTTER}  ${prefix}  ${piece}`);
+      }
+    }
+  }
+  return lines;
+}
+
+function scenarioDetail(
+  scenario: ScenarioResult,
+  palette: Palette,
+  width: number,
+  verbose: boolean,
+): string[] {
+  const lines: string[] = [];
+  if (scenario.skippedReason) {
+    lines.push(`${GUTTER}${palette.yellow}skipped:${palette.reset} ${scenario.skippedReason}`);
+  }
+  if (scenario.modes && scenario.modes.length > 0) {
+    const rows = scenario.modes.map((mode) => [
+      mode.id,
+      truncate(mode.title, 40),
+      mode.status === 'pass' ? 'PASS' : mode.status === 'fail' ? 'FAIL' : 'SKIP',
+    ]);
+    lines.push(...table(['continuation', 'covers', 'result'], rows, ['left', 'left', 'left']));
+  }
+  lines.push(...assertionLines(scenario.assertions.filter((assertion) => assertion.scenario === scenario.id), palette, width, verbose));
+  return lines;
+}
+
+export function renderTerminal(envelope: ReportEnvelope, options: TerminalOptions = {}): string {
+  const width = Math.max(60, Math.min(options.width ?? 110, 200));
+  const palette = createPalette(options.color === true);
+  const verbose = options.verbose === true;
+  const lines: string[] = [];
+
+  const level = VERDICT_WORD[envelope.verdict.level];
+  lines.push(
+    `${palette.bold}codex-compat${palette.reset} ${palette.dim}${envelope.tool.version} · ${envelope.generatedAt}${palette.reset}`,
+  );
+  lines.push(
+    `${GUTTER}${palette.dim}endpoint${palette.reset}  ${truncate(envelope.endpoint.display, width - 12)}` +
+      `${envelope.mode === 'mock' ? ` ${palette.dim}(bundled fake endpoint)${palette.reset}` : ''}`,
+  );
+  lines.push(`${GUTTER}${palette.dim}model   ${palette.reset}  ${envelope.model}`);
+  if (envelope.endpoint.notes.length > 0) {
+    for (const note of wrap(envelope.endpoint.notes.join(' · '), width - GUTTER.length - 3, 0)) {
+      lines.push(`${GUTTER}${palette.yellow}note${palette.reset}     ${note}`);
+    }
+  }
+  lines.push('');
+  lines.push(`${GUTTER}${palette.bold}VERDICT ${verdictColor(palette, envelope.verdict.level)}${level}${palette.reset}`);
+  for (const reason of envelope.verdict.reasons) {
+    for (const [index, piece] of wrap(reason, width - 10, 0).entries()) {
+      lines.push(`${GUTTER}${index === 0 ? '  why  ' : '       '} ${piece}`);
+    }
+  }
+  if (envelope.verdict.protocolCeiling !== envelope.verdict.level) {
+    lines.push(
+      `${GUTTER}${palette.dim}protocol-only evidence can justify at most ${VERDICT_WORD[envelope.verdict.protocolCeiling]}${palette.reset}`,
+    );
+  }
+  lines.push('');
+
+  lines.push(`${palette.bold}Scenarios${palette.reset}`);
+  lines.push(...scenarioTable(envelope, palette));
+  lines.push(
+    `${GUTTER}${palette.dim}p = pass, w = warn, f = critical fail, s = skip (not applicable, not counted as pass)${palette.reset}`,
+  );
+  lines.push('');
+
+  for (const scenario of envelope.scenarios) {
+    const interesting = scenario.status !== 'pass' || (scenario.modes ?? []).some((mode) => mode.status !== 'pass');
+    const assertions = scenario.assertions.filter((assertion) => assertion.scenario === scenario.id);
+    const noteworthy = verbose || assertions.some((assertion) => assertion.status === 'fail' || assertion.status === 'warn');
+    if (!interesting && !noteworthy) continue;
+    lines.push(
+      `${palette.bold}${scenario.id} — ${scenario.title}${palette.reset}` +
+        ` ${statusColor(palette, scenario.status === 'pass' ? 'pass' : scenario.status === 'skipped' ? 'skip' : 'fail')}` +
+        `${scenario.status.toUpperCase()}${palette.reset}`,
+    );
+    lines.push(...scenarioDetail(scenario, palette, width, verbose));
+    lines.push('');
+  }
+
+  if (envelope.fixes.length > 0) {
+    lines.push(`${palette.bold}Suggested fixes${palette.reset}`);
+    for (const fix of envelope.fixes) {
+      lines.push(`${GUTTER}${palette.cyan}${fix.id}${palette.reset} ${fix.title} ${palette.dim}[${fix.confidence}]${palette.reset}`);
+      for (const piece of wrap(fix.action, width - GUTTER.length - 4, 0)) lines.push(`${GUTTER}  ${piece}`);
+      lines.push(
+        `${GUTTER}  ${palette.dim}applies to: ${fix.appliesTo.join(', ') || 'unknown'} · triggered by: ${fix.triggeredBy.join(', ') || '—'}${palette.reset}`,
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push(`${palette.bold}Scope${palette.reset}`);
+  lines.push(`${GUTTER}${palette.green}tested  ${palette.reset}  ${envelope.scope.tested.length} item(s)`);
+  for (const item of envelope.scope.tested) lines.push(`${GUTTER}    · ${item}`);
+  lines.push(`${GUTTER}${palette.dim}untested${palette.reset}  ${envelope.scope.notTested.length} item(s)`);
+  for (const item of envelope.scope.notTested) lines.push(`${GUTTER}${palette.dim}    · ${item}${palette.reset}`);
+  lines.push('');
+
+  lines.push(
+    `${GUTTER}${palette.dim}requests ${envelope.counters.requests}/${envelope.counters.maxRequests} · ` +
+      `timeouts ${envelope.counters.timeouts} · skipped scenarios ${envelope.counters.skippedScenarios}${palette.reset}`,
+  );
+  lines.push(`${GUTTER}${palette.dim}third-party tool, not affiliated with OpenAI${palette.reset}`);
+  return `${lines.join('\n')}\n`;
+}

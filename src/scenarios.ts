@@ -48,6 +48,25 @@ export interface ScenarioDefinition {
   id: ScenarioId;
   title: string;
   goal: string;
+  /**
+   * Trace names this scenario replays against the endpoint under test.
+   *
+   * Named rather than positional on purpose: the fixture files also carry
+   * *extended* traces (an empty answer, a minimal-event stream, a two-call
+   * response, a nonexistent-model probe) which exist so the collectors and the
+   * unit tests can be pointed at those shapes. Indexing `traces[1]` would
+   * silently start testing a different shape the moment the generator reorders
+   * a file, and would also put those extra requests on the wire.
+   *
+   * The budget arithmetic: a=1, b=1, c=1, d=3, e=1 is seven requests, which is
+   * what the default `maxRequests` of 8 is sized around. The extended traces
+   * are deliberately *not* replayed live: shapes like "the gateway lost the
+   * call_id" or "the stream ended without a terminal event" cannot be requested
+   * from a healthy endpoint, so testing them over the wire would test the mock
+   * rather than the endpoint. They are exercised by the mock fail modes and by
+   * the unit tests instead.
+   */
+  liveTraces: string[];
 }
 
 export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
@@ -55,28 +74,60 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
     id: 'a',
     title: 'Non-streaming text',
     goal: 'A plain request returns a well-formed Responses envelope with usable assistant text, and an empty answer is reported as empty rather than broken.',
+    liveTraces: ['a1-non-stream-text'],
   },
   {
     id: 'b',
     title: 'Streaming text',
     goal: 'An SSE stream is framed correctly, opens with response.created, ends with a terminal event, survives a UTF-8 split across chunks, and assembles deltas losslessly.',
+    liveTraces: ['b1-stream-text-full-events'],
   },
   {
     id: 'c',
     title: 'Tool call',
     goal: 'A forced tool call produces a function_call item carrying a name, a call_id and JSON arguments assembled from deltas.',
+    liveTraces: ['c1-single-tool-call'],
   },
   {
     id: 'd',
     title: 'Tool round trip',
     goal: 'A function_call_output can be fed back, both with previous_response_id and as a stateless replay of the input array, with each style reported separately.',
+    liveTraces: ['d0-first-leg-tool-call', 'd1-stateful-continuation', 'd2-stateless-continuation'],
   },
   {
     id: 'e',
     title: 'Error shapes',
     goal: 'Rejected requests come back as classified 4xx JSON error envelopes, and an error body never echoes the credential back.',
+    liveTraces: ['e1-bad-request'],
   },
 ];
+
+export type LiveTraceSelection = { ok: true; traces: FixtureScenario[] } | { ok: false; reason: string };
+
+/** The traces this scenario replays for real, in declaration order. */
+export function selectLiveTraces(definition: ScenarioDefinition, traces: FixtureScenario[]): LiveTraceSelection {
+  const selected: FixtureScenario[] = [];
+  const missing: string[] = [];
+  for (const name of definition.liveTraces) {
+    const found = traces.find((trace) => trace.name === name);
+    if (found) selected.push(found);
+    else missing.push(name);
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason:
+        `scenario-${definition.id}.json does not carry the trace(s) this scenario needs: ${missing.join(', ')}. ` +
+        'Regenerate the fixtures with `node scripts/make-fixtures.mjs`.',
+    };
+  }
+  return { ok: true, traces: selected };
+}
+
+/** Traces present in the fixture but not part of the live replay. Tests use these directly. */
+export function extendedTraces(definition: ScenarioDefinition, traces: FixtureScenario[]): FixtureScenario[] {
+  return traces.filter((trace) => !definition.liveTraces.includes(trace.name));
+}
 
 /** Execution order. Scenarios are independent; order only affects budget allocation. */
 export const SCENARIO_ORDER: ScenarioId[] = [...SCENARIOS];
@@ -90,18 +141,21 @@ export function scenarioDefinition(id: ScenarioId): ScenarioDefinition {
 export async function runScenario(id: ScenarioId, traces: FixtureScenario[], context: ScenarioContext): Promise<ScenarioResult> {
   const definition = scenarioDefinition(id);
   const started = context.requestsBefore();
+  const selection = selectLiveTraces(definition, traces);
+  if (!selection.ok) return skippedResult(id, definition.title, selection.reason, started, context);
+  const live = selection.traces;
   try {
     switch (id) {
       case 'a':
-        return await scenarioA(traces, context, definition, started);
+        return await scenarioA(live, context, definition, started);
       case 'b':
-        return await scenarioB(traces, context, definition, started);
+        return await scenarioB(live, context, definition, started);
       case 'c':
-        return await scenarioC(traces, context, definition, started);
+        return await scenarioC(live, context, definition, started);
       case 'd':
-        return await scenarioD(traces, context, definition, started);
+        return await scenarioD(live, context, definition, started);
       case 'e':
-        return await scenarioE(traces, context, definition, started);
+        return await scenarioE(live, context, definition, started);
       default:
         return skippedResult(id, definition.title, `scenario "${id}" is declared but not implemented`, started, context);
     }
@@ -449,6 +503,12 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
     collector.tagHttpStatus(beforeParallel, parallelCapture.status);
     const parallelRun = slice(collector, beforeParallel);
     modes.push({ id: 'c/parallel', title: 'Two tool calls in one response', status: parallelRun.failed ? 'fail' : 'pass', assertionIds: parallelRun.ids });
+  } else {
+    // The single-tool live trace asks for `parallel_tool_calls: false`, so the
+    // multi-call shape is genuinely not applicable here rather than untested.
+    // Skipping keeps the id exercised without inventing a warning that would
+    // read as a defect on every clean run.
+    collector.skip('C-MULTI-TOOL', 'this run issued a single-call request; the two-call shape is replayed by the extended fixture in the unit tests');
   }
 
   // Scope statement, not a measurement: kept as a warning so a PASS here can

@@ -22,10 +22,16 @@ export interface Limits {
 }
 
 export const DEFAULT_LIMITS: Limits = {
-  // The full suite spends 11 requests (a:2, b:2, c:2, d:3, e:2) plus one spare.
-  // Deliberately finite: a run against a paid endpoint has to be cheap by
-  // default, and raising it is one flag away (--max-requests).
-  maxRequests: 12,
+  // The live suite spends exactly 7 requests: a:1, b:1, c:1, d:3 (one
+  // continuation per supported style), e:1. The extended fixture shapes (empty
+  // output, minimal event stream, two calls in one response, unknown model) are
+  // deliberately not requested over the wire — a healthy endpoint cannot be
+  // asked to produce a truncated stream or a lost call_id on command, so those
+  // shapes are covered by the mock fail modes and the unit tests instead.
+  // Deliberately finite, with one request of headroom: a run against a paid
+  // endpoint has to be cheap by default, and raising it is one flag away
+  // (--max-requests).
+  maxRequests: 8,
   timeoutMs: 30_000,
   maxResponseBytes: 2 * 1024 * 1024,
   maxRedirects: 3,
