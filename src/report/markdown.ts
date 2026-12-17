@@ -9,7 +9,7 @@
 
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
-import { STATUS_WORD, VERDICT_WORD } from './shared.js';
+import { STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, ' +
@@ -39,8 +39,9 @@ function assertionTable(assertions: AssertionResult[]): string[] {
   return rows;
 }
 
-function scenarioBlock(scenario: ScenarioResult): string[] {
-  const coverage = computeCoverage([scenario], scenario.assertions);
+function scenarioBlock(envelope: ReportEnvelope, scenario: ScenarioResult): string[] {
+  const own = assertionsFor(envelope, scenario);
+  const coverage = computeCoverage([scenario], own);
   const lines: string[] = [];
   lines.push(`### ${scenario.id} — ${scenario.title} (${scenario.status.toUpperCase()})`);
   lines.push('');
@@ -60,9 +61,9 @@ function scenarioBlock(scenario: ScenarioResult): string[] {
     }
     lines.push('');
   }
-  lines.push(...assertionTable(scenario.assertions));
+  lines.push(...assertionTable(own));
   lines.push('');
-  const failing = scenario.assertions.filter((assertion) => assertion.status === 'fail');
+  const failing = own.filter((assertion) => assertion.status === 'fail');
   if (failing.length > 0) {
     lines.push('Evidence for failures:', '');
     for (const assertion of failing) {
@@ -115,7 +116,7 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   lines.push('| # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |');
   lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const scenario of envelope.scenarios) {
-    const sc = computeCoverage([scenario], scenario.assertions);
+    const sc = coverageFor(envelope, scenario);
     lines.push(
       `| ${scenario.id} | ${cell(scenario.title)} | ${scenario.status.toUpperCase()} | ${sc.passed} | ` +
         `${sc.warned} | ${sc.failed} | ${sc.skipped} | ${scenario.requests} |`,
@@ -202,7 +203,7 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   lines.push('## Assertion detail');
   lines.push('');
   for (const scenario of envelope.scenarios) {
-    lines.push(...scenarioBlock(scenario));
+    lines.push(...scenarioBlock(envelope, scenario));
   }
 
   if (envelope.rawSnippets && envelope.rawSnippets.length > 0) {

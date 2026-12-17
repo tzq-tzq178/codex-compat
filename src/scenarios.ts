@@ -5,7 +5,7 @@ import { SCENARIOS, type ScenarioId } from './constants.js';
 import type { HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
 import { Runner, RunnerError } from './runner.js';
 import { Redactor } from './security/redact.js';
-import type { Limits } from './security/limits.js';
+import { BudgetExceededError, type Limits } from './security/limits.js';
 import type { FixtureScenario } from './types.js';
 
 /**
@@ -156,6 +156,15 @@ export function scenarioDefinition(id: ScenarioId): ScenarioDefinition {
   return found;
 }
 
+/**
+ * Prefix every "we could not afford to ask" reason with this.
+ *
+ * The verdict layer and the CLI both need to tell a budget stop apart from a
+ * scenario that genuinely could not run on a technicality, and both do it from
+ * this one marker rather than from a status flag, so the two cannot disagree.
+ */
+export const BUDGET_STOP_PREFIX = 'budget: ';
+
 export async function runScenario(id: ScenarioId, traces: FixtureScenario[], context: ScenarioContext): Promise<ScenarioResult> {
   const definition = scenarioDefinition(id);
   const started = context.requestsBefore();
@@ -178,6 +187,13 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
         return skippedResult(id, definition.title, `scenario "${id}" is declared but not implemented`, started, context);
     }
   } catch (error) {
+    // Running out of request budget is not evidence about the endpoint. The
+    // scenario never finished asking its questions, so it is recorded as
+    // skipped with the reason attached: the verdict then treats "we could not
+    // afford to ask" as a gap in coverage, not as a defect in a gateway.
+    if (error instanceof BudgetExceededError || (error instanceof RunnerError && error.kind === 'budget')) {
+      return skippedResult(id, definition.title, `${BUDGET_STOP_PREFIX}${error.message}`, started, context);
+    }
     const reason = error instanceof RunnerError ? `${error.kind}: ${error.message}` : `unexpected failure: ${(error as Error).message}`;
     return {
       id,

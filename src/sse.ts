@@ -38,17 +38,23 @@ export class SseParser {
   end(): SseFrame[] {
     this.buffer += this.decoder.decode();
     const frames = this.drain(true);
-    if (this.buffer.trim().length > 0) {
+    const leftover = this.buffer;
+    this.buffer = '';
+    if (leftover.trim().length > 0) {
       this.issues.push({
         kind: 'truncated',
-        detail: `stream ended with ${this.buffer.length} unconsumed character(s) inside an unterminated frame`,
+        detail: `stream ended with ${leftover.length} unconsumed character(s) inside an unterminated frame`,
       });
+      // A final frame is allowed to skip its blank-line terminator. The last
+      // line belongs to the field set the drain already collected, so it has to
+      // go through feedLine — re-parsing it standalone would drop the `event:`
+      // line that arrived on an earlier, complete line.
+      frames.push(...this.feedLine(leftover.replace(/\r$/, ''), true));
     }
-    if (this.buffer.length > 0) {
-      const leftover = this.parseFrame(this.buffer.replace(/\r?\n$/, ''), true);
-      if (leftover) frames.push(leftover);
-      this.buffer = '';
-    }
+    // Whatever is pending belongs to the last frame either way: a stream that
+    // ends right after a newline still owes us that frame.
+    const final = this.flushPending(true);
+    if (final) frames.push(final);
     return frames;
   }
 
@@ -134,13 +140,13 @@ export class SseParser {
     return [];
   }
 
-  private flushPending(): SseFrame | null {
+  private flushPending(atEnd = false): SseFrame | null {
     const pending = this.pending;
     this.pending = { dataLines: [], comments: [], rawLines: [] };
     if (pending.dataLines.length === 0 && pending.comments.length === 0 && !pending.event && !pending.id) {
       return null; // blank padding
     }
-    return this.parseFrame(pending.rawLines.join('\n'), false, pending);
+    return this.parseFrame(pending.rawLines.join('\n'), atEnd, pending);
   }
 
   private parseFrame(

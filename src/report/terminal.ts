@@ -11,6 +11,8 @@
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
 import {
+  assertionsFor,
+  coverageFor,
   createPalette,
   displayWidth,
   padRight,
@@ -83,7 +85,7 @@ function table(
 
 function scenarioTable(envelope: ReportEnvelope, palette: Palette): string[] {
   const rows = envelope.scenarios.map((scenario) => {
-    const coverage = computeCoverage([scenario], scenario.assertions);
+    const coverage = coverageFor(envelope, scenario);
     return [
       scenario.id,
       truncate(scenario.title, 34),
@@ -151,6 +153,7 @@ function assertionLines(
 }
 
 function scenarioDetail(
+  envelope: ReportEnvelope,
   scenario: ScenarioResult,
   palette: Palette,
   width: number,
@@ -168,7 +171,7 @@ function scenarioDetail(
     ]);
     lines.push(...table(['continuation', 'covers', 'result'], rows, ['left', 'left', 'left']));
   }
-  lines.push(...assertionLines(scenario.assertions.filter((assertion) => assertion.scenario === scenario.id), palette, width, verbose));
+  lines.push(...assertionLines(assertionsFor(envelope, scenario), palette, width, verbose));
   return lines;
 }
 
@@ -215,7 +218,7 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
 
   for (const scenario of envelope.scenarios) {
     const interesting = scenario.status !== 'pass' || (scenario.modes ?? []).some((mode) => mode.status !== 'pass');
-    const assertions = scenario.assertions.filter((assertion) => assertion.scenario === scenario.id);
+    const assertions = assertionsFor(envelope, scenario);
     const noteworthy = verbose || assertions.some((assertion) => assertion.status === 'fail' || assertion.status === 'warn');
     if (!interesting && !noteworthy) continue;
     lines.push(
@@ -223,7 +226,7 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
         ` ${statusColor(palette, scenario.status === 'pass' ? 'pass' : scenario.status === 'skipped' ? 'skip' : 'fail')}` +
         `${scenario.status.toUpperCase()}${palette.reset}`,
     );
-    lines.push(...scenarioDetail(scenario, palette, width, verbose));
+    lines.push(...scenarioDetail(envelope, scenario, palette, width, verbose));
     lines.push('');
   }
 

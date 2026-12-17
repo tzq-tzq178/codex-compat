@@ -7,7 +7,8 @@
  * terminal renderer and in tests.
  */
 
-import type { Status, VerdictLevel } from '../types.js';
+import type { AssertionResult, ReportEnvelope, ScenarioResult, Status, VerdictLevel } from '../types.js';
+import { computeCoverage, type Coverage } from '../verdict.js';
 
 /**
  * Ranges whose characters occupy two terminal cells. Not a full Unicode East
@@ -15,6 +16,25 @@ import type { Status, VerdictLevel } from '../types.js';
  * CJK, Hangul, fullwidth forms, and emoji. Anything else counts as one cell,
  * which is the safe direction (a slightly wide column beats a broken table).
  */
+/**
+ * The assertions that belong to one scenario.
+ *
+ * In memory a ScenarioResult carries its own list. A report read back from JSON
+ * does not: there, `scenarios` are summary rows and every assertion is stored
+ * once, flat, at the top level (see report/json.ts). Deriving the per-scenario
+ * view from that flat list is what lets a JSON report be rendered again, and it
+ * keeps the JSON from carrying the same assertion twice.
+ */
+export function assertionsFor(envelope: ReportEnvelope, scenario: ScenarioResult): AssertionResult[] {
+  if (Array.isArray(scenario.assertions)) return scenario.assertions;
+  return envelope.assertions.filter((assertion) => assertion.scenario === scenario.id);
+}
+
+/** Per-scenario coverage that also works on a report re-read from JSON. */
+export function coverageFor(envelope: ReportEnvelope, scenario: ScenarioResult): Coverage {
+  return computeCoverage([scenario], assertionsFor(envelope, scenario));
+}
+
 const WIDE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x1100, 0x115f],
   [0x2e80, 0x303e],

@@ -30,7 +30,7 @@ import { allFixes, fixesForFailures } from './fixes.js';
 import { MockEndpoint, buildQueues } from './mock/server.js';
 import { renderReport, reportFileName } from './report/index.js';
 import { Runner } from './runner.js';
-import { runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
+import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
 import { Redactor } from './security/redact.js';
 import { UrlPolicyError, endpointTypeLabel } from './security/url-policy.js';
@@ -274,7 +274,11 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   if (registry.unknown.length > 0) {
     warn(`internal: assertion id(s) emitted outside the registry: ${registry.unknown.join(', ')}`);
   }
-  const budgetExhausted = budget.remaining === 0 && results.some((result) => result.status === 'skipped');
+  // A budget stop is recognised from the reason a scenario was skipped, not
+  // from its status: a scenario can also be skipped for reasons that have
+  // nothing to do with the budget ("stateless style not advertised").
+  const budgetExhausted =
+    budget.remaining === 0 && results.some((result) => (result.skippedReason ?? '').startsWith(BUDGET_STOP_PREFIX));
   const verdict = computeVerdict({
     scenarios: results,
     assertions,

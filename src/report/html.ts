@@ -10,7 +10,7 @@
 
 import type { AssertionResult, ReportEnvelope, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
-import { STATUS_WORD, VERDICT_WORD } from './shared.js';
+import { STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, or an ' +
@@ -115,7 +115,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
 
   const scenarioRows = envelope.scenarios
     .map((scenario) => {
-      const sc = computeCoverage([scenario], scenario.assertions);
+      const sc = coverageFor(envelope, scenario);
       return `
       <tr>
         <td class="mono">${esc(scenario.id)}</td>
@@ -172,7 +172,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
       ${scenario.skippedReason ? `<div class="note">Skipped: ${esc(scenario.skippedReason)}</div>` : ''}
       <table>
         <thead><tr><th>ID</th><th>Level</th><th>Status</th><th>Expected</th><th>Actual</th></tr></thead>
-        <tbody>${assertionRows(scenario.assertions)}</tbody>
+        <tbody>${assertionRows(assertionsFor(envelope, scenario))}</tbody>
       </table>`,
     )
     .join('\n');

@@ -37,7 +37,7 @@ const HELP_EXCERPT_CHARS = 1200;
 const OUTPUT_EXCERPT_CHARS = 4000;
 
 /** Models are interpolated into a shell command, so only boring names are allowed. */
-const MODEL_PATTERN = /^[A-Za-z0-9._:\/-]{1,64}$/;
+const MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,64}$/;
 
 export interface CodexProbe {
   /** Command name that answered, when one did. */

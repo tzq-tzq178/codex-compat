@@ -98,7 +98,7 @@ export class Runner {
     }
 
     let currentUrl = request.url;
-    let headers: Record<string, string> = { ...request.headers };
+    const headers: Record<string, string> = { ...request.headers };
     const originAtStart = safeOrigin(currentUrl);
 
     for (let attempt = 0; attempt <= this.limits.maxRedirects; attempt += 1) {

@@ -14,8 +14,8 @@ export default defineConfig({
   splitting: false,
   shims: false,
   // fixtures/*.json are loaded at runtime from disk; they are NOT bundled.
+  // The CLI shebang lives in src/cli.ts and esbuild carries it into dist/cli.js.
+  // A `banner` here would emit it a second time, and node accepts a shebang only
+  // on line 1 — the duplicate made dist/cli.js a syntax error.
   external: [],
-  banner: {
-    js: '#!/usr/bin/env node',
-  },
 });
