@@ -134,6 +134,11 @@ address can watch the traces it replays, which is why it warns loudly and prints
 never receives a real key (the mock rejects the caller's own key). Stop it with Ctrl-C; there is no reason to
 leave it running on a shared network.
 
+`codex-smoke --detect` answers a narrower question with no endpoint at all: it reads `codex --version` and the
+CLI's own help text, prints what it found, and exits 2 when there is nothing drivable — along with how to
+install it. It never installs anything, never sends a request and never writes to `CODEX_HOME`; a real session
+runs only when you leave `--detect` off.
+
 ## Report formats and exit codes
 
 `--format terminal` (default) prints to stdout; `md`, `html` and `json` are written into `--out <dir>`.

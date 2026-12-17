@@ -39,6 +39,17 @@ const OUTPUT_EXCERPT_CHARS = 4000;
 /** Models are interpolated into a shell command, so only boring names are allowed. */
 const MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,64}$/;
 
+/**
+ * How a shell says "that command does not exist", without saying it in words.
+ *
+ * `spawnSync({ shell: true })` reports a missing binary as a *successful spawn of
+ * the shell*: cmd.exe exits 9009 (or 1) and prints "'codex' is not recognized as
+ * an internal or external command", a POSIX shell exits 127. The exit status is
+ * locale-independent; the sentence is not — a Chinese-locale cmd.exe answers
+ * "'codex' 不是内部或外部命令" — so the text is never parsed, only the code.
+ */
+const SHELL_NOT_FOUND_EXIT_CODES = new Set([126, 127, 9009]);
+
 export interface CodexProbe {
   /** Command name that answered, when one did. */
   command: string;
@@ -99,6 +110,19 @@ function excerpt(text: string, limit: number): string {
   return `${trimmed.slice(0, limit)}…`;
 }
 
+/**
+ * Is there a binary called `command` on PATH?
+ *
+ * Asked of the shell's own lookup built-in — `where` on Windows, `command -v`
+ * elsewhere — and judged by exit status alone, because that is the only part of
+ * the answer that does not change with the operator's locale.
+ */
+function commandExists(command: string): boolean {
+  const probe = process.platform === 'win32' ? `where ${command}` : `command -v ${command}`;
+  const result = runLine(probe, PROBE_TIMEOUT_MS);
+  return result.status === 0 && (result.stdout ?? '').trim().length > 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* probe                                                               */
 /* ------------------------------------------------------------------ */
@@ -116,6 +140,10 @@ function candidateCommands(): string[] {
 export function probeCodexCli(): CodexProbe {
   const notes: string[] = [];
   for (const command of candidateCommands()) {
+    if (!commandExists(command)) {
+      notes.push(`no \`${command}\` on PATH`);
+      continue;
+    }
     const versionResult = runLine(`${command} --version`, PROBE_TIMEOUT_MS);
     if (versionResult.error !== undefined && versionResult.status === null) {
       const reason = (versionResult.error as NodeJS.ErrnoException).code ?? String(versionResult.error.message);
@@ -126,7 +154,10 @@ export function probeCodexCli(): CodexProbe {
     }
     // A shell that cannot find the binary still reports through stderr/status.
     const combined = `${versionResult.stdout ?? ''}${versionResult.stderr ?? ''}`.trim();
-    if (versionResult.status !== 0 && combined === '') {
+    if (versionResult.status !== null && SHELL_NOT_FOUND_EXIT_CODES.has(versionResult.status)) {
+      notes.push(`no \`${command}\` on PATH (the shell answered \`${command} --version\`)`);
+      continue;
+    }    if (versionResult.status !== 0 && combined === '') {
       notes.push(`\`${command} --version\` produced no output and exited ${String(versionResult.status)}`);
       continue;
     }

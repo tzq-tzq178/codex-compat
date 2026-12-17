@@ -600,6 +600,7 @@ interface SmokeOptions {
   apiKeyEnv?: string;
   timeout?: string;
   out?: string;
+  detect?: boolean;
 }
 
 async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
@@ -613,12 +614,22 @@ async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
   );
   for (const note of probe.notes) warn(note);
   if (!probe.found) {
-    fail('the Codex CLI is not installed or not on PATH; install it, then rerun this command');
+    fail('the Codex CLI is not installed or not on PATH');
+    // The remediation goes to stderr with the error it belongs to: `info` writes to
+    // stdout, where it would be lost the moment anyone redirects the report stream.
+    warn('the Codex CLI is not installed; install it with `npm i -g @openai/codex` (https://github.com/openai/codex) and rerun this command');
     return EXIT_UNUSABLE;
   }
   if (!probe.drivable) {
     fail('the installed CLI does not expose the subcommand shape this probe understands; refusing to guess flags');
     return EXIT_UNUSABLE;
+  }
+  if (options.detect) {
+    info(
+      'probe only: --detect reads `codex --version` and its help text and nothing else, so nothing was configured, ' +
+        'installed or written — rerun without --detect to drive one real session',
+    );
+    return EXIT_OK;
   }
   if (!options.baseUrl) {
     throw new ConfigError('--base-url is required: the smoke test needs an endpoint to point the CLI at');
@@ -737,6 +748,7 @@ function buildProgram(): Command {
   program
     .command('codex-smoke')
     .description('detect the Codex CLI and drive one real text-only session against an endpoint')
+    .option('--detect', 'only probe for the Codex CLI and report; sends nothing and needs no --base-url')
     .option('--base-url <url>', 'endpoint to point the CLI at (required)')
     .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
     .option('--api-key-env <name>', 'environment variable holding the key')
