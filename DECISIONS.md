@@ -306,12 +306,18 @@ decision that belongs in this file.
 
 ## The package is ESM-only, Node ≥ 20, and `npx`-able
 
-**Decision.** `type: module`, `target: node20`, built with `tsup`, published as `@bob/codex-compat` with a
+**Decision.** `type: module`, `target: node20`, built with `tsup`, published under a scope with a
 `codex-compat` bin.
 
 **Why.** The audience is people who will run one command to find out whether their gateway works, and then
 possibly import the library. Shipping both formats doubles the surface for no benefit here, and Node 20 is the
 floor where the HTTP and stream primitives used here are stable.
+
+**Open, and it needs the maintainer.** The bare name `codex-compat` is already taken on npm — published and
+maintained by `cosmicfish` — so this package cannot ship under it, and `@bob/codex-compat` in the README, the
+CHANGELOG, `docs/` and this file is a placeholder rather than a decision. The scope and the final name have to come
+from the maintainer (B1 in the review work order); until then the documents keep one obvious placeholder instead of
+inventing a name that the publish step would contradict.
 
 **Consequence.** A dual-format build is listed in `ROADMAP.md`, not implemented. The shebang lives in exactly
 one place (`src/cli.ts`), because `tsup` adding a second one produced a `dist/cli.js` whose first line was a

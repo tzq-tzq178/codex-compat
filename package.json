@@ -50,6 +50,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run build",
+    "inventory": "node scripts/inventory.mjs",
     "demo": "tsx src/cli.ts check --mock pass --format terminal",
     "demo:fail": "tsx src/cli.ts check --mock fail-missing-events --format terminal"
   },

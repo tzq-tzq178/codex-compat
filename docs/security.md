@@ -45,8 +45,8 @@ Masking is value-based first and pattern-based second:
 
 | Layer | Behaviour |
 | --- | --- |
-| Literal secrets | registered verbatim (the resolved key); values shorter than 6 characters are ignored |
-| Secret patterns | 11 patterns: `sk-...`, `sk-ant-...`, `Bearer ...`, `Basic ...`, JWT triples, AWS `AKIA`/`ASIA`, GCP `AIza`, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, Slack `xox[abprs]-`, PEM private-key blocks, and JSON `"api_key"`/`"token"`/`"secret"`/`"password"`/`"authorization"` fields |
+| Literal secrets | registered verbatim (the resolved key); values shorter than 6 characters are ignored (`src/security/redact.ts:79`) |
+| Secret patterns | 11 patterns (`SECRET_PATTERNS` in `src/security/redact.ts`): `sk-...`, `sk-ant-...`, `Bearer ...`, `Basic ...`, JWT triples, AWS `AKIA`/`ASIA`, GCP `AIza`, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, Slack `xox[abprs]-`, PEM private-key blocks, and JSON `"api_key"`/`"token"`/`"secret"`/`"password"`/`"authorization"` fields |
 | Headers | any of `authorization`, `proxy-authorization`, `api-key`, `x-api-key`, `openai-api-key`, `cookie`, `set-cookie`, `x-auth-token`, `x-access-token`, `x-forwarded-authorization` has its value replaced |
 | JSON bodies | keys matching a credential-ish pattern are replaced; the tree is walked to depth 12 |
 | URLs | userinfo is replaced, sensitive query parameter names are replaced, and the endpoint host becomes `[REDACTED-HOST]` — except a loopback host, which names nobody and is left readable so the sample reports stay legible |

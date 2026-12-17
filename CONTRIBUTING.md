@@ -13,7 +13,8 @@ registry.
 Requirements are deliberately boring.
 
 - **Node.js >= 20** (declared in `package.json` `engines`). CI runs the suite on
-  Node 20 and 22.
+  Node 20 and 22; development and every measurement recorded in this repository
+  were made on Node v26.13.1 / npm 11.20.0 (Windows 11).
 - npm with a committed lockfile.
 
 ```bash
