@@ -21,6 +21,7 @@
 import { Command } from 'commander';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_MODEL, REPORT_SCHEMA_VERSION, SCENARIOS, TOOL_NAME, VERSION, type ScenarioId } from './constants.js';
 import { ConfigError, MOCK_SCENARIOS, assertNoPlaintextKey, buildConfig, type MockScenarioName } from './config.js';
@@ -688,20 +689,32 @@ async function main(argv: string[]): Promise<number> {
   return typeof process.exitCode === 'number' ? process.exitCode : EXIT_OK;
 }
 
-main(process.argv.slice(2))
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((cause: unknown) => {
-    if (cause instanceof ConfigError || cause instanceof UrlPolicyError || cause instanceof FixtureError) {
-      fail(cause.message);
-    } else if (cause instanceof Error) {
-      fail(`unexpected failure: ${cause.message}`);
-      if (process.env.CODEX_COMPAT_DEBUG) process.stderr.write(`${cause.stack ?? ''}\n`);
-    } else {
-      fail(`unexpected failure: ${String(cause)}`);
-    }
-    process.exitCode = EXIT_UNUSABLE;
-  });
+/**
+ * Run only when this file *is* the process entry point. Without the guard,
+ * importing the module (tests, programmatic embedding, `import('./cli.js')`)
+ * would execute a full check run against whatever argv the importer happens to
+ * have — and `commander` would then call process.exit on a parse error, killing
+ * the host process.
+ */
+const invokedAsEntryPoint =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (invokedAsEntryPoint) {
+  main(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((cause: unknown) => {
+      if (cause instanceof ConfigError || cause instanceof UrlPolicyError || cause instanceof FixtureError) {
+        fail(cause.message);
+      } else if (cause instanceof Error) {
+        fail(`unexpected failure: ${cause.message}`);
+        if (process.env.CODEX_COMPAT_DEBUG) process.stderr.write(`${cause.stack ?? ''}\n`);
+      } else {
+        fail(`unexpected failure: ${String(cause)}`);
+      }
+      process.exitCode = EXIT_UNUSABLE;
+    });
+}
 
 export { buildProgram, main, EXIT_OK, EXIT_BELOW_FLOOR, EXIT_UNUSABLE };

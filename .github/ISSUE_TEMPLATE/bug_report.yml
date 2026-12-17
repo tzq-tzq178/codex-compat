@@ -1,0 +1,116 @@
+name: Bug report
+description: Something behaved differently from what the README or docs/DECISIONS.md claims.
+title: "[bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Two ground rules before you fill this in:
+
+        - **Never paste an API key.** Not a real one, not a revoked one, not a
+          "test" one. The tool is built so that a key never reaches a report; a
+          bug report is not an exception to that rule.
+        - **Paste the exit code.** It is part of the contract: `0` reached the
+          verdict floor, `1` completed below it, `2` could not run or ran out of
+          budget. "It didn't work" without the code is not diagnosable.
+
+        A report that shows what actually ran is worth more than one that
+        describes what was expected to run.
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Name and version. Include the shell if it matters.
+      placeholder: e.g. Ubuntu 24.04, Windows 11 23H2 (pwsh 7.4), macOS 15.1
+    validations:
+      required: true
+
+  - type: input
+    id: node_version
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`. Node 20 or newer is required.
+      placeholder: e.g. v20.18.1
+    validations:
+      required: true
+
+  - type: input
+    id: codex_compat_version
+    attributes:
+      label: codex-compat version
+      description: From package.json, from `npm ls @bob/codex-compat`, or from the commit SHA you built.
+      placeholder: e.g. 1.0.0 (commit a1b2c3d)
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and exit code
+      description: |
+        The exact command, verbatim, and the exit code it returned.
+        Strip the key out of the command before pasting it -- if the key was in
+        the command line at all, say so instead, because that itself is a bug.
+      placeholder: |
+        $ npx --no-install tsx src/cli.ts check --mock fail-no-tools --quiet
+        exit code: 0
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Quote the README or docs/DECISIONS.md line that led you to expect it, if you can.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What actually happened
+      description: Paste the output verbatim -- terminal report, a report file excerpt, or the stack trace.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: real_endpoint
+    attributes:
+      label: Did this involve a real endpoint?
+      description: This decides how the report can be reproduced.
+      options:
+        - No, mock only (--mock ...)
+        - No, fixtures only (--fixtures ...)
+        - Yes, loopback (self-hosted on this machine)
+        - Yes, private network (--allow-private)
+        - Yes, public endpoint (--allow-remote)
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: redacted_snippet
+    attributes:
+      label: Redacted report snippet (optional)
+      description: |
+        If a real endpoint was involved, paste the **redacted** excerpt from the
+        report -- the part where the wrong shape was judged. Do not paste raw
+        captured bodies, request headers, or anything that carries a credential.
+        This field is optional; leaving it empty is better than pasting a key.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I did not include an API key, token, or other credential in this report.
+          required: true
+        - label: The version and command above are from the run that actually failed.
+          required: true
+        - label: I have not edited the pasted output (except to remove secrets).
+          required: true

@@ -1,0 +1,85 @@
+name: Feature request
+description: Propose a new check, scenario, report field, or a change to the verdict ladder.
+title: "[feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This tool answers one question -- whether an LLM endpoint can run Codex --
+        and it answers it with a four-rung ladder. Proposals that sharpen that
+        answer are welcome; proposals that broaden the tool into something else
+        are usually out of scope, and it is fine to say so here and let the
+        maintainer decide.
+
+        Two things to know before filing:
+
+        - Every assertion has an id in `src/validators/registry.ts`, and
+          `checkRegistryIntegrity()` fails the test suite if a scenario uses an
+          id that is not declared there or if a declared id is never used.
+          Proposing a check means proposing an id.
+        - The ladder rungs are `NOT-READY` -> `RESPONSES-COMPATIBLE` ->
+          `CODEX-SMOKE-TESTED` -> `CODEX-READY`, and no rung may be skipped.
+          Anything that changes what a rung *means* is a breaking change and
+          has to be written down in `docs/DECISIONS.md`.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: |
+        Describe the situation where the current tool gives a wrong or
+        incomplete answer. A concrete endpoint behaviour beats a general wish.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed check or behaviour
+      description: |
+        What should the tool do, and when should it fire? If this is a new
+        assertion, suggest its id, its severity (`critical` or `warning`), and
+        which scenario would exercise it.
+      placeholder: |
+        id: C-SOMETHING-NEW
+        level: critical
+        scenario: c
+        fires when: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: verdict_impact
+    attributes:
+      label: Effect on the verdict ladder
+      description: |
+        Does this change the meaning of any existing rung, or add one? Say so
+        explicitly, even if the answer is "none". A rung that quietly changes
+        meaning invalidates every report previously issued.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verdict_semantics_change
+    attributes:
+      label: Does this change existing verdict-ladder semantics?
+      options:
+        - No, it only adds a check inside an existing rung
+        - No, it is report-only (no effect on any verdict)
+        - Yes, it changes what an existing rung means
+        - Yes, it adds or removes a rung
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Supporting evidence (optional)
+      description: |
+        A redacted report excerpt, a spec reference, or the output of a server
+        that behaves this way. Never include an API key or raw credential.
+    validations:
+      required: false

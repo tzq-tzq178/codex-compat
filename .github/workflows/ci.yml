@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Nothing in this workflow writes to the repository or to any external service.
+permissions:
+  contents: read
+
+jobs:
+  # Full gate: typecheck, lint, unit tests, build. Runs on both supported Node
+  # majors, because `engines.node` promises >=20 and CI is where that promise
+  # stops being prose.
+  verify:
+    name: verify (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck, lint, test, build
+        run: npm run verify
+
+  # Frozen acceptance paths. These pin the exit-code contract documented in
+  # src/cli.ts: a passing mock run exits 0, and each mock fail mode exits 1.
+  # Running offline means a broken endpoint can never be blamed for a failure
+  # here -- only a regression in this repository can.
+  acceptance:
+    name: frozen acceptance paths (mock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci --no-audit --no-fund
+
+      - name: mock pass must exit 0
+        run: |
+          code=0
+          npx --no-install tsx src/cli.ts check --mock pass --quiet || code=$?
+          echo "mock pass => exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::mock pass must exit 0, got $code"
+            exit 1
+          fi
+
+      - name: mock fail modes must exit 1
+        run: |
+          failed=0
+          for mode in fail-missing-events fail-no-tools fail-bad-stream; do
+            code=0
+            npx --no-install tsx src/cli.ts check --mock "$mode" --quiet || code=$?
+            echo "mock $mode => exit $code"
+            if [ "$code" -ne 1 ]; then
+              echo "::error::mock $mode must exit 1, got $code"
+              failed=1
+            fi
+          done
+          exit "$failed"
