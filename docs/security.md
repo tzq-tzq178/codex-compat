@@ -1,0 +1,154 @@
+# Security and safety guardrails
+
+The tool exists to be pointed at an endpoint somebody else operates, with a real API key in the
+environment. Two failures would be unacceptable: leaking that key, and turning a diagnostic into a
+scanner. Everything below is a guard against one of those two, and the honest state of each guard is
+stated where it is weaker than it sounds.
+
+## No key on the command line
+
+`assertNoPlaintextKey` runs before the argument parser ever sees argv (`src/cli.ts:689`, guard in
+`src/config.ts:59-78`). Two inputs are refused:
+
+- any flag in `FORBIDDEN_KEY_FLAGS` (`src/config.ts:43-52`): `--api-key`, `--key`, `--token`,
+  `--apikey`, `--api_key`, `--auth`, `--bearer`, `--access-token`;
+- a bare positional argument matching `/^(sk-|sk-ant-|Bearer\s)/i` (`src/config.ts:74-77`).
+
+The refusal explains why: "Command lines leak into shell history, process listings and CI logs", and it
+shows the environment-variable form instead. The exit code is `2` and no request is sent.
+
+## Keys come only from the environment
+
+| Source | Order |
+| --- | --- |
+| `--api-key-env <NAME>` | used alone when given; if unset or empty, a warning is recorded |
+| `CODEX_COMPAT_API_KEY` | first candidate by default |
+| `OPENAI_API_KEY` | second candidate by default |
+
+`KEY_ENV_CANDIDATES` is ordered in `src/constants.ts:23`, and `resolveApiKey` treats an empty or
+whitespace-only value as "not set" so that a stray `export OPENAI_API_KEY=` in a shell profile does not
+produce a confusing 401 (`src/config.ts:87-105`). The resolved key is held in `Config.apiKey`, which is
+documented as "never logged, never serialised, never written to disk" (`src/config.ts:21-22`), and the
+report only records which variable was used (`keyEnvName`) plus the source (`env` or `none`).
+
+The bundled mock server checks the key it receives: a request carrying the CLI's own key is answered
+with `400 mock_canary_tripped`. That is defensive, not decorative: the CLI must not send its key to the
+local fake endpoint either (`src/mock/server.ts:165-171`).
+
+## The redaction layer
+
+There is exactly one redaction implementation, `src/security/redact.ts`, and the rule is that nothing
+else in the codebase scrubs strings, "because scattered `replace()` calls are exactly how one forgotten
+path leaks a key" (`src/security/redact.ts:1-11`). The placeholder is `[REDACTED]`.
+
+Masking is value-based first and pattern-based second:
+
+| Layer | Behaviour |
+| --- | --- |
+| Literal secrets | registered verbatim (the resolved key); values shorter than 6 characters are ignored |
+| Secret patterns | 11 patterns: `sk-...`, `sk-ant-...`, `Bearer ...`, `Basic ...`, JWT triples, AWS `AKIA`/`ASIA`, GCP `AIza`, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, Slack `xox[abprs]-`, PEM private-key blocks, and JSON `"api_key"`/`"token"`/`"secret"`/`"password"`/`"authorization"` fields |
+| Headers | any of `authorization`, `proxy-authorization`, `api-key`, `x-api-key`, `openai-api-key`, `cookie`, `set-cookie`, `x-auth-token`, `x-access-token`, `x-forwarded-authorization` has its value replaced |
+| JSON bodies | keys matching a credential-ish pattern are replaced; the tree is walked to depth 12 |
+| URLs | userinfo is replaced, sensitive query parameter names are replaced, registered hostnames become `[REDACTED-HOST]` |
+| Truncation | `truncate` cuts on a character boundary and marks the result, so a multi-byte character is never split |
+
+`leaks(text)` answers "does this text still contain a known literal secret", and it is what makes
+`E-ERROR-NOT-LEAKING-SECRETS` a real measurement rather than a formality: an error body that echoes the
+key back fails a critical assertion, and the accompanying fix says to rotate the key and assume it is
+compromised (`src/fixes.ts:194-203`).
+
+Response headers are surfaced only from an allow-list — `content-type`, `content-length`, `date`,
+`server`, `retry-after`, `x-request-id`, three `x-ratelimit-*` names, `openai-processing-ms`,
+`openai-version`, `cache-control` (`src/runner.ts:45-58`). Any other header the endpoint sends is not
+kept.
+
+## URL policy
+
+`normalizeBaseUrl` (`src/security/url-policy.ts:60-94`) turns a base URL into the final request URL:
+a URL already ending in `/responses` is used as is, one ending in `/v1` gets `/responses` appended, and
+anything else gets `/v1/responses`. Query strings and fragments are dropped, "and silently forwarding a
+`?key=...` would be a leak vector" (`src/security/url-policy.ts:57-58`). A bare host gets `https://`.
+
+A base URL with embedded credentials is refused outright: "remove them and pass the key through an
+environment variable instead" (`src/security/url-policy.ts:114-118`). Only `http:` and `https:` are
+accepted.
+
+The target is then classified, never discovered: `localhost-http`, `localhost-https`,
+`private-network` (RFC1918, link-local, CGNAT, `.local`/`.internal`/`.lan`, unique-local and link-local
+IPv6) or `public` (`src/security/url-policy.ts:21-48`, `120-128`). The module's stated purpose is to
+prevent two mistakes: sending a key to a host the operator did not mean to talk to, and turning a
+diagnostic into a scanner — "To do that we classify, we never discover"
+(`src/security/url-policy.ts:5-10`). The only request the tool ever makes is `POST` to the single
+normalised URL it was given (`src/runner.ts:109-115`); there is no port scan, no subnet sweep, no
+host discovery and no request to a host that was not passed as the target. Reports carry a
+non-identifying label instead of the hostname (`endpointTypeLabel`,
+`src/security/url-policy.ts:162-174`).
+
+Honest caveat: the decision object has a `requiresConfirmation` field, documented in
+`src/types.ts:42-43` as "True when the CLI must refuse to continue until the operator opts in", and it
+is set for a public target without `--allow-remote` and for a private-network target without
+`--allow-private`. In this build no code reads that field: `buildConfig` returns the decision and the
+CLI only prints its notes (`src/cli.ts:218-222`). The flags therefore change what the run *says* about
+the target, not whether it proceeds. Treat the opt-in as a documented convention, not as an enforced
+gate, and check the printed endpoint notes before a live run.
+
+## Redirect policy
+
+Redirects are followed manually, at most `maxRedirects` (default 3, hard ceiling 5), and an origin
+change is treated as a hard boundary for credentials: `authorization`, `api-key`, `x-api-key`,
+`cookie` and `proxy-authorization` are deleted before the request continues, and a note recording the
+strip is attached to the capture (`src/runner.ts:133-161`). The redirect body is drained so the socket
+is not left half-read, a redirect without a `Location` header and a redirect loop are both reported as
+errors rather than followed blindly (`src/runner.ts:135-142`, `200-201`).
+
+## Size, timeout and budget ceilings
+
+| Limit | Default | Hard ceiling | Enforced by |
+| --- | --- | --- | --- |
+| requests per run | 8 | 64 | shared `RequestBudget`, reserved before each send (`src/runner.ts:75-77`) |
+| per-request timeout | 30000 ms | 300000 ms | `AbortController` timer (`src/runner.ts:105-106`) |
+| response bytes | 2 MiB | 32 MiB | incremental read that cancels past the cap (`src/runner.ts:222-225`) |
+| redirects | 3 | 5 | manual redirect loop (`src/runner.ts:104`, `139-142`) |
+| raw snippet bytes | 2048 | 16 KiB | redacted, character-boundary truncation (`src/runner.ts:245-248`) |
+
+Values above the hard ceiling are clamped with a warning, and a non-positive or non-numeric value falls
+back to the default with a warning (`src/config.ts:242-264`). `--max-requests`, `--timeout` and
+`--max-response-bytes` are the three flags that reach these limits.
+
+## Retries
+
+`Limits` declares `maxRetries` (default 1) and `scenarioTimeoutMs` (default 60000), but the runner reads
+only `maxRedirects`, `timeoutMs` and `maxResponseBytes`; no code path in `src/` reads `maxRetries`, and
+no CLI flag exposes it. In this build there is no retry loop at all: one attempt per request, and a
+transport failure is reported as evidence (`RunnerError` of kind `transport` or `timeout`) rather than
+retried. So "retries are bounded and never blind" holds because there are none — do not read the
+`maxRetries` field as a promise that anything is retried.
+
+## Raw bodies are not kept by default
+
+Request and response bodies are not saved. They are captured only when `--include-raw-snippets` is
+passed, and even then each snippet is redacted first and truncated to the snippet budget
+(`src/runner.ts:96-98`, `182-184`). The report labels every snippet with a warning of its own: the
+request snippet is "request body as sent, after redaction; it carries fixture content when the fixture
+carries any", and the response snippet is "response body as received, after redaction; it may contain
+model output" (`src/cli.ts:388-407`). Nothing is written to disk unless `--out <dir>` is given.
+
+## The tool is read-only against the endpoint
+
+It sends protocol requests and never writes. There is no endpoint, route or payload in the codebase
+that creates, modifies or deletes anything on the far side: the five scenarios issue `POST` requests to
+one URL and read the responses. Scenario e sends a deliberately invalid body, which is the only
+intentionally malformed request in the tool. The report files are the only artefacts written, and they
+are written locally by `--out`.
+
+## Other properties worth stating
+
+- Dependencies are `commander` and `zod` only (`package.json`). There is no analytics, telemetry,
+  update-check or account system, and no network call other than the target request and, in mock mode,
+  the loopback fake server.
+- The mock endpoint binds `127.0.0.1` and "never talks to the internet" (`src/cli.ts:208-217`).
+- The CLI refuses to embed secrets in reports: the redactor is constructed with the resolved key and
+  the endpoint host before any scenario runs (`src/cli.ts:224-232`), and the test suite asserts that a
+  canary key never appears in any of the four output formats.
+- Bug reports are asked to carry the command, the exit code and the real output, and explicitly never
+  an API key — "not a real one, not a revoked one, not a test one" (`CONTRIBUTING.md:151-156`).

@@ -8,8 +8,21 @@ import { REPORT_SCHEMA_VERSION, SCENARIOS } from '../src/constants.js';
 import { ConfigError } from '../src/config.js';
 import { FixtureError, FixtureStore } from '../src/fixtures.js';
 import { renderHtml, renderJson, renderMarkdown, renderTerminal, reportFileName } from '../src/report/index.js';
+import { displayWidth } from '../src/report/shared.js';
 import type { ReportEnvelope } from '../src/types.js';
 
+/** Drop the SGR escape sequences the palette emits, so a line can be measured as a terminal prints it. */
+function stripAnsi(text: string): string {
+    let out = '';
+    for (let index = 0; index < text.length; index += 1) {
+        if (text.charCodeAt(index) === 27) {
+            while (index < text.length && text[index] !== 'm') index += 1;
+            continue;
+        }
+        out += text[index];
+    }
+    return out;
+}
 const workDir = mkdtempSync(join(tmpdir(), 'codex-compat-test-'));
 const CANARY = 'sk-test-canary-0123456789abcdef';
 
@@ -32,6 +45,12 @@ async function runCli(argv: string[]): Promise<number> {
 }
 
 let passEnvelope: ReportEnvelope;
+/**
+ * The failing side matters for rendering too: that report is the one carrying
+ * the fix recommendations and the longest evidence strings, which is where the
+ * wrap budgets used to overflow.
+ */
+let failEnvelope: ReportEnvelope;
 
 beforeAll(async () => {
     const dir = join(workDir, 'pass');
@@ -48,6 +67,22 @@ beforeAll(async () => {
     expect(existsSync(join(dir, 'report.md')), 'report.md').toBe(true);
     expect(existsSync(jsonPath), 'report.json').toBe(true);
     passEnvelope = JSON.parse(readFileSync(jsonPath, 'utf8')) as ReportEnvelope;
+
+    const failDir = join(workDir, 'fail');
+    const failCode = await runCli([
+        'check',
+        '--mock',
+        'fail-missing-events',
+        '--quiet',
+        '--out',
+        failDir,
+        '--out-base',
+        'report',
+        '--format',
+        'json',
+    ]);
+    expect(failCode).toBe(EXIT_BELOW_FLOOR);
+    failEnvelope = JSON.parse(readFileSync(join(failDir, 'report.json'), 'utf8')) as ReportEnvelope;
 });
 
 afterAll(() => {
@@ -131,11 +166,27 @@ describe('report rendering', () => {
     it('keeps every terminal line inside the requested width', () => {
         // The terminal report is the tool's face, and a section that skips
         // wrapping looks broken in a terminal: the "not tested" bullets used to
-        // run 250 characters wide while everything around them wrapped at 100.
-        const rendered = renderTerminal(passEnvelope, { color: false, width: 100, verbose: true });
-        const offenders = rendered
-            .split('\n')
-            .filter((line) => line.length > 100);
+        // run 250 characters wide while everything around them wrapped, and the
+        // eager separator space pushed a full line one column past the budget.
+        const offenders: string[] = [];
+        for (const [label, envelope] of [
+            ['pass', passEnvelope],
+            ['fail', failEnvelope],
+        ] as const) {
+            for (const width of [80, 100, 110, 140]) {
+                for (const color of [false, true]) {
+                    const rendered = renderTerminal(envelope, { color, width, verbose: true });
+                    for (const line of rendered.split('\n')) {
+                        // Escape sequences carry no printed width, so measure the
+                        // line the way a terminal shows it.
+                        const plain = stripAnsi(line);
+                        if (displayWidth(plain) > width) {
+                            offenders.push(`${label}/${width}/${color ? 'colour' : 'plain'}: [${displayWidth(plain)}] ${plain}`);
+                        }
+                    }
+                }
+            }
+        }
         expect(offenders).toEqual([]);
     });
 

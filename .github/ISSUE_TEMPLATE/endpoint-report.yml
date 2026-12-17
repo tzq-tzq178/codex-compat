@@ -1,0 +1,118 @@
+name: Endpoint compatibility report
+description: Submit anonymized codex-compat evidence for one gateway so it can be listed as a tested endpoint. Redacted evidence only, never a bug report.
+title: "[endpoint] "
+labels:
+  - endpoint-report
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form collects **anonymized compatibility evidence**, not a bug report.
+        Fill it in only after you have run `codex-compat check` against your own
+        endpoint and read the report yourself.
+
+        Before you paste anything: the report you submit becomes public text in
+        this issue. Submit only evidence you are allowed to publish, and only
+        after your own redaction check. A report that still contains a real API
+        key, token, cookie, or `Authorization` header must be closed, not fixed
+        in place.
+
+        If the tool itself produced a wrong verdict, or something crashed, use
+        the bug report template instead.
+  - type: dropdown
+    id: endpoint_type
+    attributes:
+      label: Endpoint type
+      description: Where the endpoint runs. Do not identify the host; pick the class only.
+      options:
+        - localhost
+        - private network
+        - public host
+    validations:
+      required: true
+  - type: dropdown
+    id: gateway_software
+    attributes:
+      label: Gateway software
+      description: What serves the Responses API in front of the model.
+      options:
+        - vLLM
+        - SGLang
+        - LiteLLM
+        - one-api
+        - new-api
+        - self-hosted gateway
+        - OpenAI-compatible cloud
+        - other
+    validations:
+      required: true
+  - type: input
+    id: gateway_version
+    attributes:
+      label: Gateway version
+      description: The version string the gateway reports about itself. Optional; leave empty if you do not know it.
+      placeholder: e.g. 0.6.3
+    validations:
+      required: false
+  - type: dropdown
+    id: verdict_level
+    attributes:
+      label: Verdict level reported by codex-compat check
+      description: Copy the level exactly as printed in the VERDICT line of your report.
+      options:
+        - NOT-READY
+        - RESPONSES-COMPATIBLE
+        - CODEX-SMOKE-TESTED
+        - CODEX-READY
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: How the JSON report was produced
+      description: Paste the exact command you ran, with any real hostname replaced by a placeholder. Do not paste the value of any environment variable.
+      placeholder: |
+        codex-compat check --base-url http://<gateway-host>/v1 --model <model-id> \
+          --format json --out reports/endpoint --quiet
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: report_json
+    attributes:
+      label: Anonymized report body
+      description: |
+        Produce the report with `codex-compat check --format json`, then paste the
+        JSON here **after** your own redaction check. Keep the field names intact
+        so the report can be re-checked with the tool's own schema.
+      placeholder: |
+        {
+          "tool": { "name": "codex-compat", "version": "1.0.0" },
+          "verdict": { "level": "RESPONSES-COMPATIBLE", "protocolCeiling": "RESPONSES-COMPATIBLE" },
+          "endpoint": { "display": "http://[REDACTED-HOST]/v1/responses", "class": "public" }
+        }
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: codex-compat version, model, and date
+      description: Optional. Example "codex-compat 1.0.0, model <model-id>, 2026-12-18". Leave empty rather than guessing.
+      placeholder: codex-compat 1.0.0, model gpt-5-codex, 2026-12-18
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Redaction and permission checks
+      description: Every box must be ticked. An unticked box means the report is not ready to file.
+      options:
+        - label: I removed every API key, token, cookie and Authorization header.
+          required: true
+        - label: I replaced every real hostname with a placeholder.
+          required: true
+        - label: I confirm the endpoint is mine or I have permission to test it.
+          required: true
+        - label: I understand this is public evidence, not a support request.
+          required: true

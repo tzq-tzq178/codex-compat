@@ -121,7 +121,10 @@ export function wrap(text: string, width: number, indent = 0): string[] {
     for (const rawToken of paragraph.split(/(\s+)/)) {
       if (rawToken === '') continue;
       if (/^\s+$/.test(rawToken)) {
-        if (used > 0) {
+        // Only spend a column on the separator when one is actually left: the
+        // eager space used to push a full line one cell past the budget, so a
+        // caller that wrapped to exactly its prefix width overflowed by one.
+        if (used > 0 && used < usable) {
           line += ' ';
           used += 1;
         }

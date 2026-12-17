@@ -191,7 +191,9 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   );
   lines.push(`${GUTTER}${palette.dim}model   ${palette.reset}  ${envelope.model}`);
   if (envelope.endpoint.notes.length > 0) {
-    for (const note of wrap(envelope.endpoint.notes.join(' · '), width - GUTTER.length - 3, 0)) {
+    // The line prefix is `${GUTTER}note     ` — eleven columns, so the text
+    // budget is width minus eleven and not the three this used to subtract.
+    for (const note of wrap(envelope.endpoint.notes.join(' · '), width - GUTTER.length - 9, 0)) {
       lines.push(`${GUTTER}${palette.yellow}note${palette.reset}     ${note}`);
     }
   }
@@ -211,9 +213,12 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
 
   lines.push(`${palette.bold}Scenarios${palette.reset}`);
   lines.push(...scenarioTable(envelope, palette));
-  lines.push(
-    `${GUTTER}${palette.dim}p = pass, w = warn, f = critical fail, s = skip (not applicable, not counted as pass)${palette.reset}`,
-  );
+  // The legend is prose too, so it wraps like everything else instead of running
+  // past the width on a narrow terminal.
+  const legend = 'p = pass, w = warn, f = critical fail, s = skip (not applicable, not counted as pass)';
+  for (const piece of wrap(legend, width - GUTTER.length, 0)) {
+    lines.push(`${GUTTER}${palette.dim}${piece}${palette.reset}`);
+  }
   lines.push('');
 
   for (const scenario of envelope.scenarios) {
@@ -233,11 +238,20 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   if (envelope.fixes.length > 0) {
     lines.push(`${palette.bold}Suggested fixes${palette.reset}`);
     for (const fix of envelope.fixes) {
-      lines.push(`${GUTTER}${palette.cyan}${fix.id}${palette.reset} ${fix.title} ${palette.dim}[${fix.confidence}]${palette.reset}`);
-      for (const piece of wrap(fix.action, width - GUTTER.length - 4, 0)) lines.push(`${GUTTER}  ${piece}`);
-      lines.push(
-        `${GUTTER}  ${palette.dim}applies to: ${fix.appliesTo.join(', ') || 'unknown'} · triggered by: ${fix.triggeredBy.join(', ') || '—'}${palette.reset}`,
-      );
+      const headline = `${fix.id} ${fix.title} [${fix.confidence}]`;
+      const wrappedHeadline = wrap(headline, width - GUTTER.length, 0);
+      // Escape sequences count as printed columns for the wrapper, so only a
+      // headline that still fits on one line may carry colour.
+      if (wrappedHeadline.length === 1) {
+        lines.push(`${GUTTER}${palette.cyan}${fix.id}${palette.reset} ${fix.title} ${palette.dim}[${fix.confidence}]${palette.reset}`);
+      } else {
+        for (const piece of wrappedHeadline) lines.push(`${GUTTER}${palette.bold}${piece}${palette.reset}`);
+      }
+      for (const piece of wrap(fix.action, width - GUTTER.length - 2, 0)) lines.push(`${GUTTER}  ${piece}`);
+      const provenance = `applies to: ${fix.appliesTo.join(', ') || 'unknown'} · triggered by: ${fix.triggeredBy.join(', ') || '—'}`;
+      for (const piece of wrap(provenance, width - GUTTER.length - 2, 0)) {
+        lines.push(`${GUTTER}  ${palette.dim}${piece}${palette.reset}`);
+      }
     }
     lines.push('');
   }
