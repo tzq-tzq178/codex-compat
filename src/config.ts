@@ -166,7 +166,7 @@ export const MOCK_SCENARIOS: MockScenarioName[] = [
 export function buildConfig(input: BuildConfigInput): Config {
   const warnings: string[] = [];
   const env = input.env ?? process.env;
-  const mock = normalizeMock(input.mock, warnings);
+  const mock = normalizeMock(input.mock);
 
   const limits: Limits = {
     maxRequests: clamp(input.maxRequests, DEFAULT_LIMITS.maxRequests, 1, 64, '--max-requests', warnings),
@@ -234,12 +234,17 @@ export function buildConfig(input: BuildConfigInput): Config {
   };
 }
 
-function normalizeMock(value: string | undefined, warnings: string[]): MockScenarioName {
+/**
+ * An unknown `--mock` name is a parameter error, not a fallback. Treating it as
+ * "off" once meant `--mock nope --base-url <real-url> --allow-remote` quietly
+ * stopped simulating and spent real requests against a real endpoint; refusing
+ * is the safe reading, and it puts the allowed names in front of the user.
+ */
+function normalizeMock(value: string | undefined): MockScenarioName {
   if (!value) return 'off';
   const normalized = value.trim().toLowerCase();
   if ((MOCK_SCENARIOS as string[]).includes(normalized)) return normalized as MockScenarioName;
-  warnings.push(`unknown --mock "${value}"; expected one of ${MOCK_SCENARIOS.join('|')}`);
-  return 'off';
+  throw new ConfigError(`unknown --mock "${value}"; expected one of ${MOCK_SCENARIOS.join('|')}`);
 }
 
 function clamp(

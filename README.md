@@ -183,7 +183,11 @@ Because `1` and `2` are distinct — and `1` outranks `2`, so an established cri
 the budget later runs out — a broken deployment fails differently from an incompatible gateway. This
 repository runs the same idea offline in [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `npm run verify`
 (typecheck, lint, the unit suite under its 85/70/85/85 coverage gate, build) plus frozen mock acceptance paths, so
-only a regression in this repository can turn that job red.
+only a regression in this repository can turn that job red. The acceptance job pins the whole contract — a passing
+mock run exits 0, every fail mode exits 1, a refusal (literal key in `argv`, unknown `--mock` name, private target
+without `--allow-private`) exits 2 before any request, a partial run exits 2 and marks itself incomplete, a
+stalling endpoint still ends in a verdict instead of hanging, and a key from the environment never shows up in a
+report.
 
 ## Security posture
 

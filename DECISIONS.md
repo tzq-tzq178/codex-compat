@@ -250,10 +250,11 @@ runtime on the user's machine. Port 0 plus sequential scenario execution gives a
 request to trace, which is what makes the tool's own assertions trustworthy.
 
 **Consequence.** The mock is fast and offline. `--mock` is not by itself an exit-code state: a recognised mode
-decides what the endpoint does, while an unrecognised mode *name* is only a warning — the run continues as `off`
-(measured: `--mock nope` with no `--base-url` exits `2` for the missing target, and the same flag with a
-`--base-url` runs live and exited `1`). It also means the mock is not a conformance reference — a green mock run proves the checker and
-the fixture agree, and the report says so.
+decides what the endpoint does, and an unrecognised mode *name* is a parameter error — the run stops with exit `2`
+before the first request and prints the allowed names. That is deliberate. While an unknown name silently meant
+"off", `--mock nope --base-url <real-url> --allow-remote` skipped the simulation and spent real requests against a
+real endpoint; refusing the flag is what stops a typo from becoming a live run. It also means the mock is not a
+conformance reference — a green mock run proves the checker and the fixture agree, and the report says so.
 
 ## `fail-http` is an extra mode beyond the spec
 

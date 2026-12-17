@@ -17,9 +17,17 @@ released version with evidence in the repository.
   With no CLI on `PATH` the command exits 2 and names the install command instead.
 - `--keep-logs` (on `codex-smoke` and on `check --codex-smoke`), which keeps the
   throwaway `CODEX_HOME` a smoke run created instead of deleting it.
+- `scripts/stalling-server.mjs`, a socket that accepts a request and then says nothing,
+  so the acceptance job can freeze the timeout behaviour from outside the process (the
+  unit suite drives its own instance in `tests/timeout.test.ts`).
 
 ### Changed
 
+- An unknown `--mock` name is a parameter error now: the run stops with exit 2 and the
+  message lists the allowed names. It used to warn and fall back to `off`, which meant
+  `--mock nope --base-url <real-url> --allow-remote` skipped the simulation and spent
+  real requests against a real endpoint. Regression: `tests/security.test.ts`, and the
+  acceptance job drives it in `.github/workflows/ci.yml`.
 - A smoke session now runs against a configuration this tool wrote, not against
   whatever the operator happens to have. It creates its own throwaway `CODEX_HOME`
   and writes a complete `config.toml` there — a `codex-compat` provider with

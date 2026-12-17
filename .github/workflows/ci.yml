@@ -33,7 +33,7 @@ jobs:
       - name: Install (lockfile-exact)
         run: npm ci --no-audit --no-fund
 
-      - name: Typecheck, lint, test, build
+      - name: Typecheck, lint, tests under coverage, build
         run: npm run verify
 
   # Frozen acceptance paths. These pin the exit-code contract documented in
@@ -69,7 +69,7 @@ jobs:
       - name: mock fail modes must exit 1
         run: |
           failed=0
-          for mode in fail-missing-events fail-no-tools fail-bad-stream; do
+          for mode in fail-missing-events fail-no-tools fail-bad-stream fail-http; do
             code=0
             npx --no-install tsx src/cli.ts check --mock "$mode" --quiet || code=$?
             echo "mock $mode => exit $code"
@@ -87,5 +87,84 @@ jobs:
           echo "fail-http with one request => exit $code"
           if [ "$code" -ne 1 ]; then
             echo "::error::critical failure + exhausted budget must exit 1, got $code"
+            exit 1
+          fi
+
+      # Every refusal path is a parameter error, so it must be exit 2 and it must
+      # happen before the first request. `--base-url http://10.0.0.1:8000
+      # --allow-remote` is the sharp one: the policy refuses the private target
+      # without --allow-private, and nothing is dialled.
+      - name: refusal paths must exit 2 without touching the network
+        run: |
+          failed=0
+          expect2 () {
+            code=0
+            npx --no-install tsx src/cli.ts check "$@" --quiet || code=$?
+            echo "check $* => exit $code"
+            if [ "$code" -ne 2 ]; then
+              echo "::error::expected exit 2 from: check $*"
+              failed=1
+            fi
+          }
+          expect2 --api-key sk-test-not-real --mock pass
+          expect2 --mock nope
+          expect2 --base-url http://10.0.0.1:8000 --allow-remote
+          exit "$failed"
+
+      - name: an incomplete run exits 2 and says so in the report
+        run: |
+          code=0
+          npx --no-install tsx src/cli.ts check --mock pass --max-requests 1 \
+            --format json --out "$RUNNER_TEMP/partial" --out-base report --quiet || code=$?
+          echo "partial run => exit $code"
+          if [ "$code" -ne 2 ]; then
+            echo "::error::a partial run must exit 2, got $code"
+            exit 1
+          fi
+          if ! grep -q '"incomplete": true' "$RUNNER_TEMP/partial/report.json"; then
+            echo "::error::the report must mark itself incomplete"
+            exit 1
+          fi
+
+      # A socket that accepts and then says nothing is the hang this tool is
+      # supposed to survive, so the acceptance job drives a real one.
+      - name: a stalling endpoint times out instead of hanging
+        run: |
+          node scripts/stalling-server.mjs 8791 &
+          server=$!
+          sleep 1
+          code=0
+          npx --no-install tsx src/cli.ts check --base-url http://127.0.0.1:8791 \
+            --model gpt-5-codex --timeout 1500 --quiet || code=$?
+          kill "$server" 2>/dev/null || true
+          echo "stalling endpoint => exit $code"
+          if [ "$code" -ne 1 ]; then
+            echo "::error::a stalling endpoint must be a NOT-READY finding (1), got $code"
+            exit 1
+          fi
+
+      - name: a key in the environment never reaches the report
+        run: |
+          code=0
+          CODEX_COMPAT_API_KEY=sk-canary-0123456789abcdef \
+            npx --no-install tsx src/cli.ts check --mock pass --format json,md,html \
+              --out "$RUNNER_TEMP/canary" --out-base report --quiet || code=$?
+          echo "canary run => exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the canary run must pass, got $code"
+            exit 1
+          fi
+          if grep -rq 'sk-canary-0123456789abcdef' "$RUNNER_TEMP/canary"; then
+            echo "::error::the environment key leaked into a report"
+            exit 1
+          fi
+
+      - name: the zero-config demo must exit 0
+        run: |
+          code=0
+          npx --no-install tsx src/cli.ts || code=$?
+          echo "no-args demo => exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the no-arg demo must exit 0, got $code"
             exit 1
           fi

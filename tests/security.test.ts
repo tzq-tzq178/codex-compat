@@ -324,12 +324,13 @@ describe('config guards', () => {
     expect(zero.configWarnings.join(' ')).toContain('positive number');
   });
 
-  it('warns when the named key variable is missing and when the mock name is unknown', () => {
+  it('warns when the named key variable is missing and refuses an unknown mock name', () => {
     const named = buildConfig({ mock: 'pass', apiKeyEnv: 'NOPE_KEY', env: {} });
     expect(named.configWarnings.join(' ')).toContain('NOPE_KEY');
 
-    const bogus = buildConfig({ mock: 'bogus', baseUrl: 'http://127.0.0.1:9', env: {} });
-    expect(bogus.mock).toBe('off');
-    expect(bogus.configWarnings.join(' ')).toContain('unknown --mock');
+    // An unknown mode used to fall back to "off", which could turn a mistyped
+    // flag into a live run against a real --base-url. It is a parameter error.
+    expect(() => buildConfig({ mock: 'bogus', baseUrl: 'http://127.0.0.1:9', env: {} })).toThrow(ConfigError);
+    expect(() => buildConfig({ mock: 'bogus', env: {} })).toThrow(/unknown --mock "bogus"; expected one of/);
   });
 });
