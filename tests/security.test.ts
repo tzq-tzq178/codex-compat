@@ -232,6 +232,45 @@ describe('URL policy', () => {
     expect(decision.notes.join(' ')).toContain('path normalized');
   });
 
+  it('cannot be walked past with another spelling of the same address', () => {
+    // Every entry is the same host written differently, and each spelling has a
+    // history of slipping a naive string check: the URL parser normalizes the
+    // shorthand IPv4 forms, and IPv4-mapped IPv6 arrives hex-compressed.
+    for (const url of [
+      'http://127.0.0.1:9',
+      'http://127.1:9',
+      'http://2130706433:9',
+      'http://localhost:9',
+      'http://foo.localhost:9',
+      'http://[::1]:9',
+      'http://[0:0:0:0:0:0:0:1]:9',
+      'http://[::ffff:127.0.0.1]:9',
+    ]) {
+      expect(evaluateUrlPolicy(url).class, url).toMatch(/^localhost-/);
+    }
+
+    for (const url of [
+      'http://10.0.0.5:9',
+      'http://[::ffff:10.0.0.5]:9',
+      'http://[fd00::1]:9',
+      'http://[fe80::1]:9',
+      'http://[ff02::1]:9',
+      // 6to4 and Teredo tunnel a v4 address, so the effective destination cannot
+      // be read off the literal: they count as private and need the flag.
+      'http://[2002:0a00:0001::1]:9',
+      'http://[2001:0:1::1]:9',
+      'http://[::]:9',
+    ]) {
+      expect(evaluateUrlPolicy(url).class, url).toBe('private-network');
+    }
+
+    // A real public IPv6 endpoint is still public: a guard that refuses
+    // everything is not a guard.
+    const publicV6 = evaluateUrlPolicy('https://[2606:4700:4700::1111]/v1/responses');
+    expect(publicV6.class).toBe('public');
+    expect(publicV6.requiresConfirmation).toBe(true);
+  });
+
   it('labels the endpoint class for the report', () => {
     expect(endpointTypeLabel('localhost-http')).toContain('loopback');
     expect(endpointTypeLabel('localhost-https')).toContain('HTTPS');

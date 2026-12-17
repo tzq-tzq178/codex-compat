@@ -38,11 +38,11 @@ function isLoopbackV4(host: string): boolean {
  */
 function mappedIpv4(host: string): string | null {
   const dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
-  if (dotted) return dotted[1];
+  if (dotted) return dotted[1] ?? null;
   const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
   if (!hex) return null;
-  const high = parseInt(hex[1], 16);
-  const low = parseInt(hex[2], 16);
+  const high = parseInt(hex[1] ?? '0', 16);
+  const low = parseInt(hex[2] ?? '0', 16);
   return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
 }
 
@@ -194,6 +194,30 @@ export function evaluateUrlPolicy(rawUrl: string, options: UrlPolicyOptions = {}
     notes,
     requiresConfirmation,
     normalization,
+  };
+}
+
+/**
+ * The guard a redirect chain is re-checked with, hop by hop.
+ *
+ * The base URL is classified once, before the first request. A `Location` header
+ * is not the operator's choice, though: "I allowed my gateway" is not consent to
+ * POST the operator's key to whatever that gateway names next — the cloud
+ * metadata address being the example every SSRF write-up starts with. So every
+ * hop goes through the same classifier with the same flags, and a hop that needs
+ * a flag nobody passed ends the exchange instead of being followed.
+ *
+ * Returns the hop's class, so the capture can record what was followed.
+ */
+export function makeRedirectGuard(options: UrlPolicyOptions = {}): (url: string, hop: number) => string {
+  return (url, hop) => {
+    const decision = evaluateUrlPolicy(url, options);
+    if (decision.requiresConfirmation) {
+      throw new UrlPolicyError(
+        `it is a ${decision.class.replace(/-/g, ' ')} host (${decision.normalizedUrl}) and the operator allowed only the endpoint they named; this is hop ${hop} of the chain. ${decision.notes.join(' ')}`,
+      );
+    }
+    return decision.class;
   };
 }
 

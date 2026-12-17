@@ -312,6 +312,15 @@ export function redactEnvelope(envelope: ReportEnvelope, redactor: Redactor): Re
               notes: cliSmoke.notes.map(text),
             },
     },
-    rawSnippets: envelope.rawSnippets?.map((entry) => ({ ...entry, warning: text(entry.warning) })),
+    rawSnippets: envelope.rawSnippets?.map((entry) => ({
+      ...entry,
+      // The id is built from a capture URL, which the runner redacts before it is
+      // ever read — but a snippet id is a URL too, so it gets the URL-aware mask.
+      id: redactor.url(entry.id),
+      // Snippets are redacted where they are captured; this is the second net, so
+      // a future capture path that forgets cannot turn the report into the leak.
+      snippet: { ...entry.snippet, text: text(entry.snippet.text) },
+      warning: text(entry.warning),
+    })),
   };
 }

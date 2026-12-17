@@ -33,7 +33,7 @@ import { Runner } from './runner.js';
 import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
 import { Redactor } from './security/redact.js';
-import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy } from './security/url-policy.js';
+import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { checkRegistryIntegrity } from './validators/assert.js';
 import { computeVerdict, verdictRank } from './verdict.js';
@@ -255,7 +255,17 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   const budget = new RequestBudget(config.limits.maxRequests);
   const redactor = new Redactor();
   registerRedactionTargets(redactor, endpoint, config.apiKey ?? undefined);
-  const runner = new Runner(budget, config.limits, redactor);
+  const runner = new Runner(
+    budget,
+    config.limits,
+    redactor,
+    // The same flags that let the base URL through are what a redirect hop is
+    // measured against, so a chain can never walk past the operator's consent.
+    makeRedirectGuard({
+      allowPrivate: Boolean(options.allowPrivate),
+      allowRemote: Boolean(options.allowRemote),
+    }),
+  );
 
   const context: ScenarioContext = {
     runner,

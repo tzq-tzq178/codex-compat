@@ -113,10 +113,20 @@ tool that only prints a warning about a production URL is a tool that will event
 Redirects are followed manually, at most `maxRedirects` (default 3, hard ceiling 5), and an origin
 change is treated as a hard boundary for credentials: `authorization`, `api-key`, `x-api-key`,
 `cookie` and `proxy-authorization` are deleted before the request continues, and a note recording the
-strip is attached to the capture (`src/runner.ts:136-168`). Every redirect hop re-arms the same two
-deadlines while it drains the body, so the socket is not left half-read and a stalling redirect cannot
-hang the loop either (`src/runner.ts:162-166`). A redirect without a `Location` header and a redirect
-loop are both reported as errors rather than followed blindly (`src/runner.ts:138-145`, `222`).
+strip is attached to the capture (`src/runner.ts:144-200`). That note survives the final response,
+which owns the allow-listed headers (`src/runner.ts:206-210`).
+
+Every hop is classified again, with the same flags the operator gave for the base URL
+(`makeRedirectGuard`, `src/security/url-policy.ts`). A `Location` header is the endpoint's choice, so
+"I allowed my gateway" is not consent to `302 http://169.254.169.254/…`: a hop that needs
+`--allow-private` or `--allow-remote` and did not get it ends the exchange as an error instead of being
+followed, and every hop that *is* followed is named in the redirect note together with the class it was
+classified as. Regression: `tests/redirect.test.ts`.
+
+Every redirect hop re-arms the same two deadlines while it drains the body, so the socket is not left
+half-read and a stalling redirect cannot hang the loop either (`src/runner.ts:196`). A redirect without
+a `Location` header and a redirect loop are both reported as errors rather than followed blindly
+(`src/runner.ts:144-148`, `259`).
 
 ## Size, timeout and budget ceilings
 

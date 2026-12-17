@@ -26,9 +26,20 @@ released version with evidence in the repository.
   built CLI in one command, then normalises the two fields a real run cannot reproduce on
   demand (`generatedAt` and every measured duration, which wobbles between 14ms and 15ms for
   the same trace). Regeneration is byte-identical, so CI can diff it.
+- Every redirect hop is classified again before it is followed (`makeRedirectGuard`), with the same
+  `--allow-remote` / `--allow-private` flags the base URL was measured against. A `Location` header is
+  the endpoint's choice, so consent for one host is not consent for the next: a hop into a private or
+  link-local address now ends the exchange as an error instead of being followed, and every hop that
+  is followed is named in the capture's redirect note with its class. Regression:
+  `tests/redirect.test.ts`.
 
 ### Changed
 
+- The address classifier reads IPv6, not just the IPv4 spellings: IPv4-mapped addresses in both
+  notations (`::ffff:10.0.0.1` as typed, `::ffff:a00:1` as the URL parser serialises it), `fc00::/7`,
+  `fe80::/10`, multicast, the unspecified address, and 6to4/Teredo — whose effective destination
+  cannot be read off the literal, so they are treated as private and need `--allow-private` rather
+  than being waved through. Regression: `tests/security.test.ts`.
 - The npm tarball carries the docs as text only (`files: docs/*.md`). `docs/assets/` — the demo
   GIF, the screenshots and the captured HTML report — stays in the repository, where it is read
   from, instead of accounting for most of the package.
@@ -47,6 +58,13 @@ released version with evidence in the repository.
 
 ### Fixed
 
+- A successful capture kept no redirect note. The allow-listed headers of the *final* response
+  replaced the whole map, so the record of a cross-origin credential strip — and of which host the
+  chain moved to — disappeared in exactly the run that worked. Regression:
+  `tests/redirect.test.ts`.
+- The request snippet behind `--include-raw-snippets` is redacted where it is captured, not only on
+  the way into the report, and the report's own pass now covers a snippet's id alongside its text and
+  warning. Regression: `tests/redaction.test.ts`.
 - The `--timeout` deadline no longer stops covering the response body. It used to
   be cleared as soon as the response headers arrived, so an endpoint that answered
   and then stalled mid-stream hung the tool indefinitely — the single failure this

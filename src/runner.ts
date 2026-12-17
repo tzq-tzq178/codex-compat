@@ -202,7 +202,12 @@ export class Runner {
       capture.status = response.status;
       capture.statusText = response.statusText;
       capture.contentType = response.headers.get('content-type');
+      // The redirect notes were written while the chain was being followed, and
+      // the allow-listed headers of the *final* response would otherwise wipe
+      // them — leaving the one record of where the chain went unreadable.
+      const redirectNote = capture.responseHeaders.redirectNote;
       capture.responseHeaders = pickSafeHeaders(response.headers);
+      if (redirectNote !== undefined) capture.responseHeaders.redirectNote = redirectNote;
       capture.url = this.redactor.url(currentUrl);
 
       try {

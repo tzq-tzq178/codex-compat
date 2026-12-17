@@ -149,6 +149,27 @@ measured duration. A sample therefore shows the *shape* of a report, not this ma
 timings; `examples/README.md` says so next to the command. CI regenerates them and fails on
 any diff.
 
+## Names are classified, never resolved
+
+The URL policy reads the host **as written**. It does not resolve names, and that
+leaves two things outside it:
+
+- **DNS decides the real destination.** `https://gateway.example/v1/responses` is
+  classified by the string `gateway.example`. If that name resolves to `127.0.0.1`
+  or to a private address, every request still goes there: a split-horizon entry,
+  an `/etc/hosts` line, or a rebinding attacker who answers public for the check
+  and private for the request are all invisible to a classifier that never asks a
+  resolver.
+- **The redirect guard has the same limit.** Each hop is classified by name
+  (`makeRedirectGuard`, `src/security/url-policy.ts`), which is the cheapest useful
+  check — it stops `302 http://169.254.169.254/…` and every literal private
+  address, and says nothing about a name that resolves inward.
+
+Resolving names and pinning the address per request would turn a diagnostic into
+an address scanner, and would still lose to an attacker who changes the answer
+between the lookup and the connection. It is listed as an open hardening item in
+`ROADMAP.md` rather than promised here.
+
 ## Operational limits
 
 A run that exhausts its request budget exits `2` and the report covers a partial run; a verdict from

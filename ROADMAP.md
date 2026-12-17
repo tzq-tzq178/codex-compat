@@ -69,6 +69,15 @@ Proposals. Nothing here is started.
   front of a gateway produces, each carrying the confidence it actually earned.
 - Extend the report schema in a backwards-compatible way if the volunteer
   reports show fields that are missing for comparison across gateways.
+- Resolve-and-pin for the URL policy. The guard classifies hostnames as written
+  (`docs/limitations.md`, "Names are classified, never resolved"), so a name that
+  resolves inward is still followed. Pinning the resolved address per request
+  would close that, and the honest version of the item has to carry the cost: a
+  lookup per hop, a diagnostic that behaves like a resolver, and a rebinding
+  attacker who can still change the answer between the lookup and the socket.
+- Snapshot test for the terminal report. The width fix in `src/report/terminal.ts`
+  is guarded by `tests/demo.test.ts`, but a full golden transcript would make the
+  layout itself reviewable in a diff — the reason the report is 110 columns wide.
 
 ## Later, or explicitly out of scope
 
