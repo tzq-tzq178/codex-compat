@@ -4,16 +4,16 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T21:21:01.079Z",
+  "generatedAt": "2026-12-17T21:32:09.907Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:56840/v1/responses",
-    "normalized": "http://127.0.0.1:56840/v1/responses",
+    "display": "http://127.0.0.1:54981/v1/responses",
+    "normalized": "http://127.0.0.1:54981/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode fail-no-tools); it never talks to the internet",
-      "point a client at http://127.0.0.1:56840/v1 as its base URL"
+      "point a client at http://127.0.0.1:54981/v1 as its base URL"
     ]
   },
   "verdict": {
