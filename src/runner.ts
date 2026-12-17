@@ -1,7 +1,7 @@
-import type { HttpCapture, RawSnippet, SseFrame, SseParseIssue } from '../types.js';
-import { Redactor } from '../security/redact.js';
-import { RequestBudget, type Limits } from '../security/limits.js';
-import { SseParser } from '../sse.js';
+import type { HttpCapture, RawSnippet, SseFrame, SseParseIssue } from './types.js';
+import { Redactor } from './security/redact.js';
+import { RequestBudget, type Limits } from './security/limits.js';
+import { SseParser } from './sse.js';
 
 /**
  * The replay engine.

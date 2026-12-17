@@ -102,7 +102,7 @@ export function splitPointsFor(sse: string): number[] {
  * on an endpoint the caller asked to stream. That is the interesting failure:
  * the transport says "fine", the protocol says "you did not stream".
  */
-export function applyMissingEvents(config: MockConfig): MockConfig {
+export function applyMissingEvents(_config: MockConfig): MockConfig {
   return {
     kind: 'fail',
     status: 200,
@@ -126,7 +126,7 @@ export function applyMissingEvents(config: MockConfig): MockConfig {
  * forwards only `data:` lines and never the event names, or when it writes
  * partial frames.
  */
-export function applyBadStream(config: MockConfig): MockConfig {
+export function applyBadStream(_config: MockConfig): MockConfig {
   const frames = [
     'data: {"type":"response.created","response":{"id":"resp_fixture_bad","status":"in_progress"}}\n\n',
     'data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_bad","type":"message","role":"assistant","content":[]}}\n\n',
@@ -213,7 +213,7 @@ export function applyNoTools(config: MockConfig): MockConfig {
  * 404 with a Chat-Completions-flavoured error body. This is the shape a
  * Responses request gets from a gateway that only mounts `/v1/chat/completions`.
  */
-export function applyHttpFailure(config: MockConfig): MockConfig {
+export function applyHttpFailure(_config: MockConfig): MockConfig {
   return {
     kind: 'fail',
     status: 404,

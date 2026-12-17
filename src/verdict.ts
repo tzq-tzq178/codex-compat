@@ -31,7 +31,7 @@
  * only a CLI session can support.
  */
 
-import type { AssertionResult, AssertionStatus, ScenarioResult, Verdict, VerdictLevel } from './types.js';
+import type { AssertionResult, ScenarioResult, Status, Verdict, VerdictLevel } from './types.js';
 
 export interface VerdictInput {
   scenarios: ScenarioResult[];
@@ -81,6 +81,18 @@ const LEVEL_RANK: Record<VerdictLevel, number> = {
 export function verdictRank(level: VerdictLevel): number {
   return LEVEL_RANK[level];
 }
+
+/**
+ * Why the protocol-only ceiling sits where it does, as prose.
+ *
+ * Kept as a module constant rather than folded into `Verdict.reasons` because
+ * it is a property of the tool, not of the run: putting it in `reasons` would
+ * make every report look as though something about this particular endpoint
+ * had hit a limit. The report layer renders it once, near the verdict.
+ */
+export const PROTOCOL_CEILING_NOTE =
+  'This tool speaks the Responses API wire format over HTTP. It does not drive the Codex CLI, so it cannot prove that a CLI session completes. ' +
+  'A clean run means the dialect held for these five scenarios. CODEX-SMOKE-TESTED and CODEX-READY are unreachable without a real CLI session, by design.';
 
 export function computeVerdict(input: VerdictInput): Verdict {
   const { scenarios, assertions } = input;
@@ -134,7 +146,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
   } else if (incomplete) {
     level = 'RESPONSES-COMPATIBLE';
     reasons.push(`the core protocol held for the ${executedScenarios.length} scenario(s) that ran, but ${scenarios.length - executedScenarios.length} did not run, so this verdict is not final`);
-    for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skipReason()}`);
+    for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`);
   } else {
     // Protocol complete. The rung above requires a real CLI session, which this
     // run did not drive.
@@ -162,15 +174,28 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const scenarioNote = incomplete ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding` : 'all five scenarios executed';
   reasons.push(scenarioNote);
 
+  /**
+   * The highest rung the wire-format checks can justify on their own: `NOT-READY`
+   * when nothing usable came back, `RESPONSES-COMPATIBLE` otherwise. No amount
+   * of HTTP-level evidence can establish that a Codex CLI session completes,
+   * so the two upper rungs are out of reach here by construction.
+   *
+   * Reported separately from `level` so that a future run which does drive the
+   * CLI can show a level above this ceiling without this field inflating along
+   * with it. Invariant: rank(protocolCeiling) <= rank(level).
+   */
+  const protocolCeiling: VerdictLevel = level === 'NOT-READY' ? 'NOT-READY' : 'RESPONSES-COMPATIBLE';
+
   return {
     level,
     reasons,
-    criticalFailures: failedCritical.length,
+    // Ids, not a count: the count is `criticalFailures.length`, and a consumer
+    // that only wants to know *which* checks failed should not have to re-walk
+    // the assertion list. The readable detail stays in the assertions.
+    criticalFailures: failedCritical.map((result) => result.id),
     warnings: warnings.length,
     realCliTested,
-    protocolCeiling:
-      'This tool speaks the Responses API wire format over HTTP. It does not drive the Codex CLI, so it cannot prove that a CLI session completes. ' +
-      'A clean run means the dialect held for these five scenarios. CODEX-SMOKE-TESTED and CODEX-READY are unreachable without a real CLI session, by design.',
+    protocolCeiling,
   };
 }
 
@@ -191,7 +216,7 @@ function describe(result: AssertionResult): string {
   return parts.join(' ');
 }
 
-function statusWord(status: AssertionStatus): string {
+function statusWord(status: Status): string {
   switch (status) {
     case 'pass':
       return 'passed';

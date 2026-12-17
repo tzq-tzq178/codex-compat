@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { DEFAULT_MODEL, TOOL_NAME, VERSION } from '../constants.js';
 import type { FixtureScenario } from '../types.js';
 import { applyFailMode, configFromTrace, failModeNote, type MockConfig } from './transforms.js';
@@ -195,8 +195,11 @@ export class MockEndpoint {
     response.writeHead(config.status, headers);
     const bytes = Buffer.from(config.body, 'utf8');
     this.log(path, queue.scenario, config.status, bytes.length);
-    if (config.splitDelayMs > 0 || config.splits.length > 0) {
-      const parts = sliceBytes(bytes, config.splits);
+    // `splits` only exists on the ok variant: a fail response is deliberately
+    // whole, so byte-splitting it would blur what the fail mode is testing.
+    const splits = config.kind === 'ok' ? config.splits : [];
+    if (config.splitDelayMs > 0 || splits.length > 0) {
+      const parts = sliceBytes(bytes, splits);
       for (const [index, part] of parts.entries()) {
         response.write(part);
         if (config.splitDelayMs > 0 && index < parts.length - 1) {

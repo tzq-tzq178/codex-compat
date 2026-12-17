@@ -172,7 +172,6 @@ async function scenarioA(traces: FixtureScenario[], context: ScenarioContext, de
 
 function collectA(collector: AssertionCollector, trace: FixtureScenario, capture: HttpCapture): void {
   const label = `scenario-a/${trace.name}`;
-  const expectedStatus = trace['expect-status'] ?? 200;
   const status = capture.status;
   const evidence = evidenceFor(capture);
 
@@ -409,7 +408,7 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   if (nonJson.length > 0) collector.warn('B-UNKNOWN-EVENT-TOLERATED', `${nonJson.length} frame(s) carried data that is not JSON`, nonJson[0]?.detail ?? '');
 
   const noEventField = issues.filter((issue) => issue.kind === 'no-event-field');
-  if (noEventField.length > 0) collector.warn('B-FIRST-EVENT-CREATED', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '', { fixId: 'F-SSE-BUFFERED' });
+  if (noEventField.length > 0) collector.warn('B-FIRST-EVENT-CREATED', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '');
 
   // Terminal-shape ids are exercised by the failure-mode fixtures; on a happy
   // path they are reported as unexercised rather than as passes.
@@ -494,7 +493,12 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
   }
 
   const assembled = callItem.argsText;
-  const parse: ReturnType<typeof parseFunctionCallResult> = callItem.parsedArgs ?? { ok: false, error: 'no arguments were accumulated' };
+  // The accumulator already carries the parse outcome; re-deriving it here
+  // would let the two disagree.
+  const parse: { ok: true; value: unknown } | { ok: false; error: string } = callItem.parsedArgs ?? {
+    ok: false,
+    error: 'no arguments were accumulated for this call',
+  };
   if (parse.ok) {
     collector.pass('C-ARGUMENTS-JSON', `arguments parse as JSON (${assembled.length} chars): ${truncateForEvidence(JSON.stringify(parse.value), 120)}`);
     collector.skip('C-INVALID-JSON-ARGS', `the arguments in trace ${trace.name} are valid JSON`);
@@ -525,7 +529,7 @@ function collectCMultiTool(collector: AssertionCollector, capture: HttpCapture):
 
   if (calls.length >= 2 && distinctIds.size >= 2) collector.pass('C-MULTI-TOOL', `${calls.length} function_call items with ${distinctIds.size} distinct call_ids`, evidence);
   else if (calls.length >= 2) collector.fail('C-MULTI-TOOL', `${calls.length} calls but only ${distinctIds.size} distinct call_id(s)`, evidence, { expected: 'two function_call items that can be told apart' });
-  else collector.warn('C-MULTI-TOOL', `only ${calls.length} function_call item(s) for a request that allowed two`, evidence, 'parallel tool calls are optional; serialised calls still work');
+  else collector.warn('C-MULTI-TOOL', `only ${calls.length} function_call item(s) for a request that allowed two; parallel tool calls are optional and serialised calls still work`, evidence);
 
   // The remaining single-call assertions describe the first call in this trace
   // too, so they are reported as already covered rather than duplicated.
