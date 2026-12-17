@@ -21,8 +21,10 @@ single failing critical assertion ends the run at `NOT-READY`, whatever else pas
 - `B-TERMINAL-SUCCESS`: a stream that never reaches `response.completed`.
 - `C-FUNCTION-CALL-ITEM`: a forced tool call that produces no `function_call` item. A gateway that
   cannot hand over a tool call breaks the workflow the Codex CLI depends on (`src/verdict.ts:19-22`).
-- `D-STATEFUL-CONTINUE` / `D-STATELESS-CONTINUE` and `D-AT-LEAST-ONE-CONTINUATION`: neither way of
-  continuing a tool call works.
+- `D-AT-LEAST-ONE-CONTINUATION`: neither way of continuing a tool call works. The two continuation
+  styles have `warning` assertions of their own: a gateway that supports only one of them still runs
+  tool-using sessions, so an unsupported style must not end the verdict
+  (`src/validators/registry.ts:390-435`).
 
 `warning` means the difference is real but not fatal on its own. A warning is reported, counted in
 `verdict.warnings`, and never decides the verdict (`src/verdict.ts:107-109`). The examples that define
@@ -104,7 +106,11 @@ the endpoint. A verdict must never be published from an inconsistent checker.
 
 The consequence for a gateway that supports only one style: it loses one of the two continuation
 groups, but keeps `D-AT-LEAST-ONE-CONTINUATION` and, because the two styles are reported separately,
-keeps `D-NO-FALSE-GLOBAL-FAILURE` as well.
+keeps `D-NO-FALSE-GLOBAL-FAILURE` as well. The levels follow from that — `critical` is reserved for
+`D-AT-LEAST-ONE-CONTINUATION` (both styles failed), `D-NO-FALSE-GLOBAL-FAILURE`, and the
+reach-the-dialect ids; each style's own assertions are `warning`s, so one unsupported style is
+reported inside its own mode instead of ending the verdict. `tests/verdict.test.ts` pins all three
+cases — only stateful passes, only stateless passes, both fail — to exactly that behaviour.
 
 ## "We could not even reach the dialect"
 

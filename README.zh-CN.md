@@ -63,9 +63,9 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 | a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
 | b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 19（11 / 8） | 14/1/0/4 |
 | c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 10（8 / 2） | 5/1/0/4 |
-| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 7（6 / 1） | 7/0/0/0 |
+| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 7（2 / 5） | 7/0/0/0 |
 | e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
-| | **合计** | | **54（30 critical / 24 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
+| | **合计** | | **54（26 critical / 28 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
 
 五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
 前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。每个模式的真实报告都签进了

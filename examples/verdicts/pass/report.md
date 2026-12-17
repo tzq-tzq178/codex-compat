@@ -2,6 +2,8 @@
 
 > Third-party tool. Not affiliated with OpenAI.
 
+> **OFFLINE DEMO** — this run replayed the bundled mock endpoint, not a real gateway — the verdict describes the fixture, not any endpoint you own.
+
 **Verdict: `RESPONSES-COMPATIBLE`**
 
 - every scenario completed and no critical check failed
@@ -13,9 +15,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T21:32:08.524Z |
+| Generated | 2026-12-17T23:28:00.550Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:59578/v1/responses |
+| Endpoint | http://127.0.0.1:56684/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 7 / 8 |
@@ -24,7 +26,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode pass); it never talks to the internet
-- point a client at http://127.0.0.1:59578/v1 as its base URL
+- point a client at http://127.0.0.1:56684/v1 as its base URL
 
 ## Scenario summary
 
@@ -152,11 +154,11 @@ Coverage: 7 pass · 0 warn · 0 fail · 0 skip · 3 request(s).
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
-| `D-STATEFUL-CONTINUE` | critical | PASS | 2xx and a second assistant answer | HTTP 200 and a second answer of 31 chars |
+| `D-STATEFUL-CONTINUE` | warning | PASS | 2xx and a second assistant answer | HTTP 200 and a second answer of 31 chars |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | PASS | previous_response_id reflected in the response | previous_response_id="resp_fixture_0001" |
-| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | critical | PASS | request echoes the tool output and the response answers it | the answer reflects the tool output for call_fixture_0001 |
-| `D-STATELESS-CONTINUE` | critical | PASS | 2xx and a second assistant answer | HTTP 200 and a second answer of 31 chars |
-| `D-STATELESS-INPUT-ECHO` | critical | PASS | call_id preserved end to end | the replayed function_call_output was consumed for call_fixture_0001 |
+| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | PASS | request echoes the tool output and the response answers it | the answer reflects the tool output for call_fixture_0001 |
+| `D-STATELESS-CONTINUE` | warning | PASS | 2xx and a second assistant answer | HTTP 200 and a second answer of 31 chars |
+| `D-STATELESS-INPUT-ECHO` | warning | PASS | call_id preserved end to end | the replayed function_call_output was consumed for call_fixture_0001 |
 | `D-AT-LEAST-ONE-CONTINUATION` | critical | PASS | stateful OR stateless continuation passes | at least one continuation style works (previous_response_id=pass; stateless replay=pass) |
 | `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | the two continuation styles were reported independently (previous_response_id=pass; stateless replay=pass) |
 

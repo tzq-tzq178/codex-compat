@@ -70,11 +70,12 @@ breaks a CLI session, a `warning` is a real difference that does not.
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
 | b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 19 (11 critical, 8 warning) | 14/1/0/4 |
 | c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 10 (8 critical, 2 warning) | 5/1/0/4 |
-| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 7 (6 critical, 1 warning) | 7/0/0/0 |
+| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 7 (2 critical, 5 warning) | 7/0/0/0 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **54 (30 critical, 24 warning)** | **38/4/0/12**, 7 of 8 requests |
+| | **total** | | **54 (26 critical, 28 warning)** | **38/4/0/12**, 7 of 8 requests |
 
-`p/w/f/s` = pass / warn / critical fail / skipped. The 12 skips in a passing run are mostly structurally
+`p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
+The 12 skips in a passing run are mostly structurally
 unevaluable offline — an endpoint you do not control cannot be asked to return 401 or 429 on demand — and each
 skip carries its reason in the report.
 

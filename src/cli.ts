@@ -150,6 +150,23 @@ interface CheckOptions {
   quiet?: boolean;
 }
 
+/**
+ * Records what must never appear in a report: the operator's API key, and the
+ * host of the endpoint they tested. A loopback host is the exception — it names
+ * nobody, and masking it would turn every sample report into
+ * `http://[REDACTED-HOST]/v1/responses`, which teaches a reader nothing.
+ */
+function registerRedactionTargets(redactor: Redactor, endpoint: string, apiKey: string | undefined): void {
+  if (apiKey) redactor.addLiteral(apiKey);
+  try {
+    const klass = evaluateUrlPolicy(endpoint).class;
+    if (klass === 'localhost-http' || klass === 'localhost-https') return;
+    redactor.addHost(new URL(endpoint).host);
+  } catch {
+    /* an endpoint the policy module rejects never reaches a request */
+  }
+}
+
 async function commandCheck(options: CheckOptions): Promise<number> {
   if (options.only !== undefined && !isScenarioId(options.only)) {
     throw new ConfigError(`unknown --only "${options.only}"; expected one of ${SCENARIOS.join('|')}`);
@@ -235,12 +252,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   const captures: HttpCapture[] = [];
   const budget = new RequestBudget(config.limits.maxRequests);
   const redactor = new Redactor();
-  if (config.apiKey) redactor.addLiteral(config.apiKey);
-  try {
-    redactor.addHost(new URL(endpoint).host);
-  } catch {
-    /* an endpoint that would not parse has already been rejected by the policy module */
-  }
+  registerRedactionTargets(redactor, endpoint, config.apiKey ?? undefined);
   const runner = new Runner(budget, config.limits, redactor);
 
   const context: ScenarioContext = {
@@ -443,7 +455,7 @@ async function smokeAgainst(
     };
   }
   const redactor = new Redactor();
-  if (apiKey) redactor.addLiteral(apiKey);
+  registerRedactionTargets(redactor, endpoint, apiKey ?? undefined);
   const outcome = await runCodexSmoke({ model, baseUrl: endpoint, apiKey, redactor, keepLogs });
   return {
     attempted: outcome.attempted,

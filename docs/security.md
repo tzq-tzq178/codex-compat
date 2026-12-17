@@ -49,7 +49,7 @@ Masking is value-based first and pattern-based second:
 | Secret patterns | 11 patterns: `sk-...`, `sk-ant-...`, `Bearer ...`, `Basic ...`, JWT triples, AWS `AKIA`/`ASIA`, GCP `AIza`, GitHub `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, Slack `xox[abprs]-`, PEM private-key blocks, and JSON `"api_key"`/`"token"`/`"secret"`/`"password"`/`"authorization"` fields |
 | Headers | any of `authorization`, `proxy-authorization`, `api-key`, `x-api-key`, `openai-api-key`, `cookie`, `set-cookie`, `x-auth-token`, `x-access-token`, `x-forwarded-authorization` has its value replaced |
 | JSON bodies | keys matching a credential-ish pattern are replaced; the tree is walked to depth 12 |
-| URLs | userinfo is replaced, sensitive query parameter names are replaced, registered hostnames become `[REDACTED-HOST]` |
+| URLs | userinfo is replaced, sensitive query parameter names are replaced, and the endpoint host becomes `[REDACTED-HOST]` — except a loopback host, which names nobody and is left readable so the sample reports stay legible |
 | Truncation | `truncate` cuts on a character boundary and marks the result, so a multi-byte character is never split |
 
 `leaks(text)` answers "does this text still contain a known literal secret", and it is what makes
@@ -64,10 +64,12 @@ result (`src/cli.ts:331`). That covers every free-text field an assertion, a ver
 notes, a skip reason or the CLI smoke `configDir` can carry. It exists because the *derived* text was the
 leak: snippets were masked while `actual` and `evidence` were assembled from those same captures
 verbatim, so a transport error naming the host reached all four formats, and the endpoint notes and the
-smoke `configDir` did the same. The endpoint's own host is masked there as well — `endpoint.display` goes
-through the URL-aware mask, so a report reads `http://[REDACTED-HOST]/v1/responses` — which is what makes
-a report safe to paste into an issue. Redaction is idempotent, and `tests/redaction.test.ts` asserts the
-property end to end: one canary host, four formats, zero occurrences.
+smoke `configDir` did the same. The endpoint's host is registered as a redaction target there as well, so
+a report about `https://gateway.internal.example/v1` reads `https://[REDACTED-HOST]/v1/responses` — which
+is what makes it safe to paste into an issue. A loopback host is the one exception: it identifies nobody,
+and masking it would reduce every bundled sample report to `http://[REDACTED-HOST]/…`, teaching a reader
+nothing. Redaction is idempotent, and `tests/redaction.test.ts` asserts the property end to end with a
+canary host that is *not* loopback: one canary host, four formats, zero occurrences.
 
 Response headers are surfaced only from an allow-list — `content-type`, `content-length`, `date`,
 `server`, `retry-after`, `x-request-id`, three `x-ratelimit-*` names, `openai-processing-ms`,

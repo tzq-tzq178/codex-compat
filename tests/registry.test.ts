@@ -63,8 +63,8 @@ describe('assertion registry', () => {
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
         // published policy no longer describes the tool.
-        expect(critical).toHaveLength(30);
-        expect(entries.length - critical.length).toBe(24);
+        expect(critical).toHaveLength(26);
+        expect(entries.length - critical.length).toBe(28);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);
             expect(entry.id, id).toBe(id);

@@ -229,6 +229,12 @@ function finish(id: ScenarioId, title: string, collector: AssertionCollector, st
   const result: ScenarioResult = {
     id,
     title,
+    /*
+     * A scenario is `fail` only when a *critical* assertion inside it failed.
+     * A warning-level failure is reported on the assertion itself and in the
+     * per-mode rows (that is how an unsupported continuation style shows up),
+     * and it never turns the scenario — or the verdict — into a failure.
+     */
     status: collector.criticalFailures().length > 0 ? 'fail' : 'pass',
     assertions: collector.all,
     requests: Math.max(0, context.requestsBefore() - started),

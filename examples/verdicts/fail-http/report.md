@@ -2,6 +2,8 @@
 
 > Third-party tool. Not affiliated with OpenAI.
 
+> **OFFLINE DEMO** — this run replayed the bundled mock endpoint, not a real gateway — the verdict describes the fixture, not any endpoint you own.
+
 **Verdict: `NOT-READY`**
 
 - the endpoint did not return a usable Responses response to the basic request:
@@ -11,7 +13,7 @@
 - B-CONTENT-TYPE (SSE content-type) failed: content-type: application/json; charset=utf-8 is not text/event-stream [status=404]
 - B-EMPTY-STREAM (empty stream detected) failed: the streaming request was answered without an SSE body [HTTP 404 Not Found | content-type=application/json; charset=utf-8 | 156 bytes in 4ms | parser issues: truncated x1]
 - C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[], item.added=0]
-- D-STATELESS-INPUT-ECHO (stateless linkage intact) failed: the first leg produced no call_id, so no continuation can be linked [no function_call items]
+- and 1 warning-level check(s) failed as well
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
 - 25 assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped
@@ -20,9 +22,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T21:32:11.328Z |
+| Generated | 2026-12-17T23:28:03.553Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:49706/v1/responses |
+| Endpoint | http://127.0.0.1:62672/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 5 / 8 |
@@ -31,7 +33,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode fail-http); it never talks to the internet
-- point a client at http://127.0.0.1:49706/v1 as its base URL
+- point a client at http://127.0.0.1:62672/v1 as its base URL
 
 ## Scenario summary
 
@@ -40,7 +42,7 @@ Endpoint notes:
 | a | Non-streaming text | FAIL | 0 | 1 | 3 | 2 | 1 |
 | b | Streaming text | FAIL | 1 | 0 | 2 | 7 | 1 |
 | c | Tool call | FAIL | 0 | 1 | 1 | 8 | 1 |
-| d | Tool round trip | FAIL | 1 | 0 | 1 | 5 | 1 |
+| d | Tool round trip | PASS | 1 | 0 | 1 | 5 | 1 |
 | e | Error shapes | PASS | 5 | 0 | 0 | 3 | 1 |
 | — | **Total** | — | **7** | **2** | **7** | **25** | **5** |
 
@@ -54,7 +56,6 @@ Endpoint notes:
 - `B-CONTENT-TYPE` — content-type: application/json; charset=utf-8 is not text/event-stream
 - `B-EMPTY-STREAM` — the streaming request was answered without an SSE body
 - `C-FUNCTION-CALL-ITEM` — no function_call item was emitted
-- `D-STATELESS-INPUT-ECHO` — the first leg produced no call_id, so no continuation can be linked
 
 ## Warnings
 
@@ -206,16 +207,16 @@ Evidence for failures:
 
 - `C-FUNCTION-CALL-ITEM` — no function_call items \| events=[], item.added=0
 
-### d — Tool round trip (FAIL)
+### d — Tool round trip (PASS)
 
 Coverage: 1 pass · 0 warn · 1 fail · 5 skip · 1 request(s).
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
-| `D-STATELESS-INPUT-ECHO` | critical | FAIL | call_id preserved end to end | the first leg produced no call_id, so no continuation can be linked |
-| `D-STATEFUL-CONTINUE` | critical | SKIP | 2xx and a second assistant answer | not applicable |
-| `D-STATELESS-CONTINUE` | critical | SKIP | 2xx and a second assistant answer | not applicable |
-| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | critical | SKIP | request echoes the tool output and the response answers it | not applicable |
+| `D-STATELESS-INPUT-ECHO` | warning | FAIL | call_id preserved end to end | the first leg produced no call_id, so no continuation can be linked |
+| `D-STATEFUL-CONTINUE` | warning | SKIP | 2xx and a second assistant answer | not applicable |
+| `D-STATELESS-CONTINUE` | warning | SKIP | 2xx and a second assistant answer | not applicable |
+| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | SKIP | request echoes the tool output and the response answers it | not applicable |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | SKIP | previous_response_id reflected in the response | not applicable |
 | `D-AT-LEAST-ONE-CONTINUATION` | critical | SKIP | stateful OR stateless continuation passes | not applicable |
 | `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | continuation styles were reported separately |

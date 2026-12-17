@@ -79,10 +79,6 @@ export class AssertionCollector {
     }
   }
 
-  hasFailures(): boolean {
-    return this.results.some((r) => r.status === 'fail');
-  }
-
   criticalFailures(): AssertionResult[] {
     return this.results.filter((r) => r.status === 'fail' && r.level === 'critical');
   }

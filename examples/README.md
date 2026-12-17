@@ -23,10 +23,14 @@ written. The exit codes below are the real ones, driven by the default
 | Mode | Verdict | Exit | Failing scenarios | Critical assertions that failed | Files |
 | --- | --- | --- | --- | --- | --- |
 | `pass` | `RESPONSES-COMPATIBLE` | 0 | none (a–e all PASS) | none — 0 critical failures | [report.md](verdicts/pass/report.md), [report.json](verdicts/pass/report.json) |
-| `fail-missing-events` | `NOT-READY` | 1 | b, c, d | `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM`, `D-STATELESS-INPUT-ECHO` | [report.md](verdicts/fail-missing-events/report.md), [report.json](verdicts/fail-missing-events/report.json) |
-| `fail-no-tools` | `NOT-READY` | 1 | c, d | `C-FUNCTION-CALL-ITEM`, `D-STATELESS-INPUT-ECHO` | [report.md](verdicts/fail-no-tools/report.md), [report.json](verdicts/fail-no-tools/report.json) |
-| `fail-bad-stream` | `NOT-READY` | 1 | a, b, c, d | `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-TERMINAL-SUCCESS`, `C-FUNCTION-CALL-ITEM`, `D-STATELESS-INPUT-ECHO` | [report.md](verdicts/fail-bad-stream/report.md), [report.json](verdicts/fail-bad-stream/report.json) |
-| `fail-http` | `NOT-READY` | 1 | a, b, c, d | `A-HTTP-STATUS`, `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM`, `D-STATELESS-INPUT-ECHO` | [report.md](verdicts/fail-http/report.md), [report.json](verdicts/fail-http/report.json) |
+| `fail-missing-events` | `NOT-READY` | 1 | b, c | `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-missing-events/report.md), [report.json](verdicts/fail-missing-events/report.json) |
+| `fail-no-tools` | `NOT-READY` | 1 | c | `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-no-tools/report.md), [report.json](verdicts/fail-no-tools/report.json) |
+| `fail-bad-stream` | `NOT-READY` | 1 | a, b, c | `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-TERMINAL-SUCCESS`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-bad-stream/report.md), [report.json](verdicts/fail-bad-stream/report.json) |
+| `fail-http` | `NOT-READY` | 1 | a, b, c | `A-HTTP-STATUS`, `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-http/report.md), [report.json](verdicts/fail-http/report.json) |
+
+A scenario is `fail` only when a *critical* assertion inside it failed. A warning-level failure inside a
+scenario does not make it fail: it stays on the assertion, and the per-mode rows under scenario d show
+which continuation style was the one that did not work (`docs/assertion-policy.md`).
 
 The assertion ids and scenario letters above are copied from the reports themselves; the
 per-assertion quotes are in each report's "Assertion detail" section. Where a report suggests
@@ -51,17 +55,19 @@ The four `fail-*` modes each knock out a different layer, and all four land on `
 
 - **`fail-missing-events`** — the endpoint answers with JSON instead of an SSE body. The
   streaming layer is gone (`B-CONTENT-TYPE`, `B-EMPTY-STREAM`), and because no tool call ever
-  arrives, the tool and round-trip scenarios fall with it. Suggested fix: `F-SSE-BUFFERED`.
+  arrives, scenario c falls with it. Scenario d only loses a warning-level finding — its stateless
+  leg has nothing to link (`D-STATELESS-INPUT-ECHO`) — so it is not reported as a failed scenario.
+  Suggested fix: `F-SSE-BUFFERED`.
 - **`fail-no-tools`** — the text paths are fine, but no `function_call` item is ever emitted
-  (`C-FUNCTION-CALL-ITEM`), so the round trip has no `call_id` to link (`D-STATELESS-INPUT-ECHO`).
-  Only scenarios c and d fail. Suggested fix: `F-CALL-ID-LOST`.
+  (`C-FUNCTION-CALL-ITEM`), so the round trip has no `call_id` to link and carries
+  `D-STATELESS-INPUT-ECHO` at warning level. Only scenario c fails. Suggested fix: `F-CALL-ID-LOST`.
 - **`fail-bad-stream`** — the endpoint returns a Chat-Completions envelope to the basic
   non-streaming request (`A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`), and the stream dies without a
-  terminal event (`B-TERMINAL-SUCCESS`). Scenarios a–d all fail. Suggested fix:
+  terminal event (`B-TERMINAL-SUCCESS`). Scenarios a–c fail. Suggested fix:
   `F-CHAT-COMPLETIONS-ONLY`.
 - **`fail-http`** — the request itself never lands: HTTP 404 on the non-streaming call
   (`A-HTTP-STATUS`), which drags the JSON envelope, the SSE checks and everything downstream
-  with it. Seven critical assertions fail. Suggested fix: `F-CHAT-COMPLETIONS-ONLY`.
+  with it. Six critical assertions fail. Suggested fix: `F-CHAT-COMPLETIONS-ONLY`.
 
 The semantics that ties them together: **any failing critical assertion is enough to drop the
 verdict to `NOT-READY`.** The reports say so in their own words — "a critical check decides the

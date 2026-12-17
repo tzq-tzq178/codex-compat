@@ -4,34 +4,32 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T21:32:09.907Z",
+  "generatedAt": "2026-12-17T23:28:02.052Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:54981/v1/responses",
-    "normalized": "http://127.0.0.1:54981/v1/responses",
+    "display": "http://127.0.0.1:56699/v1/responses",
+    "normalized": "http://127.0.0.1:56699/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode fail-no-tools); it never talks to the internet",
-      "point a client at http://127.0.0.1:54981/v1 as its base URL"
+      "point a client at http://127.0.0.1:56699/v1 as its base URL"
     ]
   },
   "verdict": {
     "level": "NOT-READY",
     "protocolCeiling": "NOT-READY",
     "realCliTested": false,
-    "warnings": 8,
+    "warnings": 9,
     "criticalFailures": [
-      "C-FUNCTION-CALL-ITEM",
-      "D-STATELESS-INPUT-ECHO"
+      "C-FUNCTION-CALL-ITEM"
     ],
     "incomplete": false,
     "completenessNote": "all five scenarios executed",
     "reasons": [
       "the endpoint answered, but the Responses dialect is not fully met:",
       "C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1]",
-      "D-STATELESS-INPUT-ECHO (stateless linkage intact) failed: the first leg produced no call_id, so no continuation can be linked [no function_call items]",
-      "and 1 warning-level check(s) failed as well",
+      "and 2 warning-level check(s) failed as well",
       "severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken",
       "this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint",
       "21 assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped",
@@ -104,7 +102,7 @@
     {
       "id": "d",
       "title": "Tool round trip",
-      "status": "fail",
+      "status": "pass",
       "requests": 1,
       "modes": []
     },
@@ -124,7 +122,7 @@
       "status": "pass",
       "expected": "HTTP 200",
       "actual": "HTTP 200",
-      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 14ms",
+      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 15ms",
       "httpStatus": 200,
       "fixId": "F-V1-RESPONSES-ROUTE"
     },
@@ -570,7 +568,7 @@
       "id": "D-STATELESS-INPUT-ECHO",
       "scenario": "d",
       "name": "stateless linkage intact",
-      "level": "critical",
+      "level": "warning",
       "status": "fail",
       "expected": "call_id preserved end to end",
       "actual": "the first leg produced no call_id, so no continuation can be linked",
@@ -581,7 +579,7 @@
       "id": "D-STATEFUL-CONTINUE",
       "scenario": "d",
       "name": "previous_response_id",
-      "level": "critical",
+      "level": "warning",
       "status": "skip",
       "expected": "2xx and a second assistant answer",
       "actual": "not applicable",
@@ -592,7 +590,7 @@
       "id": "D-STATELESS-CONTINUE",
       "scenario": "d",
       "name": "stateless input array",
-      "level": "critical",
+      "level": "warning",
       "status": "skip",
       "expected": "2xx and a second assistant answer",
       "actual": "not applicable",
@@ -603,7 +601,7 @@
       "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
       "scenario": "d",
       "name": "tool output consumed (stateful)",
-      "level": "critical",
+      "level": "warning",
       "status": "skip",
       "expected": "request echoes the tool output and the response answers it",
       "actual": "not applicable",

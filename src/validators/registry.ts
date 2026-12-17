@@ -387,10 +387,19 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     expected: 'report states that tool execution was not performed',
   },
 
+  /*
+   * The two continuation styles are alternatives, not requirements: a gateway
+   * that supports only one of them still runs tool-using sessions, and a report
+   * that failed the whole endpoint over the unsupported half would be the exact
+   * false generalisation `D-NO-FALSE-GLOBAL-FAILURE` exists to forbid. So each
+   * style's own assertions are warnings — a failing leg is still reported, in
+   * its own mode — and `D-AT-LEAST-ONE-CONTINUATION` carries the critical
+   * weight when both styles fail.
+   */
   'D-STATEFUL-CONTINUE': {
     id: 'D-STATEFUL-CONTINUE',
     name: 'previous_response_id',
-    level: 'critical',
+    level: 'warning',
     statement: 'Sending function_call_output with `previous_response_id` is accepted.',
     expected: '2xx and a second assistant answer',
     fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
@@ -398,7 +407,7 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
   'D-STATEFUL-CONSUMES-TOOL-OUTPUT': {
     id: 'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
     name: 'tool output consumed (stateful)',
-    level: 'critical',
+    level: 'warning',
     statement: 'The continuation actually consumed the function_call_output, not just accepted the request.',
     expected: 'request echoes the tool output and the response answers it',
     fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
@@ -413,7 +422,7 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
   'D-STATELESS-CONTINUE': {
     id: 'D-STATELESS-CONTINUE',
     name: 'stateless input array',
-    level: 'critical',
+    level: 'warning',
     statement: 'Replaying the full input array (function_call + function_call_output) works without stored state.',
     expected: '2xx and a second assistant answer',
     fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
@@ -421,7 +430,7 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
   'D-STATELESS-INPUT-ECHO': {
     id: 'D-STATELESS-INPUT-ECHO',
     name: 'stateless linkage intact',
-    level: 'critical',
+    level: 'warning',
     statement: 'In stateless mode the function_call_output keeps the original call_id and is consumed.',
     expected: 'call_id preserved end to end',
     fixId: 'F-CALL-ID-LOST',
