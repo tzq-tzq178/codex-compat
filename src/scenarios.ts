@@ -40,8 +40,26 @@ export interface ScenarioContext {
   endpoint: string;
   /** Only run this scenario, when set. */
   only: ScenarioId | null;
+  /**
+   * True when the run targets the bundled fake server.
+   *
+   * Drives exactly one thing: the mock needs to know which queued trace a
+   * request belongs to, and it reads that from a `metadata.trace` hint. A real
+   * gateway never receives this field — adding a synthetic routing marker to
+   * somebody's production request body would be noise at best and a fingerprint
+   * at worst.
+   */
+  mock: boolean;
   /** Requests already spent before a scenario starts, for accounting. */
   requestsBefore: () => number;
+  /**
+   * Every exchange this run puts on the wire, in order.
+   *
+   * Collected here rather than inside the runner because the report needs the
+   * captures with their labels attached, and because `--include-raw-snippets`
+   * has to be able to point at the exchange a snippet came from.
+   */
+  captures: HttpCapture[];
 }
 
 export interface ScenarioDefinition {
@@ -830,29 +848,50 @@ function collectE(collector: AssertionCollector, trace: FixtureScenario, capture
 /* ------------------------------------------------------------------ */
 
 async function postJson(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
-  return context.runner.post({
+  const capture = await context.runner.post({
     method: 'POST',
     url: context.endpoint,
     headers: headersFor(context, trace),
-    body: { ...trace['request-body'], model: context.model },
+    body: requestBodyFor(context, trace),
     label,
     stream: false,
     includeRawSnippets: context.includeRawSnippets,
     snippetBytes: context.limits.maxSnippetBytes,
   });
+  context.captures.push(capture);
+  return capture;
 }
 
 async function postStream(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
-  return context.runner.post({
+  const capture = await context.runner.post({
     method: 'POST',
     url: context.endpoint,
     headers: headersFor(context, trace),
-    body: { ...trace['request-body'], model: context.model },
+    body: requestBodyFor(context, trace),
     label,
     stream: true,
     includeRawSnippets: context.includeRawSnippets,
     snippetBytes: context.limits.maxSnippetBytes,
   });
+  context.captures.push(capture);
+  return capture;
+}
+
+/**
+ * The body actually put on the wire.
+ *
+ * The model is forced to the run's model so a fixture cannot pin one, and in
+ * mock mode the trace name is added as a routing hint. Existing fixture
+ * metadata is preserved rather than replaced.
+ */
+function requestBodyFor(context: ScenarioContext, trace: FixtureScenario): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...trace['request-body'], model: context.model };
+  if (!context.mock) return body;
+  const existing =
+    typeof body['metadata'] === 'object' && body['metadata'] !== null
+      ? (body['metadata'] as Record<string, unknown>)
+      : {};
+  return { ...body, metadata: { ...existing, trace: trace.name } };
 }
 
 function headersFor(context: ScenarioContext, trace: FixtureScenario): Record<string, string> {

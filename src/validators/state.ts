@@ -204,12 +204,7 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         const itemType = typeof item?.type === 'string' ? (item.type as string) : 'unknown';
         outputItemTypes.push(itemType);
         if (itemType === 'function_call' && item) {
-          const acc = makeToolAccumulator(event.index, item);
-          toolOrder.push(acc);
-          if (typeof event.payload.output_index === 'number') itemByOutputIndex.set(event.payload.output_index as number, acc);
-          else itemByOutputIndex.set(acc.outputIndex, acc);
-          if (typeof item.id === 'string') toolByKey.set(item.id, acc);
-          toolByKey.set(acc.itemId ?? `#${event.index}`, acc);
+          ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
         }
         if (itemType === 'reasoning') reasoningItems += 1;
         break;
@@ -222,14 +217,14 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
           outputItemTypes.push(itemType);
         }
         if (itemType === 'function_call' && item) {
-          // A complete item may arrive only in the `done` event.
-          const acc = findOrCreateToolCall(item, event);
-          if (acc) {
-            if (typeof item.name === 'string' && !acc.name) acc.name = item.name;
-            if (typeof item.call_id === 'string' && !acc.callId) acc.callId = item.call_id;
-            if (typeof item.arguments === 'string') {
-              if (acc.deltaCount === 0 && acc.argsText === '') acc.initialArgs = item.arguments;
-            }
+          // The finished item is a *merge* into whatever the earlier events
+          // built, not a new record: a gateway is free to name the call only
+          // once it is done, which is exactly what the recorded fixtures do.
+          const acc = ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
+          if (typeof item.name === 'string' && item.name.length > 0) acc.name = item.name;
+          if (typeof item.call_id === 'string') acc.callId = item.call_id;
+          if (typeof item.arguments === 'string') {
+            if (acc.deltaCount === 0 && acc.argsText === '') acc.initialArgs = item.arguments;
           }
         }
         if (itemType === 'message' && item) {
@@ -312,6 +307,15 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
 
   for (const acc of toolOrder) {
     acc.completeWithoutDeltas = acc.deltaCount === 0;
+    // Recompute rather than trust the flags set when the accumulator was made:
+    // a gateway may name a call in the finished item, the arguments.done event
+    // or a sibling event, so "missing" is only knowable once the stream ends.
+    acc.missingName = acc.name === undefined || acc.name.length === 0;
+    acc.missingCallId = acc.callId === undefined || acc.callId.length === 0;
+    // What the caller should be handed as "the arguments": the deltas when the
+    // gateway streamed them, otherwise the item that arrived complete.
+    const assembledArgs = acc.deltaCount > 0 ? acc.argsText : acc.initialArgs ?? acc.argsText;
+    acc.parsedArgs = parseToolArguments(assembledArgs);
   }
 
   const assembledText = textDeltas.join('');
@@ -396,12 +400,51 @@ function makeToolAccumulator(index: number, item: Record<string, unknown>): Tool
   return acc;
 }
 
-function findOrCreateToolCall(
+/**
+ * Parse assembled tool arguments into the shape the scenarios report on.
+ *
+ * `JSON.parse`'s own message is kept verbatim: "Unexpected token } in JSON at
+ * position 31" tells an operator where the gateway broke, while "invalid JSON"
+ * tells them nothing they did not already know.
+ */
+function parseToolArguments(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
+  if (text.length === 0) return { ok: false, error: 'no arguments were accumulated for this call' };
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (cause) {
+    return { ok: false, error: (cause as Error).message };
+  }
+}
+
+/**
+ * Find the accumulator for one tool-call item, creating and registering it when
+ * the gateway never sent an `added` event for that item.
+ *
+ * Every nested event for one call (`output_item.added`, the argument deltas,
+ * `output_item.done`) shares an `output_index`, so that index is the join key;
+ * the item id is the fallback for a gateway that only sends the finished item.
+ */
+function ensureToolCall(
+  payload: Record<string, unknown>,
   item: Record<string, unknown>,
   event: DecodedEvent,
-): ToolCallAccumulator | undefined {
-  // `done` for an item we never saw added: create the accumulator now.
+  itemByOutputIndex: Map<number, ToolCallAccumulator>,
+  toolByKey: Map<string, ToolCallAccumulator>,
+  toolOrder: ToolCallAccumulator[],
+): ToolCallAccumulator {
+  const outputIndex = typeof payload.output_index === 'number' ? (payload.output_index as number) : event.index;
+  const existingByIndex = itemByOutputIndex.get(outputIndex);
+  if (existingByIndex) return existingByIndex;
+  if (typeof item.id === 'string') {
+    const existingById = toolByKey.get(item.id);
+    if (existingById) return existingById;
+  }
   const acc = makeToolAccumulator(event.index, item);
+  acc.outputIndex = outputIndex;
+  toolOrder.push(acc);
+  itemByOutputIndex.set(outputIndex, acc);
+  if (typeof item.id === 'string') toolByKey.set(item.id, acc);
+  toolByKey.set(acc.itemId ?? `#${event.index}`, acc);
   return acc;
 }
 

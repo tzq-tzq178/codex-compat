@@ -29,6 +29,8 @@ export interface ScenarioQueue {
   scenario: string;
   label: string;
   mode: string;
+  /** Trace names this queue can answer, used for exact request routing. */
+  traceNames: string[];
   responses: MockConfig[];
   cursor: number;
 }
@@ -176,11 +178,38 @@ export class MockEndpoint {
     );
   }
 
+  /**
+   * Pick the queue a request belongs to.
+   *
+   * Every rung of this ladder is an equality test, which is the whole point. An
+   * earlier version matched the first queue whose free-text label contained any
+   * hint substring, and since nearly every label contains the word "stream", a
+   * single generic hint was enough to route a streaming request into scenario
+   * a's already-drained queue — which then answered 500 instead of the frame
+   * that was asked for. Specificity order:
+   *
+   *   1. `metadata.trace` is the name of a trace this queue can answer;
+   *   2. `metadata.scenario` is this queue's scenario id;
+   *   3. otherwise, the first queue that still has something to say.
+   */
   private selectQueue(parsed: unknown): ScenarioQueue | null {
     const body = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
-    const hints = collectHints(body);
-    for (const queue of this.options.queues) {
-      if (hints.some((hint) => queue.label.includes(hint) || hint.includes(queue.label))) return queue;
+    const metadata =
+      typeof body.metadata === 'object' && body.metadata !== null ? (body.metadata as Record<string, unknown>) : {};
+    const trace = typeof metadata['trace'] === 'string' ? metadata['trace'] : null;
+    const scenario = typeof metadata['scenario'] === 'string' ? metadata['scenario'] : null;
+
+    if (trace) {
+      const exact = this.options.queues.find(
+        (queue) => queue.traceNames.includes(trace) && queue.cursor < queue.responses.length,
+      );
+      if (exact) return exact;
+    }
+    if (scenario) {
+      const byScenario = this.options.queues.find(
+        (queue) => queue.scenario === scenario && queue.cursor < queue.responses.length,
+      );
+      if (byScenario) return byScenario;
     }
     return this.options.queues.find((queue) => queue.cursor < queue.responses.length) ?? null;
   }
@@ -215,22 +244,6 @@ export class MockEndpoint {
   private log(path: string, scenario: string | null, status: number, bytes: number): void {
     this.requests.push({ path, scenario, mode: this.options.mode, status, bytes });
   }
-}
-
-function collectHints(body: Record<string, unknown>): string[] {
-  const hints: string[] = [];
-  const metadata = body.metadata;
-  if (typeof metadata === 'object' && metadata !== null) {
-    const scenario = (metadata as Record<string, unknown>).scenario;
-    if (typeof scenario === 'string') hints.push(scenario);
-    const trace = (metadata as Record<string, unknown>).trace;
-    if (typeof trace === 'string') hints.push(trace);
-  }
-  const previous = body.previous_response_id;
-  if (typeof previous === 'string') hints.push('continuation');
-  if (Array.isArray(body.tools) && body.tools.length > 0) hints.push('tools');
-  if (body.stream === true) hints.push('stream');
-  return hints;
 }
 
 /** Split a byte buffer at the requested offsets. Offsets past the end are ignored. */
@@ -280,6 +293,7 @@ export function buildQueues(options: {
       scenario,
       label: `${scenario}:${traces[0]?.name ?? scenario}`,
       mode: options.mode,
+      traceNames: traces.map((trace) => trace.name),
       cursor: 0,
       responses: traces.map((trace) => {
         const base = configFromTrace(trace);

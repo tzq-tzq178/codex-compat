@@ -1,0 +1,707 @@
+#!/usr/bin/env node
+/**
+ * Command line entry point.
+ *
+ * Design rules this file exists to enforce:
+ *
+ *  1. Nothing secret ever reaches the command line. `--api-key` is rejected
+ *     before the argument parser sees it (see `assertNoPlaintextKey`); the key
+ *     is read from the environment only, and is never printed, written to a
+ *     report, or echoed in an error message.
+ *  2. No request is sent before the URL policy has classified the target. A
+ *     public endpoint needs `--allow-remote`, a private-network endpoint needs
+ *     `--allow-private`, loopback runs as-is.
+ *  3. Exit codes are part of the contract: 0 met the verdict floor, 1 completed
+ *     below it, 2 could not run or ran out of budget. 3 is reserved.
+ *
+ * Running with no arguments at all is the zero-config demo: the five scenarios
+ * are replayed against the bundled fake endpoint.
+ */
+
+import { Command } from 'commander';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+import { DEFAULT_MODEL, REPORT_SCHEMA_VERSION, SCENARIOS, TOOL_NAME, VERSION, type ScenarioId } from './constants.js';
+import { ConfigError, MOCK_SCENARIOS, assertNoPlaintextKey, buildConfig, type MockScenarioName } from './config.js';
+import { FixtureError, FixtureStore } from './fixtures.js';
+import { allFixes, fixesForFailures } from './fixes.js';
+import { MockEndpoint, buildQueues } from './mock/server.js';
+import { renderReport, reportFileName } from './report/index.js';
+import { Runner } from './runner.js';
+import { runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
+import { RequestBudget } from './security/limits.js';
+import { Redactor } from './security/redact.js';
+import { UrlPolicyError, endpointTypeLabel } from './security/url-policy.js';
+import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
+import { checkRegistryIntegrity } from './validators/assert.js';
+import { computeVerdict, verdictRank } from './verdict.js';
+import type {
+  FixtureScenario,
+  HttpCapture,
+  OutputFormat,
+  ReportEnvelope,
+  ReportScope,
+  ScenarioResult,
+  UrlPolicyDecision,
+  VerdictLevel,
+} from './types.js';
+
+/* ------------------------------------------------------------------ */
+/* Exit codes                                                          */
+/* ------------------------------------------------------------------ */
+
+const EXIT_OK = 0;
+const EXIT_BELOW_FLOOR = 1;
+const EXIT_UNUSABLE = 2;
+
+const LEVELS: VerdictLevel[] = ['NOT-READY', 'RESPONSES-COMPATIBLE', 'CODEX-SMOKE-TESTED', 'CODEX-READY'];
+
+/* ------------------------------------------------------------------ */
+/* Scope text                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What a clean run still does not prove, stated once and shipped in every
+ * report.
+ *
+ * A compatibility report that lists only successes reads as a guarantee. These
+ * lines are the honest half.
+ */
+const NOT_TESTED_BASE = [
+  'Gateway-side streaming shapes that only a broken server can produce (a stream with no terminal event, a lost call_id, malformed SSE framing). Those are replayed against the bundled fake endpoint, which is how the detectors themselves are verified.',
+  'Tool execution: this tool never runs a tool, it only checks that the protocol hands a well-formed call over.',
+  'Stateful continuation beyond the single round scenario d exercises.',
+  'Long-context, truncation and token-limit behaviour: responses are judged by shape, not by size.',
+  "Authentication failures and rate limiting: those cannot be produced on demand against somebody else's endpoint, so they are modelled in the bundled fake server only.",
+  'Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.',
+];
+
+const NOT_TESTED_CLI_LINE =
+  'A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.';
+
+/* ------------------------------------------------------------------ */
+/* helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function warn(message: string): void {
+  process.stderr.write(`warning: ${message}\n`);
+}
+
+function info(message: string): void {
+  process.stdout.write(`note: ${message}\n`);
+}
+
+function fail(message: string): void {
+  process.stderr.write(`error: ${message}\n`);
+}
+
+/** Colour on a real terminal, off when piped or when NO_COLOR is set. */
+function shouldUseColor(): boolean {
+  if (process.env.NO_COLOR) return false;
+  if (process.env.FORCE_COLOR) return process.env.FORCE_COLOR !== '0';
+  return Boolean(process.stdout.isTTY) && process.env.TERM !== 'dumb';
+}
+
+function numberOption(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+function isScenarioId(value: string): value is ScenarioId {
+  return (SCENARIOS as readonly string[]).includes(value);
+}
+
+function parseMinLevel(value: string | undefined): VerdictLevel {
+  const wanted = (value ?? 'RESPONSES-COMPATIBLE').toUpperCase();
+  const match = LEVELS.find((level) => level === wanted);
+  if (!match) throw new ConfigError(`unknown --min-level "${value}"; expected one of ${LEVELS.join('|')}`);
+  return match;
+}
+
+/* ------------------------------------------------------------------ */
+/* check                                                               */
+/* ------------------------------------------------------------------ */
+
+interface CheckOptions {
+  baseUrl?: string;
+  model?: string;
+  mock?: string;
+  format: string[];
+  out?: string;
+  outBase?: string;
+  fixtures?: string;
+  only?: string;
+  apiKeyEnv?: string;
+  maxRequests?: string;
+  timeout?: string;
+  maxResponseBytes?: string;
+  includeRawSnippets?: boolean;
+  allowPrivate?: boolean;
+  allowRemote?: boolean;
+  minLevel?: string;
+  codexSmoke?: boolean;
+  dryRun?: boolean;
+  verbose?: boolean;
+  quiet?: boolean;
+}
+
+async function commandCheck(options: CheckOptions): Promise<number> {
+  if (options.only !== undefined && !isScenarioId(options.only)) {
+    throw new ConfigError(`unknown --only "${options.only}"; expected one of ${SCENARIOS.join('|')}`);
+  }
+  const onlyId: ScenarioId | null = options.only === undefined ? null : options.only;
+
+  const config = buildConfig({
+    baseUrl: options.baseUrl,
+    model: options.model,
+    mock: options.mock,
+    formats: options.format.length > 0 ? options.format : undefined,
+    outDir: options.out,
+    outBase: options.outBase,
+    maxRequests: numberOption(options.maxRequests),
+    timeout: numberOption(options.timeout),
+    maxResponseBytes: numberOption(options.maxResponseBytes),
+    apiKeyEnv: options.apiKeyEnv,
+    includeRawSnippets: options.includeRawSnippets,
+    allowRemote: options.allowRemote,
+    allowPrivate: options.allowPrivate,
+    dryRun: options.dryRun,
+    quiet: options.quiet,
+    env: process.env,
+  });
+
+  const store = FixtureStore.create(options.fixtures);
+  const fixtureNotes = store.integrityReport();
+  const order: ScenarioId[] = onlyId ? [onlyId] : [...SCENARIOS];
+
+  if (config.dryRun) {
+    printPlan(order, store, config, fixtureNotes);
+    return EXIT_OK;
+  }
+
+  const warnings: string[] = [];
+  for (const note of [...config.configWarnings, ...fixtureNotes]) {
+    warnings.push(note);
+    warn(note);
+  }
+
+  const mockMode = config.mock !== 'off';
+  let mock: MockEndpoint | null = null;
+  let endpoint: string;
+  let decision: UrlPolicyDecision;
+
+  if (mockMode) {
+    const tracesByScenario = new Map<string, FixtureScenario[]>();
+    for (const id of order) {
+      const selection = selectLiveTraces(scenarioDefinition(id), store.load(id).traces);
+      if (selection.ok) tracesByScenario.set(id, selection.traces);
+    }
+    mock = await MockEndpoint.start({
+      mode: config.mock,
+      queues: buildQueues({ mode: config.mock, tracesByScenario, order: [...order] }),
+      canary: config.apiKey ?? undefined,
+    });
+    endpoint = `${mock.baseUrl}/v1/responses`;
+    decision = {
+      class: 'localhost-http',
+      normalizedUrl: endpoint,
+      notes: [
+        `bundled fake Responses endpoint (mode ${config.mock}); it never talks to the internet`,
+        `point a client at ${mock.baseUrl}/v1 as its base URL`,
+      ],
+      requiresConfirmation: false,
+      normalization: 'as-is',
+    };
+  } else {
+    endpoint = config.baseUrl as string;
+    decision = config.urlDecision as UrlPolicyDecision;
+  }
+  for (const note of decision.notes) info(note);
+
+  const captures: HttpCapture[] = [];
+  const budget = new RequestBudget(config.limits.maxRequests);
+  const redactor = new Redactor();
+  if (config.apiKey) redactor.addLiteral(config.apiKey);
+  try {
+    redactor.addHost(new URL(endpoint).host);
+  } catch {
+    /* an endpoint that would not parse has already been rejected by the policy module */
+  }
+  const runner = new Runner(budget, config.limits, redactor);
+
+  const context: ScenarioContext = {
+    runner,
+    redactor,
+    limits: config.limits,
+    model: config.model,
+    apiKey: config.apiKey ?? undefined,
+    includeRawSnippets: config.includeRawSnippets,
+    endpoint,
+    only: onlyId,
+    mock: mockMode,
+    requestsBefore: () => runner.stats.requests,
+    captures,
+  };
+
+  let scope: ReportScope;
+  let realCliTested = false;
+  const results: ScenarioResult[] = [];
+
+  try {
+    for (const id of order) {
+      if (!config.quiet) process.stdout.write(`  ${id}  ${scenarioDefinition(id).title} … `);
+      const result = await runScenario(id, store.load(id).traces, context);
+      results.push(result);
+      if (!config.quiet) process.stdout.write(`${result.status} (${result.requests} request(s))\n`);
+    }
+
+    if (options.codexSmoke) {
+      const smoke = await smokeAgainst(endpoint, config.model, config.apiKey);
+      scope = buildScope(results, decision, warnings, smoke);
+      realCliTested = smoke.attempted && smoke.ok;
+    } else {
+      scope = buildScope(results, decision, warnings, null);
+    }
+  } finally {
+    if (mock) await mock.stop();
+  }
+
+  const assertions = results.flatMap((result) => result.assertions);
+  const registry = checkRegistryIntegrity(assertions.map((assertion) => assertion.id));
+  if (registry.unknown.length > 0) {
+    warn(`internal: assertion id(s) emitted outside the registry: ${registry.unknown.join(', ')}`);
+  }
+  const budgetExhausted = budget.remaining === 0 && results.some((result) => result.status === 'skipped');
+  const verdict = computeVerdict({
+    scenarios: results,
+    assertions,
+    mock: mockMode,
+    realCliTested,
+    budgetExhausted,
+  });
+  const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
+
+  const envelope: ReportEnvelope = {
+    schemaVersion: REPORT_SCHEMA_VERSION,
+    tool: { name: TOOL_NAME, version: VERSION },
+    generatedAt: new Date().toISOString(),
+    model: config.model,
+    endpoint: {
+      display: decision.normalizedUrl,
+      normalized: decision.normalizedUrl,
+      class: decision.class,
+      notes: [...decision.notes, ...warnings],
+    },
+    mode: mockMode ? 'mock' : 'live',
+    verdict,
+    scenarios: results,
+    assertions,
+    fixes: fixesForFailures(failedIds),
+    scope,
+    counters: {
+      requests: runner.stats.requests,
+      maxRequests: config.limits.maxRequests,
+      timeouts: runner.stats.timeouts,
+      skippedScenarios: results.filter((result) => result.status === 'skipped').length,
+    },
+    rawSnippets: config.includeRawSnippets ? collectRawSnippets(captures) : undefined,
+  };
+
+  const formats: OutputFormat[] = config.formats.length > 0 ? config.formats : ['terminal'];
+  const terminalOptions = { width: process.stdout.columns, color: shouldUseColor(), verbose: Boolean(options.verbose) };
+  let wrote = 0;
+  for (const format of formats) {
+    const content = renderReport(envelope, format, terminalOptions);
+    if (format === 'terminal') {
+      if (!config.quiet) process.stdout.write(content);
+      continue;
+    }
+    if (config.outDir) {
+      const dir = resolve(config.outDir);
+      mkdirSync(dir, { recursive: true });
+      const target = join(dir, reportFileName(config.outBase, format));
+      writeFileSync(target, content, 'utf8');
+      wrote += 1;
+      info(`wrote ${target}`);
+    } else if (!config.quiet) {
+      process.stdout.write(`\n${content}`);
+    }
+  }
+
+  if (config.quiet) {
+    const passed = assertions.filter((assertion) => assertion.status === 'pass').length;
+    process.stdout.write(
+      `${TOOL_NAME}: ${verdict.level} (${passed}/${assertions.length} assertions, ` +
+        `${runner.stats.requests}/${config.limits.maxRequests} requests${wrote > 0 ? `, ${wrote} report file(s)` : ''})\n`,
+    );
+  }
+
+  if (budgetExhausted) {
+    fail(
+      `the request budget of ${config.limits.maxRequests} ran out before every scenario finished; the report above covers a partial run`,
+    );
+    return EXIT_UNUSABLE;
+  }
+  const floor = parseMinLevel(options.minLevel);
+  return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
+}
+
+/* ------------------------------------------------------------------ */
+/* check helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+/** The shape the report carries for a CLI smoke attempt, once "maybe null" is ruled out. */
+type CliSmoke = NonNullable<ReportScope['cliSmoke']>;
+
+function buildScope(
+  results: ScenarioResult[],
+  decision: UrlPolicyDecision,
+  warnings: string[],
+  smoke: CliSmoke | null,
+): ReportScope {
+  const tested = results
+    .filter((result) => result.status !== 'skipped')
+    .map(
+      (result) =>
+        `${result.id} — ${result.title} (${result.assertions.length} assertion(s) over ${result.requests} request(s))`,
+    );
+  const notTested = [...NOT_TESTED_BASE];
+  if (!(smoke?.attempted && smoke.ok)) notTested.push(NOT_TESTED_CLI_LINE);
+  for (const result of results) {
+    if (result.status === 'skipped' && result.skippedReason) {
+      tested.push(`${result.id} — skipped: ${result.skippedReason}`);
+    }
+  }
+  notTested.push(
+    `Assertion ids that did not apply to this run are reported as SKIP rather than as passes; ${warnings.length} configuration note(s) sit with the endpoint section.`,
+  );
+  return { tested, notTested, endpointType: endpointTypeLabel(decision.class), cliSmoke: smoke };
+}
+
+function collectRawSnippets(captures: HttpCapture[]): NonNullable<ReportEnvelope['rawSnippets']> {
+  const out: NonNullable<ReportEnvelope['rawSnippets']> = [];
+  captures.forEach((capture, index) => {
+    if (capture.rawRequestSnippet) {
+      out.push({
+        id: `${capture.url}#${index}/request`,
+        snippet: capture.rawRequestSnippet,
+        warning: 'request body as sent, after redaction; it carries fixture content when the fixture carries any',
+      });
+    }
+    if (capture.rawResponseSnippet) {
+      out.push({
+        id: `${capture.url}#${index}/response`,
+        snippet: capture.rawResponseSnippet,
+        warning: 'response body as received, after redaction; it may contain model output',
+      });
+    }
+  });
+  return out;
+}
+
+async function smokeAgainst(endpoint: string, model: string, apiKey: string | null): Promise<CliSmoke> {
+  const probe = probeCodexCli();
+  if (!probe.found) {
+    warn(`--codex-smoke asked for a CLI session but ${probe.command} is not on PATH; the report records the attempt as unsuccessful`);
+    return {
+      attempted: false,
+      ok: false,
+      cliVersion: null,
+      model,
+      configDir: null,
+      notes: probe.notes,
+    };
+  }
+  const redactor = new Redactor();
+  if (apiKey) redactor.addLiteral(apiKey);
+  const outcome = await runCodexSmoke({ model, baseUrl: endpoint, apiKey, redactor });
+  return {
+    attempted: outcome.attempted,
+    ok: outcome.ok,
+    cliVersion: outcome.cliVersion,
+    model: outcome.model,
+    configDir: outcome.configDir,
+    notes: outcome.notes,
+  };
+}
+
+function printPlan(
+  order: ScenarioId[],
+  store: FixtureStore,
+  config: { model: string; mock: string; limits: { maxRequests: number; timeoutMs: number } },
+  notes: string[],
+): void {
+  const lines: string[] = [];
+  let planned = 0;
+  for (const id of order) {
+    const selection = selectLiveTraces(scenarioDefinition(id), store.load(id).traces);
+    if (!selection.ok) {
+      lines.push(`  ${id}  SKIP — ${selection.reason}`);
+      continue;
+    }
+    planned += selection.traces.length;
+    lines.push(`  ${id}  ${selection.traces.length} request(s): ${selection.traces.map((trace) => trace.name).join(', ')}`);
+  }
+  process.stdout.write(
+    `${TOOL_NAME} ${VERSION} — dry run, nothing was sent\n` +
+      `  model:     ${config.model}\n` +
+      `  mode:      ${config.mock === 'off' ? 'live endpoint' : `bundled fake server (${config.mock})`}\n` +
+      `  budget:    ${planned} planned request(s), ${config.limits.maxRequests} allowed, ${config.limits.timeoutMs} ms timeout\n` +
+      `  scenarios:\n${lines.join('\n')}\n`,
+  );
+  for (const note of notes) warn(note);
+  if (planned > config.limits.maxRequests) {
+    fail(
+      `the plan needs ${planned} requests but --max-requests is ${config.limits.maxRequests}; raise it or narrow the run with --only`,
+    );
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* mock                                                                */
+/* ------------------------------------------------------------------ */
+
+interface MockOptions {
+  scenario: string;
+  port?: string;
+  host?: string;
+  fixtures?: string;
+  model?: string;
+}
+
+async function commandMock(options: MockOptions): Promise<number> {
+  const requested = options.scenario;
+  if (requested === 'off' || !(MOCK_SCENARIOS as readonly string[]).includes(requested)) {
+    throw new ConfigError(
+      `unknown --scenario "${requested}"; expected one of ${MOCK_SCENARIOS.filter((name) => name !== 'off').join('|')}`,
+    );
+  }
+  const mode: MockScenarioName = requested as MockScenarioName;
+  const store = FixtureStore.create(options.fixtures);
+  const tracesByScenario = new Map<string, FixtureScenario[]>();
+  for (const id of SCENARIOS) {
+    const selection = selectLiveTraces(scenarioDefinition(id), store.load(id).traces);
+    if (selection.ok) tracesByScenario.set(id, selection.traces);
+  }
+  const queues = buildQueues({ mode, tracesByScenario, order: [...SCENARIOS] });
+  const mock = await MockEndpoint.start({
+    mode,
+    queues,
+    port: options.port === undefined ? undefined : Number(options.port),
+    host: options.host,
+  });
+  process.stdout.write(
+    `${TOOL_NAME} mock endpoint (mode ${mode})\n` +
+      `  base URL:  ${mock.baseUrl}/v1\n` +
+      `  endpoint:  ${mock.baseUrl}/v1/responses\n` +
+      `  meta:      ${mock.baseUrl}/v1/meta\n` +
+      `  model:     ${options.model ?? DEFAULT_MODEL}\n` +
+      `  queued:    ${queues.map((queue) => `${queue.scenario}=${queue.responses.length - queue.cursor}`).join(' ')}\n` +
+      `  stop:      Ctrl-C\n`,
+  );
+  await new Promise<void>((resolvePromise) => {
+    const stop = (): void => {
+      void mock.stop().then(() => resolvePromise());
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  });
+  const lines = mock.requestLog.map(
+    (entry) => `${entry.scenario ?? '-'} ${entry.path} -> ${entry.status} (${entry.bytes} byte(s), ${entry.mode})`,
+  );
+  process.stdout.write(`\nrequests served (${lines.length}):\n${lines.length > 0 ? `  ${lines.join('\n  ')}\n` : ''}`);
+  return EXIT_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* codex-smoke                                                         */
+/* ------------------------------------------------------------------ */
+
+interface SmokeOptions {
+  baseUrl?: string;
+  model?: string;
+  apiKeyEnv?: string;
+  timeout?: string;
+  out?: string;
+}
+
+async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
+  const probe = probeCodexCli();
+  process.stdout.write(
+    `${TOOL_NAME} codex-smoke\n` +
+      `  command:   ${probe.command}\n` +
+      `  found:     ${probe.found ? 'yes' : 'no'}\n` +
+      `  version:   ${probe.version ?? 'unknown'}\n` +
+      `  drivable:  ${probe.drivable ? 'yes' : 'no'}\n`,
+  );
+  for (const note of probe.notes) warn(note);
+  if (!probe.found) {
+    fail('the Codex CLI is not installed or not on PATH; install it, then rerun this command');
+    return EXIT_UNUSABLE;
+  }
+  if (!probe.drivable) {
+    fail('the installed CLI does not expose the subcommand shape this probe understands; refusing to guess flags');
+    return EXIT_UNUSABLE;
+  }
+  if (!options.baseUrl) {
+    throw new ConfigError('--base-url is required: the smoke test needs an endpoint to point the CLI at');
+  }
+  const config = buildConfig({
+    baseUrl: options.baseUrl,
+    model: options.model,
+    apiKeyEnv: options.apiKeyEnv,
+    timeout: numberOption(options.timeout),
+    quiet: true,
+    env: process.env,
+  });
+  const redactor = new Redactor();
+  if (config.apiKey) redactor.addLiteral(config.apiKey);
+  const outcome = await runCodexSmoke({
+    model: config.model,
+    baseUrl: config.baseUrl as string,
+    apiKey: config.apiKey,
+    redactor,
+  });
+  process.stdout.write(
+    `  attempted: ${outcome.attempted ? 'yes' : 'no'}\n` +
+      `  success:   ${outcome.ok ? 'yes' : 'no'}\n` +
+      `  config dir:${outcome.configDir === null ? ' not created' : ` ${outcome.configDir}`}\n`,
+  );
+  for (const note of outcome.notes) warn(note);
+  if (outcome.stdout) info(`CLI stdout:\n${outcome.stdout}`);
+  if (outcome.stderr) info(`CLI stderr:\n${outcome.stderr}`);
+  if (options.out) {
+    const target = resolve(options.out);
+    writeFileSync(target, `${JSON.stringify(outcome, null, 2)}\n`, 'utf8');
+    info(`wrote ${target}`);
+  }
+  return outcome.attempted && outcome.ok ? EXIT_OK : EXIT_UNUSABLE;
+}
+
+/* ------------------------------------------------------------------ */
+/* fixes listing                                                       */
+/* ------------------------------------------------------------------ */
+
+function commandFixes(): number {
+  for (const fix of allFixes()) {
+    process.stdout.write(
+      `${fix.id}\n  ${fix.title}\n  confidence: ${fix.confidence}\n` +
+        `  applies to: ${fix.appliesTo.join(', ') || '—'}\n  triggered by: ${fix.triggeredBy.join(', ') || '—'}\n\n`,
+    );
+  }
+  return EXIT_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* wiring                                                              */
+/* ------------------------------------------------------------------ */
+
+function buildProgram(): Command {
+  const program = new Command();
+  program
+    .name(TOOL_NAME)
+    .description(
+      'Check whether an OpenAI Responses API endpoint speaks the dialect the Codex CLI needs.\n' +
+        'Third-party tool. Not affiliated with OpenAI.',
+    )
+    .version(VERSION, '-v, --version')
+    .showHelpAfterError(true)
+    .showSuggestionAfterError(true)
+    .configureHelp({ sortSubcommands: true });
+
+  program
+    .command('check', { isDefault: true })
+    .description('run the protocol scenarios against an endpoint and write a compatibility report')
+    .option('--base-url <url>', 'Responses API base URL; the /responses path is appended when missing')
+    .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
+    .option(
+      '--mock <scenario>',
+      'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, or off',
+    )
+    .option(
+      '--format <formats>',
+      'terminal, md, html or json; repeatable and comma-separated both work (default terminal)',
+      (value: string, previous: string[]) => previous.concat(value.split(',')),
+      [] as string[],
+    )
+    .option('--out <dir>', 'write the non-terminal formats into this directory')
+    .option('--out-base <name>', 'base file name for written reports')
+    .option('--fixtures <dir>', 'directory holding the fixture files')
+    .option('--only <scenario>', 'run a single scenario: a, b, c, d or e')
+    .option('--api-key-env <name>', 'environment variable holding the key (a key is never passed as an argument)')
+    .option('--max-requests <n>', 'hard ceiling on the requests this run may send')
+    .option('--timeout <ms>', 'per-request timeout in milliseconds')
+    .option('--max-response-bytes <n>', 'reject responses larger than this')
+    .option('--include-raw-snippets', 'attach redacted request and response snippets to the report')
+    .option('--allow-private', 'allow a private-network (non-loopback) endpoint')
+    .option('--allow-remote', 'allow a public endpoint')
+    .option('--min-level <level>', 'exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)')
+    .option('--codex-smoke', 'also drive one real Codex CLI session and fold it into the verdict')
+    .option('--dry-run', 'print what would be sent, then stop')
+    .option('--verbose', 'print every assertion, not just failures and warnings')
+    .option('--quiet', 'print one summary line instead of the full report')
+    .action(async (options: CheckOptions) => {
+      process.exitCode = await commandCheck(options);
+    });
+
+  program
+    .command('mock')
+    .description('serve the bundled fake Responses endpoint for manual testing')
+    .option('--scenario <scenario>', 'behaviour to serve: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http', 'pass')
+    .option('--port <n>', 'port to listen on (0 picks a free one)')
+    .option('--host <host>', 'interface to bind (default 127.0.0.1)')
+    .option('--fixtures <dir>', 'directory holding the fixture files')
+    .option('--model <name>', `model name to advertise (default ${DEFAULT_MODEL})`)
+    .action(async (options: MockOptions) => {
+      process.exitCode = await commandMock(options);
+    });
+
+  program
+    .command('codex-smoke')
+    .description('detect the Codex CLI and drive one real text-only session against an endpoint')
+    .option('--base-url <url>', 'endpoint to point the CLI at (required)')
+    .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
+    .option('--api-key-env <name>', 'environment variable holding the key')
+    .option('--timeout <ms>', 'timeout for the CLI run in milliseconds')
+    .option('--out <file>', 'write the outcome as JSON to this file')
+    .action(async (options: SmokeOptions) => {
+      process.exitCode = await commandCodexSmoke(options);
+    });
+
+  program
+    .command('fixes')
+    .description('list every fix this tool knows how to recommend')
+    .action(() => {
+      process.exitCode = commandFixes();
+    });
+
+  return program;
+}
+
+async function main(argv: string[]): Promise<number> {
+  assertNoPlaintextKey(argv);
+  // Zero-config first run: no arguments replays the suite against the fake endpoint.
+  const effective = argv.length === 0 ? ['check', '--mock', 'pass'] : argv;
+  await buildProgram().parseAsync(effective, { from: 'user' });
+  return typeof process.exitCode === 'number' ? process.exitCode : EXIT_OK;
+}
+
+main(process.argv.slice(2))
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((cause: unknown) => {
+    if (cause instanceof ConfigError || cause instanceof UrlPolicyError || cause instanceof FixtureError) {
+      fail(cause.message);
+    } else if (cause instanceof Error) {
+      fail(`unexpected failure: ${cause.message}`);
+      if (process.env.CODEX_COMPAT_DEBUG) process.stderr.write(`${cause.stack ?? ''}\n`);
+    } else {
+      fail(`unexpected failure: ${String(cause)}`);
+    }
+    process.exitCode = EXIT_UNUSABLE;
+  });
+
+export { buildProgram, main, EXIT_OK, EXIT_BELOW_FLOOR, EXIT_UNUSABLE };

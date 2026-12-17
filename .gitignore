@@ -9,9 +9,14 @@ node_modules/
 coverage/
 
 # local day reports are intentionally NOT published
-reports/day-*.md
-reports/*.local.*
-reports/raw/
+#
+# The whole directory is ignored rather than a pattern per file name. A report
+# from a real endpoint is the single artefact that must never reach the public
+# repo, and a blind `git add -A` (an autosave hook, a CI checkout, a distracted
+# human) cannot be trusted to respect a name-based rule. Nothing under reports/
+# is meant to ship; the sanitised examples that DO ship live in examples/.
+reports/
+!reports/.gitkeep
 
 # local scratch: never commit real endpoints, keys or captured bodies
 .env

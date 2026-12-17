@@ -11,17 +11,21 @@
  *     so a summary quoting only the verdict cannot drop them.
  *  3. The ladder is four rungs and no rung may be skipped:
  *
- *       NOT-READY              the endpoint returned nothing usable: a
- *                              transport failure, a non-2xx, or an auth
- *                              rejection. Nothing was learned about the
- *                              protocol.
- *       RESPONSES-COMPATIBLE   the endpoint answers with the Responses
- *                              dialect. A live Codex CLI session has not been
- *                              driven, so this is a claim about the wire
- *                              format and nothing more.
+ *       NOT-READY              a critical check failed. Either nothing usable
+ *                              came back (a transport failure, a non-2xx, an
+ *                              auth rejection) or the endpoint answered in a
+ *                              dialect that is not the Responses one. The
+ *                              ladder deliberately has no rung between those
+ *                              two: a dialect that is half met is not a weaker
+ *                              kind of working — a gateway that cannot hand
+ *                              over a tool call breaks the workflow the Codex
+ *                              CLI depends on.
+ *       RESPONSES-COMPATIBLE   every critical check passed. A live Codex CLI
+ *                              session has not been driven, so this is a claim
+ *                              about the wire format and nothing more.
  *       CODEX-SMOKE-TESTED     a real Codex CLI session was driven against it
  *                              and completed. Only the CLI smoke test can set
- *                              this, and this tool does not run one.
+ *                              this.
  *       CODEX-READY            a smoke-tested endpoint that also survived every
  *                              scenario. Requires CODEX-SMOKE-TESTED first.
  *
@@ -58,8 +62,10 @@ export interface Coverage {
 
 /**
  * Failure ids that mean "the endpoint did not answer at all", as opposed to
- * "the endpoint answered in the wrong dialect". These are the only failures
- * that can drop a verdict to NOT-READY once something has answered.
+ * "the endpoint answered in the wrong dialect".
+ *
+ * Both end at NOT-READY. These ids only decide *which* explanation the verdict
+ * leads with, so that a transport problem is not reported as a protocol gap.
  */
 const UNREACHABLE_IDS = new Set(['A-HTTP-STATUS', 'B-CONTENT-TYPE']);
 
@@ -120,29 +126,35 @@ export function computeVerdict(input: VerdictInput): Verdict {
     level = 'NOT-READY';
     reasons.push('the checker itself reported a self-consistency failure, so no verdict about this endpoint can be trusted:');
     reasons.push(...selfCheckFailures.map(describe));
-  } else if (selfCheckFailures.length === 0 && (unreachable.length > 0 || transportFailure || !answeredSomewhere)) {
+  } else if (failedCritical.length > 0 || !answeredSomewhere || executedScenarios.length === 0) {
+    // Any critical failure ends the run at NOT-READY, whether the endpoint
+    // never answered or answered in something that is not the Responses
+    // dialect. The headline below picks the honest explanation; the failures
+    // themselves are always listed in full.
     level = 'NOT-READY';
     if (unreachable.length > 0) {
       reasons.push('the endpoint did not return a usable Responses response to the basic request:');
-      reasons.push(...unreachable.map(describe));
     } else if (transportFailure) {
       reasons.push('the request never completed at the transport level:');
-      reasons.push(...failedCritical.filter((result) => result.id.endsWith('-HTTP-STATUS')).map(describe));
     } else if (executedScenarios.length === 0) {
       reasons.push('no scenario executed, so nothing about this endpoint was established');
-    } else {
+    } else if (!answeredSomewhere) {
       reasons.push('no scenario received a 2xx response, so the dialect could not be exercised at all');
+    } else {
+      reasons.push('the endpoint answered, but the Responses dialect is not fully met:');
     }
-    const rest = failedCritical.filter((result) => !UNREACHABLE_IDS.has(result.id));
-    if (rest.length > 0) reasons.push(`a further ${rest.length} critical check(s) also failed and are listed below`);
-  } else if (failedCritical.length > 0) {
-    // Something answered. The dialect is therefore partially met at best, and
-    // never above RESPONSES-COMPATIBLE.
-    level = 'RESPONSES-COMPATIBLE';
-    reasons.push('the endpoint answered, but the Responses dialect is not fully met:');
     reasons.push(...failedCritical.map(describe));
     if (failedWarnings.length > 0) reasons.push(`and ${failedWarnings.length} warning-level check(s) failed as well`);
-    reasons.push('severity note: the failures above are protocol gaps, not proof that the endpoint is unusable — a tool-calling or streaming path may still work');
+    if (answeredSomewhere && failedCritical.length > 0) {
+      reasons.push(
+        'severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken',
+      );
+    }
+    if (incomplete) {
+      reasons.push(
+        `only ${executedScenarios.length} of ${scenarios.length} scenario(s) executed, so this is a lower bound on what is wrong rather than a complete picture`,
+      );
+    }
   } else if (incomplete) {
     level = 'RESPONSES-COMPATIBLE';
     reasons.push(`the core protocol held for the ${executedScenarios.length} scenario(s) that ran, but ${scenarios.length - executedScenarios.length} did not run, so this verdict is not final`);
