@@ -114,7 +114,7 @@ nice report. Keeping the default at the number that a full pass actually needs (
 complete and the ceiling is only reachable deliberately.
 
 **Consequence.** Exhausting the budget lowers the evidence base of the verdict instead of masquerading as a
-failure. `report.incomplete` and `completenessNote` name it, and `coverage()` counts the skips.
+failure. `report.verdict.incomplete` and `report.verdict.completenessNote` name it, and `coverage()` counts the skips.
 
 The budget is spent at the CLI level, before a request is issued, so it holds across scenarios rather than per
 scenario.
@@ -218,14 +218,18 @@ anything that might wrap is wrapped as plain text first.
 
 ## Exit codes are a contract
 
-**Decision.** `0` = `RESPONSES-COMPATIBLE` or better; `1` = a valid run below the floor (or `--fail-under` unmet);
-`2` = the run did not happen (configuration, network, budget, unusable mode).
+**Decision.** `0` = `RESPONSES-COMPATIBLE` or better; `1` = a valid run whose verdict is below the floor
+(`--min-level`, which defaults to `RESPONSES-COMPATIBLE`); `2` = the run did not happen (a refused or missing
+target, or the request budget running out mid-run — measured 2026-12-18, see the consequence below).
 
 **Why.** CI needs to distinguish "the endpoint is incompatible" (a finding) from "the tool could not run" (an
 infrastructure problem). Collapsing them makes a broken pipeline look like a broken endpoint.
 
-**Consequence.** A network-level failure exits 2 even though the endpoint is, technically, not ready. The report
-says `incomplete: true` and why.
+**Consequence.** Exit `2` never carries a verdict. A transport failure is *not* exit 2: the run happened, the
+assertions fail, the verdict is `NOT-READY` and the exit code is `1` (measured: `--base-url http://127.0.0.1:9/v1`
+against a closed port). Exit `2` is reserved for runs that cannot produce a complete picture at all — and when the
+budget runs out the report is still written, marks itself `verdict.incomplete: true` and gives the reason in
+`verdict.completenessNote`.
 
 ## The mock server is simulated in-process, not containerised
 
@@ -237,8 +241,10 @@ fixed port.
 runtime on the user's machine. Port 0 plus sequential scenario execution gives an unambiguous mapping from
 request to trace, which is what makes the tool's own assertions trustworthy.
 
-**Consequence.** The mock is fast and offline, and `--mock` can be a fourth exit-code state (an unusable mode
-name exits 2). It also means the mock is not a conformance reference — a green mock run proves the checker and
+**Consequence.** The mock is fast and offline. `--mock` is not by itself an exit-code state: a recognised mode
+decides what the endpoint does, while an unrecognised mode *name* is only a warning — the run continues as `off`
+(measured: `--mock nope` with no `--base-url` exits `2` for the missing target, and the same flag with a
+`--base-url` runs live and exited `1`). It also means the mock is not a conformance reference — a green mock run proves the checker and
 the fixture agree, and the report says so.
 
 ## `fail-http` is an extra mode beyond the spec

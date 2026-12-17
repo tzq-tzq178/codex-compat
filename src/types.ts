@@ -208,6 +208,15 @@ export interface Verdict {
   realCliTested: boolean;
   /** Highest level the protocol-only evidence can justify. */
   protocolCeiling: VerdictLevel;
+  /**
+   * True when at least one scenario did not execute (skipped for the budget, or
+   * aborted). Machine-readable form of "this run does not describe the whole
+   * surface", so a CI job can refuse to publish a floor as a finding without
+   * parsing prose out of `reasons`.
+   */
+  incomplete: boolean;
+  /** One sentence saying how much of the surface this run actually covered. */
+  completenessNote: string;
 }
 
 export interface ReportScope {

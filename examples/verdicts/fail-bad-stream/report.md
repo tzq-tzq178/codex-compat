@@ -19,9 +19,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T20:01:00.865Z |
+| Generated | 2026-12-17T21:21:01.188Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:61255/v1/responses |
+| Endpoint | http://127.0.0.1:56859/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 5 / 8 |
@@ -30,7 +30,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode fail-bad-stream); it never talks to the internet
-- point a client at http://127.0.0.1:61255/v1 as its base URL
+- point a client at http://127.0.0.1:56859/v1 as its base URL
 
 ## Scenario summary
 
@@ -255,7 +255,7 @@ Coverage: 1 pass · 2 warn · 2 fail · 3 skip · 1 request(s).
 
 Evidence for failures:
 
-- `E-BAD-REQUEST-STATUS` — HTTP 200 OK \| content-type=text/event-stream; charset=utf-8 \| 331 bytes in 0ms
+- `E-BAD-REQUEST-STATUS` — HTTP 200 OK \| content-type=text/event-stream; charset=utf-8 \| 331 bytes in 1ms
 - `E-BAD-REQUEST-JSON-ERROR` — the body is not JSON: data: {"type":"response.created","response":{"id":"resp_fixture_bad","status":"in_progress"}} data: {"type":"response.output_item.added","output_index":0,"item"… (+166 chars)
 
 ---

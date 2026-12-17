@@ -5,11 +5,11 @@
 **Verdict: `NOT-READY`**
 
 - the endpoint did not return a usable Responses response to the basic request:
-- A-HTTP-STATUS (non-stream HTTP 2xx) failed: HTTP 404 Not Found [HTTP 404 Not Found | content-type=application/json; charset=utf-8 | 156 bytes in 17ms]
+- A-HTTP-STATUS (non-stream HTTP 2xx) failed: HTTP 404 Not Found [HTTP 404 Not Found | content-type=application/json; charset=utf-8 | 156 bytes in 15ms]
 - A-JSON-ENVELOPE (JSON envelope) failed: object="undefined" [top-level keys: error]
 - A-OUTPUT-ITEM-TYPE (output item shape) failed: output[] is missing or empty [top-level keys: error]
 - B-CONTENT-TYPE (SSE content-type) failed: content-type: application/json; charset=utf-8 is not text/event-stream [status=404]
-- B-EMPTY-STREAM (empty stream detected) failed: the streaming request was answered without an SSE body [HTTP 404 Not Found | content-type=application/json; charset=utf-8 | 156 bytes in 2ms | parser issues: truncated x1, bad-frame x1]
+- B-EMPTY-STREAM (empty stream detected) failed: the streaming request was answered without an SSE body [HTTP 404 Not Found | content-type=application/json; charset=utf-8 | 156 bytes in 2ms | parser issues: truncated x1]
 - C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[], item.added=0]
 - D-STATELESS-INPUT-ECHO (stateless linkage intact) failed: the first leg produced no call_id, so no continuation can be linked [no function_call items]
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
@@ -20,9 +20,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T20:01:01.566Z |
+| Generated | 2026-12-17T21:21:01.287Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:61271/v1/responses |
+| Endpoint | http://127.0.0.1:56862/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 5 / 8 |
@@ -31,7 +31,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode fail-http); it never talks to the internet
-- point a client at http://127.0.0.1:61271/v1 as its base URL
+- point a client at http://127.0.0.1:56862/v1 as its base URL
 
 ## Scenario summary
 
@@ -151,7 +151,7 @@ Coverage: 0 pass · 1 warn · 3 fail · 2 skip · 1 request(s).
 
 Evidence for failures:
 
-- `A-HTTP-STATUS` — HTTP 404 Not Found \| content-type=application/json; charset=utf-8 \| 156 bytes in 17ms
+- `A-HTTP-STATUS` — HTTP 404 Not Found \| content-type=application/json; charset=utf-8 \| 156 bytes in 15ms
 - `A-JSON-ENVELOPE` — top-level keys: error
 - `A-OUTPUT-ITEM-TYPE` — top-level keys: error
 
@@ -179,7 +179,7 @@ Coverage: 1 pass · 0 warn · 2 fail · 7 skip · 1 request(s).
 Evidence for failures:
 
 - `B-CONTENT-TYPE` — status=404
-- `B-EMPTY-STREAM` — HTTP 404 Not Found \| content-type=application/json; charset=utf-8 \| 156 bytes in 2ms \| parser issues: truncated x1, bad-frame x1
+- `B-EMPTY-STREAM` — HTTP 404 Not Found \| content-type=application/json; charset=utf-8 \| 156 bytes in 2ms \| parser issues: truncated x1
 
 ### c — Tool call (FAIL)
 

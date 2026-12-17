@@ -4,16 +4,16 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T20:01:00.164Z",
+  "generatedAt": "2026-12-17T21:21:01.079Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:54030/v1/responses",
-    "normalized": "http://127.0.0.1:54030/v1/responses",
+    "display": "http://127.0.0.1:56840/v1/responses",
+    "normalized": "http://127.0.0.1:56840/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode fail-no-tools); it never talks to the internet",
-      "point a client at http://127.0.0.1:54030/v1 as its base URL"
+      "point a client at http://127.0.0.1:56840/v1 as its base URL"
     ]
   },
   "verdict": {
@@ -25,6 +25,8 @@
       "C-FUNCTION-CALL-ITEM",
       "D-STATELESS-INPUT-ECHO"
     ],
+    "incomplete": false,
+    "completenessNote": "all five scenarios executed",
     "reasons": [
       "the endpoint answered, but the Responses dialect is not fully met:",
       "C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1]",

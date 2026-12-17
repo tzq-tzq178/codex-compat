@@ -34,6 +34,8 @@ function ordered(envelope: ReportEnvelope): unknown {
       realCliTested: verdict.realCliTested,
       warnings: verdict.warnings,
       criticalFailures: verdict.criticalFailures,
+      incomplete: verdict.incomplete,
+      completenessNote: verdict.completenessNote,
       reasons: verdict.reasons,
     },
     scenarios: envelope.scenarios.map((scenario) => ({

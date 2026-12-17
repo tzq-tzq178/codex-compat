@@ -4,16 +4,16 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T20:00:58.755Z",
+  "generatedAt": "2026-12-17T21:21:00.874Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:63855/v1/responses",
-    "normalized": "http://127.0.0.1:63855/v1/responses",
+    "display": "http://127.0.0.1:56832/v1/responses",
+    "normalized": "http://127.0.0.1:56832/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode pass); it never talks to the internet",
-      "point a client at http://127.0.0.1:63855/v1 as its base URL"
+      "point a client at http://127.0.0.1:56832/v1 as its base URL"
     ]
   },
   "verdict": {
@@ -22,6 +22,8 @@
     "realCliTested": false,
     "warnings": 4,
     "criticalFailures": [],
+    "incomplete": false,
+    "completenessNote": "all five scenarios executed",
     "reasons": [
       "every scenario completed and no critical check failed",
       "the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED",
@@ -136,7 +138,7 @@
       "status": "pass",
       "expected": "HTTP 200",
       "actual": "HTTP 200",
-      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 471 bytes in 15ms",
+      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 471 bytes in 14ms",
       "httpStatus": 200,
       "fixId": "F-V1-RESPONSES-ROUTE"
     },

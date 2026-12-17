@@ -1,0 +1,130 @@
+# codex-compat（中文简版）
+
+[![CI](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+
+**一条命令，一个判定：这个端点能不能真的让 Codex CLI 跑起来？**
+
+`codex-compat` 面向自建或第三方 OpenAI 兼容网关的运维者：在你把客户端接上去之前，先回答"它说的是不是 Codex CLI
+需要的 **Responses API 方言**"。做法是回放手写的 Codex 风格报文（非流式、流式、工具调用、工具往返、错误形状），给端点的
+实际表现打分：默认离线跑在内置假端点上，加 `--base-url` 才是实测你自己的网关。
+
+它是诊断工具，不是评测工具：判的是协议一致性、流帧结构、状态衔接，**不评判模型回答质量**。它从不接受命令行里的密钥，
+未经 `--allow-remote` 也绝不访问公网端点。
+
+> **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
+> 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
+
+英文主文档见 [README.md](README.md)。
+
+## 快速开始
+
+```bash
+# 零配置：跑内置假端点，全程不联网
+npx @bob/codex-compat
+
+# 实测自己的网关；密钥只从环境变量来，绝不走 argv
+CODEX_COMPAT_API_KEY=… npx @bob/codex-compat check \
+  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
+
+# 从源码跑：
+npm ci && npm run build && node dist/cli.js check --mock pass
+```
+
+## 四级判定
+
+| 档位 | 含义 | 什么才能把它顶上去 |
+| --- | --- | --- |
+| `NOT-READY` | 至少一条 **critical** 断言失败，Codex CLI 不能依赖这个端点 | — |
+| `RESPONSES-COMPATIBLE` | 五个场景都跑完、关键检查全过 | 五个场景通过 |
+| `CODEX-SMOKE-TESTED` | 前者 + 真的驱动了一次 Codex CLI 会话并完成 | `--codex-smoke`（`PATH` 里有可用的 `codex`） |
+| `CODEX-READY` | 前者 + 目标必须不是内置假端点 | 真实端点 + 驱动 CLI 的那次运行 |
+
+只做协议检查的运行**永远**打印不了上面两档，报告里会用 `protocolCeiling` 说明这一点。没有百分比、没有分数：
+`38 of 54 assertions passed` 是覆盖度陈述而不是成绩，critical 与 warning 不互相抵消，跳过的断言也不等于通过。
+
+## 检查什么
+
+五个场景、五组共 54 条断言；档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。
+
+| # | 场景 | 检查内容 | 断言数 | 内置 `pass` 结果（通过/警告/失败/跳过） |
+| --- | --- | --- | --- | --- |
+| a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
+| b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 19（11 / 8） | 14/1/0/4 |
+| c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 10（8 / 2） | 5/1/0/4 |
+| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 7（6 / 1） | 7/0/0/0 |
+| e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
+| | **合计** | | **54（30 critical / 24 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
+
+五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
+前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。每个模式的真实报告都签进了
+[`examples/verdicts/`](examples/verdicts/)，判定与失败断言见 [examples/README.md](examples/README.md)。
+
+## 常用参数
+
+```
+--base-url <url>           Responses API 基址；缺 /responses 时自动补上
+--model <name>             请求使用的模型（默认 gpt-5-codex）
+--mock <scenario>          pass | fail-missing-events | fail-no-tools | fail-bad-stream | fail-http | off
+--api-key-env <name>       持有密钥的环境变量名（密钥永远不作为参数传入）
+--max-requests <n>         本次运行的请求预算，硬上限 64（默认 8）
+--allow-private            允许私网（非 loopback）端点
+--allow-remote             允许公网端点
+--min-level <level>        判定低于该档位时退出码 1（默认 RESPONSES-COMPATIBLE）
+--format <formats>         terminal（默认）、md、html、json；可重复或用逗号分隔
+--out <dir> --out-base <name>   把非终端格式写进目录
+```
+
+其余子命令：`codex-smoke`（探测并驱动一次真实 CLI 会话）、`mock`（手动起假端点）、`fixes`（列出全部修复建议）。
+
+## 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | `RESPONSES-COMPATIBLE` 或更高 |
+| `1` | 运行成功，但判定低于 `--min-level`（端点有问题） |
+| `2` | 这次运行根本没发生：配置、拒绝执行、网络、预算耗尽、模式名不可用 |
+
+`1` 和 `2` 分开是有意的：在流水线里，"端点不兼容"是结论，"工具跑不起来"是基础设施问题。
+
+## 安全姿态
+
+- **密钥不进 argv**：只从 `CODEX_COMPAT_API_KEY` → `OPENAI_API_KEY` → `--api-key-env` 指定的变量读取；
+  命令行里出现疑似密钥字面量时直接拒绝运行。报告里只记录用了哪个变量名。
+- **公网/私网端点必须显式放行**：公网缺 `--allow-remote`、非 loopback 私网缺 `--allow-private`，在发第一个请求**之前**
+  就以退出码 2 停下；loopback 与 `*.localhost` 不需要。工具只做分类，从不做探测发现。
+- **脱敏是有损的**：密钥替换成固定占位符（绝不保留片段），且在任何落盘之前完成；URL 按解析而非正则脱敏。
+- **只读**：只向你指定的端点发协议请求，不回写对端。
+- **无遥测、无账号、无联网检查**：运行时依赖只有 `commander` 与 `zod`。
+
+细节见 [docs/security.md](docs/security.md)。
+
+## 一次通过仍然证明不了什么
+
+通过只说明报告里记录的那个端点、在那个时间点的报文格式成立。它**不**证明 Codex CLI 会话能完成（那要 `--codex-smoke`），
+也不涉及：工具实际执行、只有坏服务器才会产生的流形状、单轮以外的状态续接、长上下文/截断/延迟/成本、对别人端点的鉴权与限流、
+以及 Responses 之外的一切（Chat Completions、embeddings、Realtime）。
+
+完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的未验证项也写在里面：**这里没有任何真实端点实测记录，
+`--codex-smoke` 这条路径也从未被驱动过**，所以最上面两档属于"已实现但未演练"。
+
+## 与其他工具的区别
+
+- **CompatCanary**（[CognizenOrg/compatcanary](https://github.com/CognizenOrg/compatcanary)，MIT）是通用的 OpenAI 接口
+  一致性扫描器：默认 `modern` 档发 7 个确定性实时探针（模型发现、Chat Completions、流式、工具调用、结构化输出、
+  Responses API），给的是分数（`Score: 76/100`）加 PASS/FAIL。它的 README、兼容矩阵、changelog、探针源码里找不到
+  "codex" 字样，最后一次 npm 发布 0.2.2（2026-07-10）、最后 push 2026-07-12。本工具只问一个更窄的问题，给的是四级判定
+  而不是分数，且默认离线。
+- **promptfoo**（[promptfoo/promptfoo](https://github.com/promptfoo/promptfoo)，0.128.0）是评测/红队框架：支持
+  `openai:chat:` 与 `openai:responses:`，可用 `config.apiBaseUrl` 指向自定义网关，还提供跑本地 Codex CLI 的
+  `openai:codex-sdk` provider。它的模型是"提示词 + 提供商 + 测试 + 断言"的评测套件，评判回答内容与行为；我在它的
+  OpenAI/Codex provider 文档里**没有**找到端点方言一致性判定的功能（此为"未见"，不等于"不存在"）。
+- **命名提醒**：npm 上的非 scoped 名字 `codex-compat` 已于 2026-10-18 被另一个无关项目占用（Codex 多代理请求的本地改写代理，
+  [registry](https://registry.npmjs.org/codex-compat)），因此本包以 scoped 名字发布。
+
+## 贡献与许可
+
+贡献流程、断言 id 约定、新增场景的必填项见 [CONTRIBUTING.md](CONTRIBUTING.md)；判定阶梯的每个非显然决策与理由见
+[DECISIONS.md](DECISIONS.md)；路线见 [ROADMAP.md](ROADMAP.md)，变更见 [CHANGELOG.md](CHANGELOG.md)。
+许可证：MIT，见 [LICENSE](LICENSE)。

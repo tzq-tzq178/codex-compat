@@ -13,9 +13,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T20:00:58.755Z |
+| Generated | 2026-12-17T21:21:00.874Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:63855/v1/responses |
+| Endpoint | http://127.0.0.1:56832/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 7 / 8 |
@@ -24,7 +24,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode pass); it never talks to the internet
-- point a client at http://127.0.0.1:63855/v1 as its base URL
+- point a client at http://127.0.0.1:56832/v1 as its base URL
 
 ## Scenario summary
 

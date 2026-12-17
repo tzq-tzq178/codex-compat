@@ -330,3 +330,21 @@ describe('fixtures', () => {
         expect(() => FixtureStore.create(join(workDir, 'not-here'))).toThrow(FixtureError);
     });
 });
+
+describe('a truncated run', () => {
+    it('writes the report, marks it incomplete and exits 2', async () => {
+        const dir = join(workDir, 'truncated');
+        const code = await runCli([
+            'check', '--mock', 'pass', '--max-requests', '1', '--quiet',
+            '--out', dir, '--out-base', 'truncated', '--format', 'json',
+        ]);
+        // Running out of budget is an infrastructure outcome, not a verdict: the
+        // report exists, but the process must not pretend the run was complete.
+        expect(code).toBe(EXIT_UNUSABLE);
+        const envelope = JSON.parse(readFileSync(join(dir, 'truncated.json'), 'utf8')) as ReportEnvelope;
+        expect(envelope.verdict.incomplete).toBe(true);
+        expect(envelope.verdict.completenessNote).toContain('1 of 5');
+        expect(envelope.counters.skippedScenarios).toBe(4);
+        expect(envelope.verdict.reasons.join(' ')).toContain('not final');
+    });
+});

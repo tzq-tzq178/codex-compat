@@ -4,16 +4,16 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T20:01:00.865Z",
+  "generatedAt": "2026-12-17T21:21:01.188Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:61255/v1/responses",
-    "normalized": "http://127.0.0.1:61255/v1/responses",
+    "display": "http://127.0.0.1:56859/v1/responses",
+    "normalized": "http://127.0.0.1:56859/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode fail-bad-stream); it never talks to the internet",
-      "point a client at http://127.0.0.1:61255/v1 as its base URL"
+      "point a client at http://127.0.0.1:56859/v1 as its base URL"
     ]
   },
   "verdict": {
@@ -28,6 +28,8 @@
       "C-FUNCTION-CALL-ITEM",
       "D-STATELESS-INPUT-ECHO"
     ],
+    "incomplete": false,
+    "completenessNote": "all five scenarios executed",
     "reasons": [
       "the endpoint answered, but the Responses dialect is not fully met:",
       "A-JSON-ENVELOPE (JSON envelope) failed: object=\"undefined\" [the body is not JSON: data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_fixture_bad\",\"status\":\"in_progress\"}} data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\"… (+166 chars)]",
@@ -632,7 +634,7 @@
       "status": "fail",
       "expected": "HTTP 400-499",
       "actual": "HTTP 200: the deliberately invalid request was not rejected",
-      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 331 bytes in 0ms",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 331 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },

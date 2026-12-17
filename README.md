@@ -1,0 +1,244 @@
+# codex-compat
+
+[![CI](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+
+**One command, one verdict: will the Codex CLI actually work against this endpoint?**
+
+`codex-compat` is for anyone running a self-hosted or third-party OpenAI-compatible gateway who needs to know
+whether it speaks the **Responses API dialect** the Codex CLI depends on — before pointing a client at it.
+It answers by replaying hand-crafted Codex-style transcripts (non-streaming, streaming, tool calls, a tool
+round trip, error shapes) and grading what comes back: offline against a bundled fake endpoint, or live against
+your own gateway.
+It is a diagnostic, not a benchmark: it grades protocol conformance, stream framing and state handling, and
+nothing at all about model quality.
+It never sends your key as an argument, and it refuses a public endpoint unless you pass `--allow-remote`.
+
+> **Third-party tool. Not affiliated with OpenAI.** It reimplements the documented shape of a public protocol
+> for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
+> certification: a green run says the wire format held, and it says nothing about what the model answers.
+
+![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
+
+*Three real runs of the shipped build, recorded offline: a passing mock run, the same run verbose, and
+`fail-no-tools` ending on `NOT-READY`. The still image is [the full report](docs/assets/terminal-report.png).*
+
+## Quick start
+
+```bash
+# Zero configuration. Runs against the bundled fake endpoint and never touches the network.
+npx @bob/codex-compat
+
+# Your own gateway, key supplied through the environment (never through argv).
+CODEX_COMPAT_API_KEY=… npx @bob/codex-compat check \
+  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
+
+# From a checkout instead:
+npm ci && npm run build && node dist/cli.js check --mock pass
+```
+
+`--base-url` is required for a live run; there is deliberately no implicit fallback to a vendor URL. `--mock`
+is the default target, and it is a real mode, not a stub: the same pipeline, the same assertions, the same report.
+
+## The verdict
+
+Four rungs, and the report always says why it stopped where it stopped.
+
+| Rung | What it means | What raises it |
+| --- | --- | --- |
+| `NOT-READY` | At least one **critical** assertion failed. The Codex CLI cannot rely on this endpoint. | — |
+| `RESPONSES-COMPATIBLE` | Every scenario ran and no critical check failed. | the five scenarios passing |
+| `CODEX-SMOKE-TESTED` | The above, plus one real Codex CLI session was driven against the endpoint and completed. | `--codex-smoke` with a working `codex` on `PATH` |
+| `CODEX-READY` | The above, against a real endpoint rather than the bundled mock. | a real-endpoint run that also drives the CLI |
+
+A protocol-only run can never print the top two rungs, and it says so in its own report (`protocolCeiling`).
+There is no percentage and no score: `38 of 54 assertions passed` is a coverage statement, not a grade —
+`critical` and `warning` assertions do not trade off against each other, and a skipped assertion is not a
+passed one. A verdict is scoped to the model, endpoint and date printed in the report.
+
+## What it checks
+
+Five scenarios, 54 assertions in five groups. Levels are per assertion, not per scenario: a `critical` failure
+breaks a CLI session, a `warning` is a real difference that does not.
+
+| # | Scenario | What it exercises | Assertions | Mock `pass` result (p/w/f/s) |
+| --- | --- | --- | --- | --- |
+| a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
+| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 19 (11 critical, 8 warning) | 14/1/0/4 |
+| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 10 (8 critical, 2 warning) | 5/1/0/4 |
+| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 7 (6 critical, 1 warning) | 7/0/0/0 |
+| e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
+| | **total** | | **54 (30 critical, 24 warning)** | **38/4/0/12**, 7 of 8 requests |
+
+`p/w/f/s` = pass / warn / critical fail / skipped. The 12 skips in a passing run are mostly structurally
+unevaluable offline — an endpoint you do not control cannot be asked to return 401 or 429 on demand — and each
+skip carries its reason in the report.
+
+Two of the four documented failure modes are deliberately *warnings*: whether a `thinking`-style event leaked
+into a visible channel, and whether `usage` and event-richness are complete. A gateway that runs but is merely
+event-light must not be killed by a diagnostic.
+
+### Bundled failure modes
+
+`--mock` ships five behaviours so a failure can be read without breaking a real gateway:
+
+| Mode | Knocks out | Verdict | Exit |
+| --- | --- | --- | --- |
+| `pass` | nothing | `RESPONSES-COMPATIBLE` | 0 |
+| `fail-missing-events` | the SSE body (`B-CONTENT-TYPE`, `B-EMPTY-STREAM`) | `NOT-READY` | 1 |
+| `fail-no-tools` | `function_call` items, so the round trip has no `call_id` | `NOT-READY` | 1 |
+| `fail-bad-stream` | the Responses envelope (`A-JSON-ENVELOPE`) and the terminal event | `NOT-READY` | 1 |
+| `fail-http` | the request itself (404 on the first call) | `NOT-READY` | 1 |
+
+Every mode's real report is checked in under [`examples/verdicts/`](examples/verdicts/) — see
+[examples/README.md](examples/README.md) for the per-mode failing assertions and suggested fixes. Those reports
+come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
+
+## Options
+
+```
+--base-url <url>          Responses API base URL; the /responses path is appended when missing
+--model <name>            model to request (default gpt-5-codex)
+--mock <scenario>         use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools,
+                          fail-bad-stream, fail-http, or off (pass is used when no --base-url is given)
+--format <formats>        terminal, md, html or json; repeatable and comma-separated both work (default terminal)
+--out <dir>               write the non-terminal formats into this directory
+--out-base <name>         base file name for written reports
+--fixtures <dir>          directory holding the fixture files
+--only <scenario>         run a single scenario: a, b, c, d or e
+--api-key-env <name>      environment variable holding the key (a key is never passed as an argument)
+--max-requests <n>        request budget for this run, up to the hard ceiling of 64 (default 8)
+--timeout <ms>            per-request timeout in milliseconds (default 30000, ceiling 300000)
+--max-response-bytes <n>  reject responses larger than this (default 2 MiB)
+--include-raw-snippets    attach redacted request and response snippets to the report
+--allow-private           allow a private-network (non-loopback) endpoint
+--allow-remote            allow a public endpoint
+--min-level <level>       exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)
+--codex-smoke             also drive one real Codex CLI session and fold it into the verdict
+--dry-run                 print what would be sent, then stop
+--verbose                 print every assertion, not just failures and warnings
+--quiet                   print one summary line instead of the full report
+```
+
+Other commands: `codex-smoke` (detect the CLI and drive one real session), `mock` (serve the fake endpoint
+for manual testing), `fixes` (list every remediation this tool can recommend), `help`.
+
+## Report formats and exit codes
+
+`--format terminal` (default) prints to stdout; `md`, `html` and `json` are written into `--out <dir>`.
+The JSON document is the complete report and the other renderers work *from* it, so an archived JSON report can
+be re-rendered later without rerunning anything.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | `RESPONSES-COMPATIBLE` or better |
+| `1` | the run happened and the verdict is below `--min-level` |
+| `2` | the run did not happen: configuration, refusal, network failure, exhausted budget, unusable mode |
+
+The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a problem with the run itself.
+
+## In CI
+
+```yaml
+- name: Codex compatibility
+  run: |
+    npx -y @bob/codex-compat check \
+      --base-url "$GATEWAY_URL" \
+      --model gpt-5-codex \
+      --allow-remote \
+      --format json --out reports --out-base codex-compat --quiet
+  env:
+    CODEX_COMPAT_API_KEY: ${{ secrets.GATEWAY_KEY }}
+```
+
+Because `1` and `2` are distinct, a broken deployment fails differently from an incompatible gateway. This
+repository runs the same idea offline in [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `npm run verify`
+plus frozen mock acceptance paths, so only a regression in this repository can turn that job red.
+
+## Security posture
+
+- **The key never arrives in `argv`.** It is read from `CODEX_COMPAT_API_KEY`, then `OPENAI_API_KEY`, or from
+  the variable named by `--api-key-env`. The CLI refuses to run if a literal key appears on the command line,
+  and the report records only *which* variable was used.
+- **Public and private endpoints need an explicit opt-in.** A public host without `--allow-remote`, or a
+  non-loopback private host without `--allow-private`, stops the run with exit code 2 before the first request.
+  Loopback and `*.localhost` need neither. The tool classifies; it never discovers.
+- **Redaction is lossy by design.** Secrets become fixed placeholders — never partial values — and redaction
+  happens before anything is stored, so report evidence is safe to paste into a public issue. URLs are redacted
+  by parsing, not by regex.
+- **Read-only.** It sends protocol requests to the endpoint you named and writes nothing to the far side.
+- **No telemetry, no account, no update check.** Two runtime dependencies (`commander`, `zod`), no analytics,
+  nothing uploaded anywhere.
+
+Details, including the redirect policy: [docs/security.md](docs/security.md).
+
+## What a clean run still does not prove
+
+A passing verdict is evidence about the wire format of the endpoint on the date in the report. It does not
+establish that the Codex CLI completes a session (that needs `--codex-smoke`), and it says nothing about:
+
+- tool *execution* — the tool checks that a call is handed over well-formed, it never runs one;
+- streaming shapes only a broken server produces (covered by mock modes and unit tests, never by asking a
+  healthy gateway to misbehave);
+- stateful continuation beyond the single round scenario d exercises;
+- long-context, truncation and token limits, latency and cost — none of these are thresholds anywhere in this
+  tool;
+- authentication failures and rate limiting against somebody else's endpoint;
+- anything that is not the Responses API: Chat Completions, embeddings and Realtime are out of scope.
+
+The full list, plus the gaps specific to this checkout, is in [docs/limitations.md](docs/limitations.md).
+The short version of the second one: no real endpoint has been tested here, and the `--codex-smoke` path has
+never been driven, so the top two verdict rungs are implemented-but-unexercised until someone runs them.
+
+## How this compares
+
+Two tools come up whenever someone asks "can't I just use X for this?" They answer different questions, and
+that difference is the point. Everything below was checked on 2026-12-18 and links to its source.
+
+**CompatCanary** ([CognizenOrg/compatcanary](https://github.com/CognizenOrg/compatcanary), MIT) is an OpenAI-API
+conformance scanner. Its default `modern` profile sends seven deterministic live probes — model discovery, Chat
+Completions, streaming, tool calls, structured output, and the Responses API — and reports a score such as
+`Score: 76/100` with a required-compatibility PASS/FAIL
+([README](https://github.com/CognizenOrg/compatcanary/blob/main/README.md),
+[npm](https://registry.npmjs.org/compatcanary)). It is deliberately general: Chat Completions is a first-class
+target. It says nothing about the Codex CLI — the word "codex" does not appear in its README, compatibility
+matrix, changelog or probe sources — and it has been quiet since 2026-07-12 (last npm release 0.2.2 on
+2026-07-10). `codex-compat` asks one narrower question, grades it as a four-rung readiness ladder rather than a
+score, and its default run is offline.
+
+**promptfoo** ([promptfoo/promptfoo](https://github.com/promptfoo/promptfoo), MIT, 0.128.0, last push
+2026-12-17) is an evaluation and red-teaming framework. It supports both Chat Completions
+(`openai:chat:<model>`) and the Responses API (`openai:responses:<model>`), can point at a custom gateway via
+`config.apiBaseUrl`, and additionally ships Codex providers (`openai:codex-sdk`) that run the local Codex CLI
+through OpenAI's TypeScript SDK ([OpenAI provider docs](https://www.promptfoo.dev/docs/providers/openai/),
+[Codex SDK docs](https://www.promptfoo.dev/docs/providers/openai-codex-sdk/)). Its model is an eval suite —
+`prompts` + `providers` + `tests` + `assert` — scoring the content and behaviour of responses. I did not find a
+documented endpoint-dialect conformance verdict in its OpenAI or Codex provider documentation; treat that as
+"not found in the pages I read", not as "does not exist".
+
+So: promptfoo asks *how good are the answers*, CompatCanary asks *how OpenAI-compatible is this API*, and
+`codex-compat` asks *will Codex run on it*. The last one replays fixed SSE traces instead of driving a live
+endpoint, and its ladder's top rungs require evidence the other two do not collect (a driven CLI session, and a
+non-mock target).
+
+**A naming note.** The unscoped npm name `codex-compat` was taken on 2026-10-18 by an unrelated project — a
+local cross-provider rewrite proxy for Codex multi-agent requests
+([registry](https://registry.npmjs.org/codex-compat),
+[DefetC/codex-compat](https://github.com/DefetC/codex-compat), MIT) — which is why this package is named with a
+scope.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the local workflow, the assertion-id convention and what a new
+scenario must declare. [docs/how-it-works.md](docs/how-it-works.md) explains the pipeline,
+[docs/assertion-policy.md](docs/assertion-policy.md) explains how a check gets a level,
+[docs/adding-a-scenario.md](docs/adding-a-scenario.md) is the walkthrough, and
+[docs/good-first-issues.md](docs/good-first-issues.md) lists five starter tasks.
+
+Every non-obvious decision in this tool — and the reason it was made — is in [DECISIONS.md](DECISIONS.md).
+Where this goes next is [ROADMAP.md](ROADMAP.md); what changed is [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

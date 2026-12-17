@@ -208,6 +208,11 @@ export function computeVerdict(input: VerdictInput): Verdict {
     warnings: warnings.length,
     realCliTested,
     protocolCeiling,
+    // `incomplete` and `scenarioNote` were already computed for the reasons list;
+    // they are returned as fields as well so that a consumer does not have to
+    // read the prose to learn that this verdict is a floor.
+    incomplete,
+    completenessNote: scenarioNote,
   };
 }
 
