@@ -16,6 +16,12 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
+![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
+
+*以上是出货构建的真实运行录屏（离线）：一次通过的 mock 运行、同一次加 `--verbose`、以及以 `NOT-READY` 收尾的
+`fail-no-tools`。同一构建产出的两张静图：[终端报告](docs/assets/terminal-report.png) 和
+[渲染后的 HTML 报告](docs/assets/html-report.png)（红绿表格在这张里）。*
+
 英文主文档见 [README.md](README.md)。
 
 ## 快速开始

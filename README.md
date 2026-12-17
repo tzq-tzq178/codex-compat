@@ -22,7 +22,8 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 ![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
 
 *Three real runs of the shipped build, recorded offline: a passing mock run, the same run verbose, and
-`fail-no-tools` ending on `NOT-READY`. The still image is [the full report](docs/assets/terminal-report.png).*
+`fail-no-tools` ending on `NOT-READY`. Two stills from the same build: [the terminal report](docs/assets/terminal-report.png)
+and [the rendered HTML report](docs/assets/html-report.png), which is the one that shows the red and green table.*
 
 ## Quick start
 

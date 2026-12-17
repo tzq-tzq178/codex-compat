@@ -69,6 +69,11 @@ endorsed by, or sponsored by OpenAI.
 - Four report formats from one envelope: terminal, Markdown, JSON and a
   self-contained HTML file. The JSON form is the machine-readable one and
   round-trips the envelope it was rendered from.
+- A machine-readable completeness marker on the verdict: `verdict.incomplete`
+  plus a one-sentence `verdict.completenessNote`. A run that ran out of budget
+  still writes its report and does not pretend the surface was covered, so a CI
+  gate can refuse to publish a floor as a finding without parsing prose out of
+  `verdict.reasons`.
 - A redaction layer for everything the CLI can print or write: API keys,
   parenthesis-shaped credential strings, bearer tokens, JWTs, private key
   blocks, sensitive headers, credentials and query values in URLs, and the
@@ -85,9 +90,10 @@ endorsed by, or sponsored by OpenAI.
   redirects. A run against a paid endpoint stays cheap unless it is told
   otherwise, and a request spent past the budget fails closed.
 - The commander CLI with `check`, `mock`, `codex-smoke` and `fixes`, and three
-  exit codes: 0 when the run meets the requested level, 1 when it does not, 2
-  when nothing could be established (no usable responses, a transport failure,
-  or an exhausted budget).
+  exit codes: 0 when the run meets the requested level, 1 when it does not (a
+  transport failure is a run that happened: the verdict is NOT-READY and the
+  code is 1), and 2 when the run could not start or could not finish — a refused
+  or missing target, or the request budget running out mid-run.
 - A `Terminal`, `Markdown`, `JSON` and `HTML` renderer that consistently state
   what was tested, what was not tested, and that the tool is not affiliated with
   OpenAI.
