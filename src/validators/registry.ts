@@ -1,0 +1,517 @@
+import type { Level } from '../types.js';
+
+/**
+ * The assertion registry.
+ *
+ * Every assertion the tool can emit lives here exactly once. Scenarios refer to
+ * these ids; they never invent new ones inline. That is what makes the
+ * documented policy in docs/assertion-policy.md a checkable claim instead of
+ * prose: `checkRegistryIntegrity()` fails the test suite if a scenario uses an
+ * id that is not declared here, or if a declared id is never used.
+ */
+
+export type CheckId =
+  // --- scenario a: non-streaming text ---
+  | 'A-HTTP-STATUS'
+  | 'A-JSON-ENVELOPE'
+  | 'A-RESPONSE-FIELDS'
+  | 'A-OUTPUT-ITEM-TYPE'
+  | 'A-TEXT-CONTENT-TYPE'
+  | 'A-TEXT-NONTRAILING-WHITESPACE-OK'
+  | 'A-EMPTY-OUTPUT'
+  | 'A-REFUSAL-OUTPUT'
+  | 'A-USAGE-PRESENT'
+  | 'A-ITEM-ID-STABLE'
+  // --- scenario b: streaming text ---
+  | 'B-CONTENT-TYPE'
+  | 'B-FIRST-EVENT-CREATED'
+  | 'B-AT-LEAST-ONE-OUTPUT-ITEM'
+  | 'B-TERMINAL-SUCCESS'
+  | 'B-DELTA-ASSEMBLY'
+  | 'B-DONE-SENTINEL'
+  | 'B-MULTI-BYTE-UTF8'
+  | 'B-MULTILINE-DATA'
+  | 'B-HEARTBEAT-TOLERATED'
+  | 'B-INTERMEDIATE-EVENTS'
+  | 'B-TERMINAL-FAILED-SHAPE'
+  | 'B-TERMINAL-INCOMPLETE-SHAPE'
+  | 'B-ERROR-EVENT-SHAPE'
+  | 'B-TRUNCATED-STREAM'
+  | 'B-EMPTY-STREAM'
+  | 'B-DUPLICATE-EVENTS'
+  | 'B-OUT-OF-ORDER-EVENTS'
+  | 'B-UNKNOWN-EVENT-TOLERATED'
+  | 'B-SEQ-INDEX-MONOTONIC'
+  // --- scenario c: forced tool call ---
+  | 'C-FUNCTION-CALL-ITEM'
+  | 'C-TOOL-NAME'
+  | 'C-CALL-ID-PRESENT'
+  | 'C-ARGUMENTS-JSON'
+  | 'C-ARGUMENTS-INCREMENTAL'
+  | 'C-MULTI-TOOL'
+  | 'C-MISSING-CALL-ID'
+  | 'C-INVALID-JSON-ARGS'
+  | 'C-MISSING-TOOL-NAME'
+  | 'C-PROTOCOL-VS-EXECUTION'
+  // --- scenario d: tool round trip ---
+  | 'D-STATEFUL-CONTINUE'
+  | 'D-STATEFUL-CONSUMES-TOOL-OUTPUT'
+  | 'D-STATEFUL-PREVIOUS-ID-ECHOED'
+  | 'D-STATELESS-CONTINUE'
+  | 'D-STATELESS-INPUT-ECHO'
+  | 'D-AT-LEAST-ONE-CONTINUATION'
+  | 'D-NO-FALSE-GLOBAL-FAILURE'
+  // --- scenario e: error shapes ---
+  | 'E-BAD-REQUEST-STATUS'
+  | 'E-BAD-REQUEST-JSON-ERROR'
+  | 'E-ERROR-OBJECT-SHAPE'
+  | 'E-ERROR-MESSAGE-PRESENT'
+  | 'E-AUTH-ERROR-CLASS'
+  | 'E-RATE-LIMIT-ERROR-CLASS'
+  | 'E-MODEL-NOT-FOUND-ERROR-CLASS'
+  | 'E-ERROR-NOT-LEAKING-SECRETS';
+
+export interface CheckDefinition {
+  id: CheckId;
+  /** Short name shown in the terminal table. */
+  name: string;
+  level: Level;
+  /** What the assertion proves, in one sentence. */
+  statement: string;
+  /** What a passing result looks like. */
+  expected: string;
+  /** Remediation hint id from fixes.ts, when a failure has an obvious one. */
+  fixId?: string;
+  /** True for assertions that intentionally describe a *negative* path. */
+  negative?: boolean;
+}
+
+export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
+  'A-HTTP-STATUS': {
+    id: 'A-HTTP-STATUS',
+    name: 'non-stream HTTP 2xx',
+    level: 'critical',
+    statement: 'A plain (non-streaming) Responses request returns a 2xx status.',
+    expected: 'HTTP 200',
+    fixId: 'F-V1-RESPONSES-ROUTE',
+  },
+  'A-JSON-ENVELOPE': {
+    id: 'A-JSON-ENVELOPE',
+    name: 'JSON envelope',
+    level: 'critical',
+    statement: 'The body parses as JSON and carries the expected top-level envelope keys.',
+    expected: 'JSON object with id/object/status',
+    fixId: 'F-CHAT-COMPLETIONS-ONLY',
+  },
+  'A-RESPONSE-FIELDS': {
+    id: 'A-RESPONSE-FIELDS',
+    name: 'response fields',
+    level: 'warning',
+    statement: 'Optional envelope fields (model, created_at, usage) are present.',
+    expected: 'model and created_at present',
+  },
+  'A-OUTPUT-ITEM-TYPE': {
+    id: 'A-OUTPUT-ITEM-TYPE',
+    name: 'output item shape',
+    level: 'critical',
+    statement: '`output` is an array whose items carry a recognised `type`.',
+    expected: 'output[0].type is a known Responses item type',
+    fixId: 'F-ITEM-TYPES-REWRITTEN',
+  },
+  'A-TEXT-CONTENT-TYPE': {
+    id: 'A-TEXT-CONTENT-TYPE',
+    name: 'message content type',
+    level: 'critical',
+    statement: 'A message item exposes content parts of type `output_text` with a string `text`.',
+    expected: 'content[0].type === "output_text"',
+    fixId: 'F-ITEM-TYPES-REWRITTEN',
+  },
+  'A-TEXT-NONTRAILING-WHITESPACE-OK': {
+    id: 'A-TEXT-NONTRAILING-WHITESPACE-OK',
+    name: 'text non-empty',
+    level: 'warning',
+    statement: 'The assistant text is non-empty after trimming.',
+    expected: 'at least one non-whitespace character',
+  },
+  'A-EMPTY-OUTPUT': {
+    id: 'A-EMPTY-OUTPUT',
+    name: 'empty output detected',
+    level: 'warning',
+    statement: 'An intentionally empty answer is reported as empty instead of being treated as a hard failure.',
+    expected: 'empty output produces a warning, not a critical failure',
+  },
+  'A-REFUSAL-OUTPUT': {
+    id: 'A-REFUSAL-OUTPUT',
+    name: 'refusal item recognised',
+    level: 'warning',
+    statement: 'A refusal message is recognised as a refusal rather than a protocol break.',
+    expected: 'refusal detected and surfaced',
+  },
+  'A-USAGE-PRESENT': {
+    id: 'A-USAGE-PRESENT',
+    name: 'usage block',
+    level: 'warning',
+    statement: 'A `usage` block is returned.',
+    expected: 'usage.input_tokens/output_tokens present',
+    fixId: 'F-USAGE-MISSING',
+  },
+  'A-ITEM-ID-STABLE': {
+    id: 'A-ITEM-ID-STABLE',
+    name: 'item ids present',
+    level: 'warning',
+    statement: 'Every output item carries a non-empty `id`.',
+    expected: 'item.id is a non-empty string',
+  },
+
+  'B-CONTENT-TYPE': {
+    id: 'B-CONTENT-TYPE',
+    name: 'SSE content-type',
+    level: 'critical',
+    statement: 'The streaming response advertises `text/event-stream`.',
+    expected: 'content-type: text/event-stream',
+    fixId: 'F-SSE-BUFFERED',
+  },
+  'B-FIRST-EVENT-CREATED': {
+    id: 'B-FIRST-EVENT-CREATED',
+    name: 'response.created first',
+    level: 'critical',
+    statement: 'The stream opens with `response.created`.',
+    expected: 'first parsed frame is response.created',
+    fixId: 'F-SSE-BUFFERED',
+  },
+  'B-AT-LEAST-ONE-OUTPUT-ITEM': {
+    id: 'B-AT-LEAST-ONE-OUTPUT-ITEM',
+    name: 'output item streamed',
+    level: 'critical',
+    statement: 'At least one output item is announced during the stream.',
+    expected: 'response.output_item.added observed',
+    fixId: 'F-OUTPUT-ITEM-DROPPED',
+  },
+  'B-TERMINAL-SUCCESS': {
+    id: 'B-TERMINAL-SUCCESS',
+    name: 'terminal response.completed',
+    level: 'critical',
+    statement: 'The stream ends with a successful terminal event.',
+    expected: 'response.completed after at least one output item',
+    fixId: 'F-TERMINAL-EVENT-MISSING',
+  },
+  'B-DELTA-ASSEMBLY': {
+    id: 'B-DELTA-ASSEMBLY',
+    name: 'deltas assemble',
+    level: 'critical',
+    statement: 'Concatenated deltas equal the text reported by the terminal event.',
+    expected: 'delta assembly === final output text',
+    fixId: 'F-SSE-BUFFERED',
+  },
+  'B-DONE-SENTINEL': {
+    id: 'B-DONE-SENTINEL',
+    name: '[DONE] tolerated',
+    level: 'warning',
+    statement: 'A trailing `[DONE]` sentinel is tolerated when present.',
+    expected: 'sentinel recognised and not treated as an error',
+  },
+  'B-MULTI-BYTE-UTF8': {
+    id: 'B-MULTI-BYTE-UTF8',
+    name: 'UTF-8 across chunks',
+    level: 'critical',
+    statement: 'Multi-byte UTF-8 characters split across chunk boundaries are reassembled intact.',
+    expected: 'no U+FFFD replacement characters',
+    fixId: 'F-SSE-BUFFERED',
+  },
+  'B-MULTILINE-DATA': {
+    id: 'B-MULTILINE-DATA',
+    name: 'multi-line data join',
+    level: 'warning',
+    statement: 'Multiple `data:` lines in one frame are joined with a newline.',
+    expected: 'data lines joined with "\n"',
+  },
+  'B-HEARTBEAT-TOLERATED': {
+    id: 'B-HEARTBEAT-TOLERATED',
+    name: 'comment heartbeats',
+    level: 'warning',
+    statement: 'Comment-only heartbeat frames are ignored without breaking parsing.',
+    expected: 'comment frames produce no event',
+  },
+  'B-INTERMEDIATE-EVENTS': {
+    id: 'B-INTERMEDIATE-EVENTS',
+    name: 'intermediate events',
+    level: 'warning',
+    statement: 'Optional intermediate events (content_part.*, output_text.done) are present.',
+    expected: 'at least one optional intermediate event',
+  },
+  'B-TERMINAL-FAILED-SHAPE': {
+    id: 'B-TERMINAL-FAILED-SHAPE',
+    name: 'response.failed shape',
+    level: 'critical',
+    statement: 'A `response.failed` terminal event is parsed and classified as a failure, not a success.',
+    expected: 'failed terminal detected with an error payload',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
+  },
+  'B-TERMINAL-INCOMPLETE-SHAPE': {
+    id: 'B-TERMINAL-INCOMPLETE-SHAPE',
+    name: 'response.incomplete shape',
+    level: 'critical',
+    statement: 'A `response.incomplete` terminal event is classified as a failure.',
+    expected: 'incomplete terminal detected',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
+  },
+  'B-ERROR-EVENT-SHAPE': {
+    id: 'B-ERROR-EVENT-SHAPE',
+    name: 'error event shape',
+    level: 'critical',
+    statement: 'A mid-stream `error` event is recognised as a failure.',
+    expected: 'error event detected',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
+  },
+  'B-TRUNCATED-STREAM': {
+    id: 'B-TRUNCATED-STREAM',
+    name: 'truncated stream detected',
+    level: 'critical',
+    statement: 'A stream that dies without a terminal event is reported as truncated.',
+    expected: 'missing terminal classified as failure',
+    fixId: 'F-TERMINAL-EVENT-MISSING',
+  },
+  'B-EMPTY-STREAM': {
+    id: 'B-EMPTY-STREAM',
+    name: 'empty stream detected',
+    level: 'critical',
+    statement: 'A stream with zero frames is reported as empty rather than successful.',
+    expected: 'empty stream classified as failure',
+    fixId: 'F-TERMINAL-EVENT-MISSING',
+  },
+  'B-DUPLICATE-EVENTS': {
+    id: 'B-DUPLICATE-EVENTS',
+    name: 'duplicate events flagged',
+    level: 'warning',
+    statement: 'Repeated identical events are surfaced as a warning.',
+    expected: 'duplicates counted and reported',
+  },
+  'B-OUT-OF-ORDER-EVENTS': {
+    id: 'B-OUT-OF-ORDER-EVENTS',
+    name: 'out-of-order flagged',
+    level: 'warning',
+    statement: 'A terminal event that arrives before its output item is surfaced as a warning.',
+    expected: 'ordering anomaly reported',
+  },
+  'B-UNKNOWN-EVENT-TOLERATED': {
+    id: 'B-UNKNOWN-EVENT-TOLERATED',
+    name: 'unknown events tolerated',
+    level: 'warning',
+    statement: 'Unknown event names are ignored instead of aborting the parse.',
+    expected: 'unknown event types do not break the stream',
+  },
+  'B-SEQ-INDEX-MONOTONIC': {
+    id: 'B-SEQ-INDEX-MONOTONIC',
+    name: 'sequence_number monotonic',
+    level: 'warning',
+    statement: '`sequence_number` is non-decreasing when the server emits it.',
+    expected: 'monotonic sequence_number',
+  },
+
+  'C-FUNCTION-CALL-ITEM': {
+    id: 'C-FUNCTION-CALL-ITEM',
+    name: 'function_call item emitted',
+    level: 'critical',
+    statement: 'A forced tool call produces a `function_call` output item.',
+    expected: 'output item of type function_call',
+    fixId: 'F-TOOL-PARSER-DISABLED',
+  },
+  'C-TOOL-NAME': {
+    id: 'C-TOOL-NAME',
+    name: 'tool name present',
+    level: 'critical',
+    statement: 'The function_call item names the requested tool.',
+    expected: 'name === the tool forced by the fixture',
+    fixId: 'F-TOOL-PARSER-DISABLED',
+  },
+  'C-CALL-ID-PRESENT': {
+    id: 'C-CALL-ID-PRESENT',
+    name: 'call_id present',
+    level: 'critical',
+    statement: 'The function_call item carries a call_id.',
+    expected: 'non-empty call_id string',
+    fixId: 'F-CALL-ID-LOST',
+  },
+  'C-ARGUMENTS-JSON': {
+    id: 'C-ARGUMENTS-JSON',
+    name: 'arguments parse as JSON',
+    level: 'critical',
+    statement: 'Assembled arguments parse as JSON once the stream is finished.',
+    expected: 'JSON.parse(arguments) succeeds',
+    fixId: 'F-ARGUMENTS-NOT-ASSEMBLED',
+  },
+  'C-ARGUMENTS-INCREMENTAL': {
+    id: 'C-ARGUMENTS-INCREMENTAL',
+    name: 'argument deltas assembled',
+    level: 'critical',
+    statement: 'Arguments arriving as deltas are concatenated, not overwritten.',
+    expected: 'assembled === concatenation of deltas',
+    fixId: 'F-ARGUMENTS-NOT-ASSEMBLED',
+  },
+  'C-MULTI-TOOL': {
+    id: 'C-MULTI-TOOL',
+    name: 'parallel tool calls',
+    level: 'warning',
+    statement: 'Two distinct tool calls in one response are both surfaced.',
+    expected: 'two function_call items with distinct call_ids',
+  },
+  'C-MISSING-CALL-ID': {
+    id: 'C-MISSING-CALL-ID',
+    name: 'missing call_id detected',
+    level: 'critical',
+    statement: 'A function_call without call_id is reported as a failure, not silently accepted.',
+    expected: 'detected as protocol failure',
+    fixId: 'F-CALL-ID-LOST',
+  },
+  'C-INVALID-JSON-ARGS': {
+    id: 'C-INVALID-JSON-ARGS',
+    name: 'invalid JSON args detected',
+    level: 'critical',
+    statement: 'Truncated or malformed argument JSON is reported as a failure.',
+    expected: 'JSON parse error surfaced',
+    fixId: 'F-ARGUMENTS-NOT-ASSEMBLED',
+  },
+  'C-MISSING-TOOL-NAME': {
+    id: 'C-MISSING-TOOL-NAME',
+    name: 'missing tool name detected',
+    level: 'critical',
+    statement: 'A function_call without a name is reported as a failure.',
+    expected: 'detected as protocol failure',
+    fixId: 'F-TOOL-PARSER-DISABLED',
+  },
+  'C-PROTOCOL-VS-EXECUTION': {
+    id: 'C-PROTOCOL-VS-EXECUTION',
+    name: 'protocol vs execution split',
+    level: 'warning',
+    statement: 'A well-formed tool call is a protocol PASS even though the tool itself was never executed.',
+    expected: 'report states that tool execution was not performed',
+  },
+
+  'D-STATEFUL-CONTINUE': {
+    id: 'D-STATEFUL-CONTINUE',
+    name: 'previous_response_id',
+    level: 'critical',
+    statement: 'Sending function_call_output with `previous_response_id` is accepted.',
+    expected: '2xx and a second assistant answer',
+    fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
+  },
+  'D-STATEFUL-CONSUMES-TOOL-OUTPUT': {
+    id: 'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
+    name: 'tool output consumed (stateful)',
+    level: 'critical',
+    statement: 'The continuation actually consumed the function_call_output, not just accepted the request.',
+    expected: 'request echoes the tool output and the response answers it',
+    fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
+  },
+  'D-STATEFUL-PREVIOUS-ID-ECHOED': {
+    id: 'D-STATEFUL-PREVIOUS-ID-ECHOED',
+    name: 'previous_response_id echoed',
+    level: 'warning',
+    statement: 'The response echoes which previous response it continued.',
+    expected: 'previous_response_id reflected in the response',
+  },
+  'D-STATELESS-CONTINUE': {
+    id: 'D-STATELESS-CONTINUE',
+    name: 'stateless input array',
+    level: 'critical',
+    statement: 'Replaying the full input array (function_call + function_call_output) works without stored state.',
+    expected: '2xx and a second assistant answer',
+    fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
+  },
+  'D-STATELESS-INPUT-ECHO': {
+    id: 'D-STATELESS-INPUT-ECHO',
+    name: 'stateless linkage intact',
+    level: 'critical',
+    statement: 'In stateless mode the function_call_output keeps the original call_id and is consumed.',
+    expected: 'call_id preserved end to end',
+    fixId: 'F-CALL-ID-LOST',
+  },
+  'D-AT-LEAST-ONE-CONTINUATION': {
+    id: 'D-AT-LEAST-ONE-CONTINUATION',
+    name: 'one continuation works',
+    level: 'critical',
+    statement: 'At least one continuation mode works, so tool-using sessions are not declared dead.',
+    expected: 'stateful OR stateless continuation passes',
+  },
+  'D-NO-FALSE-GLOBAL-FAILURE': {
+    id: 'D-NO-FALSE-GLOBAL-FAILURE',
+    name: 'no false global failure',
+    level: 'critical',
+    statement: 'A failure of one continuation mode is not generalised into "all tool workflows are broken".',
+    expected: 'per-mode results reported separately',
+  },
+
+  'E-BAD-REQUEST-STATUS': {
+    id: 'E-BAD-REQUEST-STATUS',
+    name: 'bad request status',
+    level: 'warning',
+    statement: 'A deliberately invalid request is rejected with a 4xx status.',
+    expected: 'HTTP 400-499',
+    fixId: 'F-ERROR-SHAPE-INCONSISTENT',
+  },
+  'E-BAD-REQUEST-JSON-ERROR': {
+    id: 'E-BAD-REQUEST-JSON-ERROR',
+    name: 'error body is JSON',
+    level: 'warning',
+    statement: 'The error body is JSON.',
+    expected: 'content-type json and a parseable body',
+    fixId: 'F-ERROR-SHAPE-INCONSISTENT',
+  },
+  'E-ERROR-OBJECT-SHAPE': {
+    id: 'E-ERROR-OBJECT-SHAPE',
+    name: 'error object shape',
+    level: 'warning',
+    statement: 'The JSON error carries an `error` object with `message` and `type`/`code`.',
+    expected: '{"error":{"message":...,"type":...}}',
+    fixId: 'F-ERROR-SHAPE-INCONSISTENT',
+  },
+  'E-ERROR-MESSAGE-PRESENT': {
+    id: 'E-ERROR-MESSAGE-PRESENT',
+    name: 'error message present',
+    level: 'warning',
+    statement: 'The error carries a human-readable message.',
+    expected: 'non-empty error.message',
+  },
+  'E-AUTH-ERROR-CLASS': {
+    id: 'E-AUTH-ERROR-CLASS',
+    name: 'auth error classified',
+    level: 'warning',
+    statement: 'An authentication failure is classified as an auth error rather than a protocol break.',
+    expected: '401/403 classified as auth',
+    fixId: 'F-AUTH-CLASSIFICATION',
+  },
+  'E-RATE-LIMIT-ERROR-CLASS': {
+    id: 'E-RATE-LIMIT-ERROR-CLASS',
+    name: 'rate limit classified',
+    level: 'warning',
+    statement: 'A 429 is classified as rate limiting, not as an incompatibility.',
+    expected: '429 classified as rate-limit',
+    fixId: 'F-AUTH-CLASSIFICATION',
+  },
+  'E-MODEL-NOT-FOUND-ERROR-CLASS': {
+    id: 'E-MODEL-NOT-FOUND-ERROR-CLASS',
+    name: 'model error classified',
+    level: 'warning',
+    statement: 'A model-not-found response is classified separately from a routing failure.',
+    expected: '404 with a model-related message classified as model-not-found',
+    fixId: 'F-MODEL-ROUTING',
+  },
+  'E-ERROR-NOT-LEAKING-SECRETS': {
+    id: 'E-ERROR-NOT-LEAKING-SECRETS',
+    name: 'errors do not leak secrets',
+    level: 'critical',
+    statement: 'Error bodies never echo the API key or Authorization header back to the caller.',
+    expected: 'no key material in the error body',
+    fixId: 'F-ERROR-LEAKS-KEY',
+  },
+};
+
+export const ALL_CHECK_IDS = Object.keys(CHECK_REGISTRY) as CheckId[];
+
+export function checkDefinition(id: CheckId): CheckDefinition {
+  return CHECK_REGISTRY[id];
+}
+
+export function checksFor(scenario: string): CheckDefinition[] {
+  return ALL_CHECK_IDS.map((id) => CHECK_REGISTRY[id]).filter((def) => def.id.startsWith(`${scenario.toUpperCase()}-`));
+}

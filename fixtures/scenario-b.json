@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "fixture-version": 1,
+  "scenario": "b",
+  "fixture-name": "streaming text",
+  "hand-crafted": true,
+  "recorded": false,
+  "note": "Hand-crafted SSE transcripts. The first stream contains a deliberate byte-level split inside a CJK character (see sse-frame-delay-ms + the __fixture_split marker), proving the parser reassembles multi-byte UTF-8 across chunk boundaries. A minimal-events variant exists so a gateway that runs fine but emits fewer optional events is warned, not failed.",
+  "traces": [
+    {
+      "name": "b1-stream-text-full-events",
+      "description": "Full SSE stream including optional content_part/output_text.done events and a bisected UTF-8 character.",
+      "stream": true,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "Reply in Chinese with one short sentence."
+          }
+        ],
+        "stream": true,
+        "max_output_tokens": 64
+      },
+      "sse-body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"sequence_number\":3,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[]}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"streamin\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"g answer: \"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"网\",\"__fixture_split\":true}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"关\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":8,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"兼\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":9,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"容\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":10,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"性\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":11,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"检\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":12,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"查\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":13,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"通\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":14,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"过\"}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"sequence_number\":15,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"text\":\"streaming answer: 网关兼容性检查通过\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":16,\"output_index\":0,\"item\":{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"streaming answer: 网关兼容性检查通过\",\"annotations\":[]}]}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":17,\"response\":{\"id\":\"resp_fixture_0002\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"streaming answer: 网关兼容性检查通过\",\"annotations\":[]}]}],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"output_text\":\"streaming answer: 网关兼容性检查通过\",\"usage\":{\"input_tokens\":24,\"output_tokens\":18,\"total_tokens\":42}}}\n\n",
+      "sse-frame-delay-ms": 1,
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented SSE event names)"
+    },
+    {
+      "name": "b2-stream-text-minimal-events",
+      "description": "Same stream with optional intermediate events omitted: must stay a warning, not a failure.",
+      "stream": true,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "Reply in Chinese with one short sentence."
+          }
+        ],
+        "stream": true,
+        "max_output_tokens": 64,
+        "metadata": {
+          "variant": "minimal-events"
+        }
+      },
+      "sse-body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"in_progress\",\"role\":\"assistant\",\"content\":[]}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"streamin\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"g answer: \"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"网\",\"__fixture_split\":true}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"关\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":8,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"兼\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":9,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"容\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":10,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"性\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":11,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"检\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":12,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"查\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":13,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"通\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":14,\"item_id\":\"msg_fixture_stream\",\"output_index\":0,\"content_index\":0,\"delta\":\"过\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":15,\"output_index\":0,\"item\":{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"streaming answer: 网关兼容性检查通过\",\"annotations\":[]}]}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":16,\"response\":{\"id\":\"resp_fixture_0002\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_stream\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"streaming answer: 网关兼容性检查通过\",\"annotations\":[]}]}],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"output_text\":\"streaming answer: 网关兼容性检查通过\",\"usage\":{\"input_tokens\":24,\"output_tokens\":18,\"total_tokens\":42}}}\n\n",
+      "sse-frame-delay-ms": 0,
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented SSE event names)"
+    }
+  ]
+}

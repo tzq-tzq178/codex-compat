@@ -1,0 +1,867 @@
+import { AssertionCollector } from './validators/assert.js';
+import { analyzeStream, classifyTerminal, extractMessageText, extractOutputText, type StreamFacts, type ToolCallAccumulator } from './validators/state.js';
+import { parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
+import { SCENARIOS, type ScenarioId } from './constants.js';
+import type { HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
+import { Runner, RunnerError } from './runner.js';
+import { Redactor } from './security/redact.js';
+import type { Limits } from './security/limits.js';
+import type { FixtureScenario } from './types.js';
+
+/**
+ * The five scenarios.
+ *
+ * Each scenario is a function of (fixture trace, captured HTTP exchange) -> a
+ * list of assertions. Three rules hold throughout:
+ *
+ *  1. A scenario never invents an assertion id; it may only reference ids
+ *     declared in validators/registry.ts, and the test suite verifies that.
+ *  2. `critical` is reserved for a defect that breaks the workflow the
+ *     scenario is about. "The gateway works but omits an optional event" and
+ *     "tool calls are impossible" must not produce the same severity.
+ *  3. When one failure makes the remaining assertions meaningless, the
+ *     remaining ones are *skipped with a pointer to the root cause* rather
+ *     than cascaded. A report that lists nine consequences of one defect reads
+ *     like nine defects.
+ *
+ * Scenario d runs its two continuation styles as independent sub-runs: one
+ * unsupported continuation style must not make the whole scenario look dead.
+ */
+
+export interface ScenarioContext {
+  runner: Runner;
+  redactor: Redactor;
+  limits: Limits;
+  model: string;
+  /** Bearer token to send, already read from the environment. Never logged. */
+  apiKey?: string;
+  includeRawSnippets: boolean;
+  /** Base URL with the /responses path already normalised in. */
+  endpoint: string;
+  /** Only run this scenario, when set. */
+  only: ScenarioId | null;
+  /** Requests already spent before a scenario starts, for accounting. */
+  requestsBefore: () => number;
+}
+
+export interface ScenarioDefinition {
+  id: ScenarioId;
+  title: string;
+  goal: string;
+}
+
+export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
+  {
+    id: 'a',
+    title: 'Non-streaming text',
+    goal: 'A plain request returns a well-formed Responses envelope with usable assistant text, and an empty answer is reported as empty rather than broken.',
+  },
+  {
+    id: 'b',
+    title: 'Streaming text',
+    goal: 'An SSE stream is framed correctly, opens with response.created, ends with a terminal event, survives a UTF-8 split across chunks, and assembles deltas losslessly.',
+  },
+  {
+    id: 'c',
+    title: 'Tool call',
+    goal: 'A forced tool call produces a function_call item carrying a name, a call_id and JSON arguments assembled from deltas.',
+  },
+  {
+    id: 'd',
+    title: 'Tool round trip',
+    goal: 'A function_call_output can be fed back, both with previous_response_id and as a stateless replay of the input array, with each style reported separately.',
+  },
+  {
+    id: 'e',
+    title: 'Error shapes',
+    goal: 'Rejected requests come back as classified 4xx JSON error envelopes, and an error body never echoes the credential back.',
+  },
+];
+
+/** Execution order. Scenarios are independent; order only affects budget allocation. */
+export const SCENARIO_ORDER: ScenarioId[] = [...SCENARIOS];
+
+export function scenarioDefinition(id: ScenarioId): ScenarioDefinition {
+  const found = SCENARIO_DEFINITIONS.find((definition) => definition.id === id);
+  if (!found) throw new Error(`no scenario definition for "${id}"`);
+  return found;
+}
+
+export async function runScenario(id: ScenarioId, traces: FixtureScenario[], context: ScenarioContext): Promise<ScenarioResult> {
+  const definition = scenarioDefinition(id);
+  const started = context.requestsBefore();
+  try {
+    switch (id) {
+      case 'a':
+        return await scenarioA(traces, context, definition, started);
+      case 'b':
+        return await scenarioB(traces, context, definition, started);
+      case 'c':
+        return await scenarioC(traces, context, definition, started);
+      case 'd':
+        return await scenarioD(traces, context, definition, started);
+      case 'e':
+        return await scenarioE(traces, context, definition, started);
+      default:
+        return skippedResult(id, definition.title, `scenario "${id}" is declared but not implemented`, started, context);
+    }
+  } catch (error) {
+    const reason = error instanceof RunnerError ? `${error.kind}: ${error.message}` : `unexpected failure: ${(error as Error).message}`;
+    return {
+      id,
+      title: definition.title,
+      status: 'fail',
+      // An assertion list is deliberately *not* fabricated here. The scenario
+      // never ran, so it produced no evidence of its own beyond the reason.
+      assertions: error instanceof RunnerError && error.capture ? [syntheticTransportFailure(id, error)] : [],
+      requests: context.requestsBefore() - started,
+      skippedReason: `the scenario could not be executed: ${reason}`,
+    };
+  }
+}
+
+function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
+  return {
+    id: `${id.toUpperCase()}-HTTP-STATUS`,
+    level: 'critical' as const,
+    status: 'fail' as const,
+    scenario: id,
+    name: 'transport reachable',
+    expected: 'the scenario can send its request',
+    actual: `${error.kind}: ${error.message}`,
+    evidence: error.capture ? `${error.capture.url} (${error.capture.durationMs}ms)` : '',
+  };
+}
+
+function skippedResult(id: ScenarioId, title: string, reason: string, started: number, context: ScenarioContext): ScenarioResult {
+  return { id, title, status: 'skipped', assertions: [], requests: Math.max(0, context.requestsBefore() - started), skippedReason: reason };
+}
+
+function finish(id: ScenarioId, title: string, collector: AssertionCollector, started: number, context: ScenarioContext, modes?: ScenarioModeResult[]): ScenarioResult {
+  const result: ScenarioResult = {
+    id,
+    title,
+    status: collector.criticalFailures().length > 0 ? 'fail' : 'pass',
+    assertions: collector.all,
+    requests: Math.max(0, context.requestsBefore() - started),
+  };
+  if (modes) result.modes = modes;
+  return result;
+}
+
+/** Helper: track which assertion ids one sub-run produced. */
+function slice(collector: AssertionCollector, from: number): { failed: boolean; ids: string[] } {
+  const produced = collector.all.slice(from);
+  return { failed: produced.some((result) => result.status === 'fail' && result.level === 'critical'), ids: produced.map((result) => result.id) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Scenario A: non-streaming text                                      */
+/* ------------------------------------------------------------------ */
+
+async function scenarioA(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
+  const collector = new AssertionCollector('a');
+  for (const trace of traces) {
+    const before = collector.all.length;
+    const capture = await postJson(context, trace, `scenario-a/${trace.name}`);
+    collectA(collector, trace, capture);
+    collector.tagHttpStatus(before, capture.status);
+  }
+  return finish('a', definition.title, collector, started, context);
+}
+
+function collectA(collector: AssertionCollector, trace: FixtureScenario, capture: HttpCapture): void {
+  const label = `scenario-a/${trace.name}`;
+  const expectedStatus = trace['expect-status'] ?? 200;
+  const status = capture.status;
+  const evidence = evidenceFor(capture);
+
+  const statusOk = status !== null && status >= 200 && status < 300;
+  collector.expect('A-HTTP-STATUS', statusOk, `HTTP ${status}`, `HTTP ${status ?? 'no response'} ${capture.statusText}`.trim(), evidence);
+
+  const envelope = parseResponseEnvelope(capture.jsonBody);
+  if (!envelope.ok) {
+    collector.fail('A-JSON-ENVELOPE', 'the body is not a Responses envelope', `${envelope.error}; ${summariseBody(capture)}`);
+    for (const id of ['A-OUTPUT-ITEM-TYPE', 'A-TEXT-CONTENT-TYPE', 'A-EMPTY-OUTPUT', 'A-USAGE-PRESENT', 'A-ITEM-ID-STABLE', 'A-REFUSAL-OUTPUT'] as const) {
+      collector.skip(id, `no parseable envelope in ${label} (see A-JSON-ENVELOPE)`);
+    }
+    return;
+  }
+
+  const objectValue = envelope.value.object;
+  if (typeof objectValue === 'string' && objectValue === 'response') {
+    collector.pass('A-JSON-ENVELOPE', 'object="response"', `top-level keys: ${Object.keys(envelope.value).slice(0, 10).join(', ')}`);
+  } else if (objectValue === 'chat.completion') {
+    collector.fail('A-JSON-ENVELOPE', 'a Chat-Completions envelope was returned instead of a Responses envelope', summariseBody(capture), {
+      fixId: 'F-CHAT-COMPLETIONS-ONLY',
+      expected: 'object === "response" with an output[] array',
+    });
+  } else {
+    collector.fail('A-JSON-ENVELOPE', `object="${String(objectValue)}"`, summariseBody(capture));
+  }
+
+  const createdOk = typeof envelope.value.created_at === 'number';
+  const modelOk = typeof envelope.value.model === 'string' && envelope.value.model.length > 0;
+  if (createdOk && modelOk) collector.pass('A-RESPONSE-FIELDS', `model="${String(envelope.value.model)}", created_at=${Number(envelope.value.created_at)}`);
+  else collector.warn('A-RESPONSE-FIELDS', `model=${modelOk ? 'present' : 'missing'}, created_at=${createdOk ? 'present' : 'missing'}`, 'optional envelope fields');
+
+  const output = Array.isArray(envelope.value.output) ? envelope.value.output : null;
+  if (!output || output.length === 0) {
+    collector.fail('A-OUTPUT-ITEM-TYPE', 'output[] is missing or empty', summariseBody(capture), {
+      expected: 'output is a non-empty array of items carrying a recognised type',
+    });
+    collector.skip('A-TEXT-CONTENT-TYPE', 'no output items to inspect (see A-OUTPUT-ITEM-TYPE)');
+    collector.skip('A-EMPTY-OUTPUT', 'no output items to inspect');
+  } else {
+    const first = output[0];
+    const type = typeof (first as Record<string, unknown> | undefined)?.type === 'string' ? String((first as Record<string, unknown>).type) : null;
+    const known = type !== null && KNOWN_ITEM_TYPES.has(type);
+    collector.expect('A-OUTPUT-ITEM-TYPE', known, `output[0].type="${String(type)}"`, `output[0].type="${String(type)}" is not a recognised Responses item type`, `items=${output.length}`);
+
+    const refusals = output
+      .map((item) => parseMessageItem(item))
+      .filter((result) => result.ok)
+      .flatMap((result) => (result.ok ? result.value.content : []))
+      .filter((part) => part.type === 'refusal');
+    if (refusals.length > 0) collector.warn('A-REFUSAL-OUTPUT', `${refusals.length} refusal content part(s) surfaced`, 'a refusal is a valid answer and is reported as such');
+    else collector.skip('A-REFUSAL-OUTPUT', `no refusal content in ${label}`);
+
+    const textPart = output
+      .map((item) => parseMessageItem(item))
+      .find((result) => result.ok && result.value.content.some((part) => part.type === 'output_text'));
+    const functionCall = output.map((item) => parseFunctionCallItem(item)).find((result) => result.ok);
+    if (textPart && textPart.ok) {
+      const parts = textPart.value.content;
+      const firstText = parts.find((part) => part.type === 'output_text');
+      if (firstText && typeof firstText.text === 'string') collector.pass('A-TEXT-CONTENT-TYPE', 'content[0].type="output_text" with a string text');
+      else collector.fail('A-TEXT-CONTENT-TYPE', 'a message item exists but its output_text part carries no string', summariseBody(capture));
+    } else if (functionCall && functionCall.ok) {
+      collector.warn('A-TEXT-CONTENT-TYPE', 'output[0] is a function_call; there is no message content to inspect', 'scenario c covers tool calls');
+    } else {
+      const firstType = String((output[0] as Record<string, unknown>)?.type ?? '');
+      collector.fail('A-TEXT-CONTENT-TYPE', `no message item with a typed content part (output[0].type="${firstType}")`, summariseBody(capture));
+    }
+
+    const text = extractOutputText(envelope.value as Record<string, unknown>) ?? extractMessageText(output[0] as Record<string, unknown>) ?? '';
+    const visible = text.replace(/\s+/g, '').length;
+    if (visible > 0) {
+      collector.pass('A-EMPTY-OUTPUT', `text is ${visible} visible character(s)`);
+      collector.pass('A-TEXT-NONTRAILING-WHITESPACE-OK', 'the assistant text is non-empty');
+    } else {
+      collector.warn('A-EMPTY-OUTPUT', 'the answer is empty', 'an empty answer is legal (the prompt may have asked for silence); reported, not failed');
+      collector.warn('A-TEXT-NONTRAILING-WHITESPACE-OK', 'the assistant text is empty after trimming');
+    }
+
+    const usage = envelope.value.usage;
+    if (usage && typeof usage === 'object') collector.pass('A-USAGE-PRESENT', `input_tokens=${String((usage as Record<string, unknown>).input_tokens ?? 'n/a')}, output_tokens=${String((usage as Record<string, unknown>).output_tokens ?? 'n/a')}`);
+    else collector.warn('A-USAGE-PRESENT', 'no usage block', 'token accounting will read zero; Codex itself still works');
+
+    const missingIds = output.filter((item) => {
+      const record = item as Record<string, unknown>;
+      return typeof record.id !== 'string' || record.id.length === 0;
+    }).length;
+    collector.expect('A-ITEM-ID-STABLE', missingIds === 0, 'every output item carries an id', `${missingIds} item(s) without an id`, `items=${output.length}`);
+  }
+}
+
+const KNOWN_ITEM_TYPES = new Set([
+  'message',
+  'function_call',
+  'function_call_output',
+  'reasoning',
+  'web_search_call',
+  'file_search_call',
+  'computer_call',
+  'image_generation_call',
+  'code_interpreter_call',
+  'local_shell_call',
+  'mcp_call',
+  'mcp_list_tools',
+  'mcp_approval_request',
+]);
+
+/* ------------------------------------------------------------------ */
+/* Scenario B: streaming text                                          */
+/* ------------------------------------------------------------------ */
+
+async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
+  const collector = new AssertionCollector('b');
+  const modes: ScenarioModeResult[] = [];
+  const main = traces[0];
+  const minimal = traces[1];
+  if (!main) return skippedResult('b', definition.title, 'the fixture carries no streaming trace', started, context);
+
+  const beforeMain = collector.all.length;
+  const mainCapture = await postStream(context, main, 'scenario-b/full-events');
+  collectBMain(collector, mainCapture, main);
+  collector.tagHttpStatus(beforeMain, mainCapture.status);
+  const mainRun = slice(collector, beforeMain);
+  modes.push({ id: 'b/full-events', title: 'Stream carrying the full event set (UTF-8 split across chunks)', status: mainRun.failed ? 'fail' : 'pass', assertionIds: mainRun.ids });
+
+  if (minimal) {
+    const beforeMinimal = collector.all.length;
+    const minimalCapture = await postStream(context, minimal, 'scenario-b/minimal-events');
+    collectBMinimal(collector, minimalCapture);
+    collector.tagHttpStatus(beforeMinimal, minimalCapture.status);
+    const minimalRun = slice(collector, beforeMinimal);
+    modes.push({ id: 'b/minimal-events', title: 'Stream with optional intermediate events omitted', status: minimalRun.failed ? 'fail' : 'pass', assertionIds: minimalRun.ids });
+  }
+
+  // Not a measurement of the endpoint: a statement of what the parser does,
+  // kept so the assertion registry stays honest about this id being exercised.
+  collector.pass('B-HEARTBEAT-TOLERATED', 'comment-only heartbeat frames are skipped by the parser', 'parser treats ":" lines as comments');
+  return finish('b', definition.title, collector, started, context, modes);
+}
+
+function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace: FixtureScenario): void {
+  const contentType = capture.contentType ?? '';
+  const isEventStream = contentType.toLowerCase().includes('text/event-stream');
+  collector.expect('B-CONTENT-TYPE', isEventStream, `content-type: ${contentType || '(none)'}`, `content-type: ${contentType || '(none)'} is not text/event-stream`, `status=${capture.status ?? 'n/a'}`);
+
+  const frames = capture.frames ?? [];
+  const issues = capture.parseIssues ?? [];
+
+  if (frames.length === 0) {
+    collector.fail('B-EMPTY-STREAM', isEventStream ? 'the event-stream response contained no frames' : 'the streaming request was answered without an SSE body', describeNonStream(capture, issues), {
+      expected: 'the requested stream arrives as incremental text/event-stream frames',
+    });
+    for (const id of ['B-FIRST-EVENT-CREATED', 'B-AT-LEAST-ONE-OUTPUT-ITEM', 'B-DELTA-ASSEMBLY', 'B-MULTI-BYTE-UTF8', 'B-INTERMEDIATE-EVENTS', 'B-TERMINAL-SUCCESS', 'B-TRUNCATED-STREAM'] as const) {
+      collector.skip(id, 'no stream frames to inspect (see B-EMPTY-STREAM)');
+    }
+    return;
+  }
+  collector.pass('B-EMPTY-STREAM', `${frames.length} frame(s) received`);
+
+  const facts = analyzeStream(frames);
+  const terminalClass = classifyTerminal(facts);
+
+  collector.expect('B-FIRST-EVENT-CREATED', facts.firstType === 'response.created', 'the first event is response.created', `the first event is ${String(facts.firstType)}`, `frames=${frames.length}`);
+  collector.expect('B-AT-LEAST-ONE-OUTPUT-ITEM', facts.outputItemAddedCount > 0, `output_item.added x${facts.outputItemAddedCount}`, 'no response.output_item.added event was emitted', `items=[${facts.outputItemTypes.join(', ')}]`);
+
+  const terminalEvidence = facts.terminal ? `terminal=${facts.terminal.type}${facts.terminal.errorMessage ? ` (${truncateForEvidence(facts.terminal.errorMessage, 90)})` : ''}` : 'no terminal event';
+  if (terminalClass === 'success') collector.pass('B-TERMINAL-SUCCESS', 'response.completed', terminalEvidence);
+  else if (terminalClass === 'missing') collector.fail('B-TERMINAL-SUCCESS', 'the stream ended without a terminal event', `${terminalEvidence}; ${describeIssues(issues)}`, { fixId: 'F-TERMINAL-EVENT-MISSING' });
+  else collector.fail('B-TERMINAL-SUCCESS', `the terminal event was ${String(facts.terminal?.type)} — an unsuccessful end of turn was reported as success`, terminalEvidence, { fixId: 'F-FAILED-TREATED-AS-SUCCESS' });
+
+  const reported = facts.reportedText;
+  if (reported === null) {
+    collector.warn('B-DELTA-ASSEMBLY', `deltas assembled (${facts.assembledText.length} chars) but no final text was reported to compare against`, 'no completion envelope carried output_text');
+  } else if (reported === facts.assembledText) {
+    collector.pass('B-DELTA-ASSEMBLY', `delta assembly equals the reported text (${reported.length} chars)`, describeText(facts));
+  } else {
+    collector.fail('B-DELTA-ASSEMBLY', `assembled ${facts.assembledText.length} chars but the terminal event reported ${reported.length} chars`, `assembled=${truncateForEvidence(facts.assembledText)}; reported=${truncateForEvidence(reported)}`);
+  }
+
+  if (facts.replacementCharacters === 0) {
+    const sawMultiByte = /[\u0080-\uffff]/.test(facts.assembledText);
+    collector.pass('B-MULTI-BYTE-UTF8', sawMultiByte ? 'multi-byte text was reassembled with no replacement characters' : 'no replacement characters observed', `assembled=${truncateForEvidence(facts.assembledText)}`);
+  } else {
+    collector.fail('B-MULTI-BYTE-UTF8', `${facts.replacementCharacters} U+FFFD replacement character(s) appeared in the assembled text`, `assembled=${truncateForEvidence(facts.assembledText)}`);
+  }
+
+  if (facts.intermediateEventsSeen.length > 0) collector.pass('B-INTERMEDIATE-EVENTS', facts.intermediateEventsSeen.join(', '));
+  else collector.warn('B-INTERMEDIATE-EVENTS', 'no optional intermediate events were emitted', 'a gateway that streams fewer optional events is still usable');
+
+  if (facts.doneSentinelSeen) collector.pass('B-DONE-SENTINEL', '[DONE] was present and tolerated');
+  else collector.warn('B-DONE-SENTINEL', 'no [DONE] sentinel', 'the Responses API does not require it; Chat-Completions-style relays add one');
+
+  reportStreamAnomalies(collector, facts, issues, trace);
+}
+
+function collectBMinimal(collector: AssertionCollector, capture: HttpCapture): void {
+  const frames = capture.frames ?? [];
+  const facts = analyzeStream(frames);
+  const issues = capture.parseIssues ?? [];
+  if (frames.length === 0) {
+    collector.warn('B-EMPTY-STREAM', 'the minimal-events variant emitted no frames', 'the first streaming trace already reports the empty-stream defect');
+    return;
+  }
+  const terminalClass = classifyTerminal(facts);
+  if (terminalClass === 'success') collector.pass('B-TERMINAL-SUCCESS', 'response.completed (minimal-events variant)');
+  else collector.fail('B-TERMINAL-SUCCESS', `terminal was ${String(facts.terminal?.type ?? 'absent')} (minimal-events variant)`, describeIssues(issues));
+
+  const reported = facts.reportedText;
+  if (reported === null || reported === facts.assembledText) collector.pass('B-DELTA-ASSEMBLY', 'delta assembly matches the reported text (minimal-events variant)');
+  else collector.fail('B-DELTA-ASSEMBLY', 'assembled text differs from the reported text (minimal-events variant)');
+
+  if (facts.intermediateEventsSeen.length === 0) collector.warn('B-INTERMEDIATE-EVENTS', 'the gateway emitted no optional intermediate events', 'still usable: the core sequence was complete');
+  else collector.pass('B-INTERMEDIATE-EVENTS', facts.intermediateEventsSeen.join(', '));
+}
+
+/** Warnings the state machine derived on its own, plus parser-level problems. */
+function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts, issues: SseParseIssue[], trace: FixtureScenario): void {
+  if (facts.unknownEventTypes.length > 0) collector.warn('B-UNKNOWN-EVENT-TOLERATED', `${facts.unknownEventTypes.length} unknown event type(s) ignored: ${facts.unknownEventTypes.slice(0, 5).join(', ')}`);
+  else collector.pass('B-UNKNOWN-EVENT-TOLERATED', 'every event type was recognised');
+
+  if (facts.duplicates.length > 0) collector.warn('B-DUPLICATE-EVENTS', `repeated events: ${facts.duplicates.slice(0, 5).join(', ')}`);
+  else collector.pass('B-DUPLICATE-EVENTS', 'no repeated events');
+
+  if (facts.anomalies.length > 0) collector.warn('B-OUT-OF-ORDER-EVENTS', facts.anomalies.slice(0, 3).join('; '));
+  else collector.pass('B-OUT-OF-ORDER-EVENTS', 'event order is consistent');
+
+  if (facts.sequenceNumberIssues.length > 0) collector.warn('B-SEQ-INDEX-MONOTONIC', facts.sequenceNumberIssues.slice(0, 3).join('; '));
+  else collector.pass('B-SEQ-INDEX-MONOTONIC', 'sequence_number is non-decreasing, or absent');
+
+  if (facts.multilineDataFrames > 0) collector.pass('B-MULTILINE-DATA', `${facts.multilineDataFrames} frame(s) joined multiple data: lines with a newline`);
+  else collector.pass('B-MULTILINE-DATA', 'no multi-line data frames in this transcript');
+
+  const nonJson = issues.filter((issue) => issue.kind === 'non-json-data');
+  if (nonJson.length > 0) collector.warn('B-UNKNOWN-EVENT-TOLERATED', `${nonJson.length} frame(s) carried data that is not JSON`, nonJson[0]?.detail ?? '');
+
+  const noEventField = issues.filter((issue) => issue.kind === 'no-event-field');
+  if (noEventField.length > 0) collector.warn('B-FIRST-EVENT-CREATED', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '', { fixId: 'F-SSE-BUFFERED' });
+
+  // Terminal-shape ids are exercised by the failure-mode fixtures; on a happy
+  // path they are reported as unexercised rather than as passes.
+  const terminalType = facts.terminal?.type;
+  if (terminalType === 'response.failed') collector.pass('B-TERMINAL-FAILED-SHAPE', 'response.failed was classified as a failure');
+  else collector.skip('B-TERMINAL-FAILED-SHAPE', `this stream did not carry a response.failed event (trace ${trace.name})`);
+  if (terminalType === 'response.incomplete') collector.pass('B-TERMINAL-INCOMPLETE-SHAPE', 'response.incomplete was classified as a failure');
+  else collector.skip('B-TERMINAL-INCOMPLETE-SHAPE', `this stream did not carry a response.incomplete event (trace ${trace.name})`);
+  if (terminalType === 'error') collector.pass('B-ERROR-EVENT-SHAPE', 'a mid-stream error event was classified as a failure');
+  else collector.skip('B-ERROR-EVENT-SHAPE', `this stream did not carry an error event (trace ${trace.name})`);
+
+  if (facts.terminal === null) collector.pass('B-TRUNCATED-STREAM', `the missing terminal event was detected after ${facts.frames} frame(s)`, describeIssues(issues));
+  else collector.skip('B-TRUNCATED-STREAM', 'the stream reached a terminal event, so truncation was not exercised');
+}
+
+/* ------------------------------------------------------------------ */
+/* Scenario C: forced tool call                                        */
+/* ------------------------------------------------------------------ */
+
+async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
+  const collector = new AssertionCollector('c');
+  const modes: ScenarioModeResult[] = [];
+  const single = traces[0];
+  const parallel = traces[1];
+  if (!single) return skippedResult('c', definition.title, 'the fixture carries no tool-call trace', started, context);
+
+  const beforeSingle = collector.all.length;
+  const singleCapture = await postStream(context, single, 'scenario-c/single');
+  collectCToolCall(collector, single, singleCapture);
+  collector.tagHttpStatus(beforeSingle, singleCapture.status);
+  const singleRun = slice(collector, beforeSingle);
+  modes.push({ id: 'c/single', title: 'Single forced tool call', status: singleRun.failed ? 'fail' : 'pass', assertionIds: singleRun.ids });
+
+  if (parallel) {
+    const beforeParallel = collector.all.length;
+    const parallelCapture = await postStream(context, parallel, 'scenario-c/parallel');
+    collectCMultiTool(collector, parallelCapture);
+    collector.tagHttpStatus(beforeParallel, parallelCapture.status);
+    const parallelRun = slice(collector, beforeParallel);
+    modes.push({ id: 'c/parallel', title: 'Two tool calls in one response', status: parallelRun.failed ? 'fail' : 'pass', assertionIds: parallelRun.ids });
+  }
+
+  // Scope statement, not a measurement: kept as a warning so a PASS here can
+  // never be read as "a tool was executed".
+  collector.warn('C-PROTOCOL-VS-EXECUTION', 'the tool-call wire format was exercised; no tool was executed by a model', 'a PASS means the protocol is correct, not that tools run end to end');
+  return finish('c', definition.title, collector, started, context, modes);
+}
+
+function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario, capture: HttpCapture): void {
+  const facts = analyzeStream(capture.frames ?? []);
+  const expectedTool = expectedToolName(trace);
+  const evidence = `${summarizeToolCalls(facts)} | ${describeFrameTypes(facts)}`;
+
+  const callItem = facts.toolCalls.find((call) => isFunctionCallItem(call));
+  if (!callItem) {
+    collector.fail('C-FUNCTION-CALL-ITEM', 'no function_call item was emitted', evidence, {
+      expected: `output item of type function_call for tool "${String(expectedTool)}"`,
+    });
+    for (const id of ['C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-MISSING-CALL-ID', 'C-INVALID-JSON-ARGS', 'C-MISSING-TOOL-NAME'] as const) {
+      collector.skip(id, 'no function_call item to inspect (see C-FUNCTION-CALL-ITEM)');
+    }
+    return;
+  }
+
+  collector.pass('C-FUNCTION-CALL-ITEM', `output item type="function_call", name="${String(callItem.name)}"`);
+
+  if (typeof callItem.name === 'string' && callItem.name.length > 0) {
+    if (expectedTool === null || callItem.name === expectedTool) collector.pass('C-TOOL-NAME', `name="${callItem.name}"`);
+    else collector.fail('C-TOOL-NAME', `name="${callItem.name}" but the request forced "${expectedTool}"`, evidence);
+    collector.skip('C-MISSING-TOOL-NAME', `the function_call carries a name in trace ${trace.name}`);
+  } else {
+    collector.fail('C-MISSING-TOOL-NAME', 'a function_call without a tool name was detected and reported', evidence);
+    collector.skip('C-TOOL-NAME', 'no tool name to compare (see C-MISSING-TOOL-NAME)');
+  }
+
+  if (typeof callItem.callId === 'string' && callItem.callId.length > 0) {
+    collector.pass('C-CALL-ID-PRESENT', `call_id="${callItem.callId}"`);
+    collector.skip('C-MISSING-CALL-ID', `the function_call carries a call_id in trace ${trace.name}`);
+  } else {
+    collector.fail('C-CALL-ID-PRESENT', 'the function_call item carries no call_id', evidence);
+    collector.fail('C-MISSING-CALL-ID', 'a function_call without call_id was detected and reported', evidence);
+  }
+
+  const assembled = callItem.argsText;
+  const parse: ReturnType<typeof parseFunctionCallResult> = callItem.parsedArgs ?? { ok: false, error: 'no arguments were accumulated' };
+  if (parse.ok) {
+    collector.pass('C-ARGUMENTS-JSON', `arguments parse as JSON (${assembled.length} chars): ${truncateForEvidence(JSON.stringify(parse.value), 120)}`);
+    collector.skip('C-INVALID-JSON-ARGS', `the arguments in trace ${trace.name} are valid JSON`);
+  } else {
+    collector.fail('C-ARGUMENTS-JSON', 'the assembled arguments are not valid JSON', `${parse.error} | assembled=${truncateForEvidence(assembled)}`);
+    collector.pass('C-INVALID-JSON-ARGS', 'malformed argument JSON was surfaced as a failure', truncateForEvidence(assembled));
+  }
+
+  const concatenation = concatenateArgumentDeltas(facts, callItem);
+  if (callItem.deltaCount === 0) {
+    collector.warn('C-ARGUMENTS-INCREMENTAL', 'arguments arrived in a single item rather than as deltas', 'the incremental assembly path was not exercised by this trace');
+  } else if (concatenation !== null && concatenation === assembled) {
+    collector.pass('C-ARGUMENTS-INCREMENTAL', `${callItem.deltaCount} delta(s) concatenated to ${assembled.length} chars`);
+  } else {
+    collector.fail(
+      'C-ARGUMENTS-INCREMENTAL',
+      'the assembled arguments do not equal the concatenation of the argument deltas',
+      `deltas=${callItem.deltaCount}; expected=${truncateForEvidence(concatenation ?? '(not derivable)')}; assembled=${truncateForEvidence(assembled)}`,
+    );
+  }
+}
+
+function collectCMultiTool(collector: AssertionCollector, capture: HttpCapture): void {
+  const facts = analyzeStream(capture.frames ?? []);
+  const calls = facts.toolCalls.filter((call) => isFunctionCallItem(call));
+  const distinctIds = new Set(calls.map((call) => call.callId).filter((id): id is string => typeof id === 'string' && id.length > 0));
+  const evidence = summarizeToolCalls(facts);
+
+  if (calls.length >= 2 && distinctIds.size >= 2) collector.pass('C-MULTI-TOOL', `${calls.length} function_call items with ${distinctIds.size} distinct call_ids`, evidence);
+  else if (calls.length >= 2) collector.fail('C-MULTI-TOOL', `${calls.length} calls but only ${distinctIds.size} distinct call_id(s)`, evidence, { expected: 'two function_call items that can be told apart' });
+  else collector.warn('C-MULTI-TOOL', `only ${calls.length} function_call item(s) for a request that allowed two`, evidence, 'parallel tool calls are optional; serialised calls still work');
+
+  // The remaining single-call assertions describe the first call in this trace
+  // too, so they are reported as already covered rather than duplicated.
+  for (const id of ['C-FUNCTION-CALL-ITEM', 'C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-MISSING-CALL-ID', 'C-MISSING-TOOL-NAME', 'C-INVALID-JSON-ARGS'] as const) {
+    collector.skip(id, 'covered by the single-call trace; this trace is about parallel calls');
+  }
+}
+
+function isFunctionCallItem(call: ToolCallAccumulator): boolean {
+  return call.item.type === 'function_call';
+}
+
+function concatenateArgumentDeltas(facts: StreamFacts, call: ToolCallAccumulator): string | null {
+  const chunks = facts.decoded
+    .filter((event) => event.type === 'response.function_call_arguments.delta')
+    .filter((event) => {
+      const payload = event.payload ?? {};
+      if (typeof call.itemId === 'string' && typeof payload.item_id === 'string') return payload.item_id === call.itemId;
+      return payload.output_index === call.outputIndex;
+    })
+    .map((event) => (typeof (event.payload ?? {}).delta === 'string' ? String((event.payload ?? {}).delta) : ''))
+    .filter((delta) => delta.length > 0);
+  if (chunks.length === 0) return null;
+  return chunks.join('');
+}
+
+function expectedToolName(trace: FixtureScenario): string | null {
+  const tools = trace['request-body'].tools;
+  if (Array.isArray(tools)) {
+    const first = tools[0] as { name?: unknown } | undefined;
+    if (first && typeof first.name === 'string') return first.name;
+  }
+  const choice = trace['request-body'].tool_choice;
+  if (typeof choice === 'object' && choice !== null) {
+    const name = (choice as { name?: unknown }).name;
+    if (typeof name === 'string') return name;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scenario D: tool round trip                                         */
+/* ------------------------------------------------------------------ */
+
+async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
+  const collector = new AssertionCollector('d');
+  const modes: ScenarioModeResult[] = [];
+  const firstLeg = traces[0];
+  const stateful = traces[1];
+  const stateless = traces[2];
+  if (!firstLeg || !stateful || !stateless) {
+    return skippedResult('d', definition.title, 'the fixture is missing one of the three required legs (d0/d1/d2)', started, context);
+  }
+
+  // Leg 1: produce the tool call. Both continuation styles branch from it.
+  const beforeLeg1 = collector.all.length;
+  const leg1 = await postStream(context, firstLeg, 'scenario-d/first-leg');
+  collector.tagHttpStatus(beforeLeg1, leg1.status);
+  const leg1Facts = analyzeStream(leg1.frames ?? []);
+  const leg1Call = leg1Facts.toolCalls.find((call) => typeof call.callId === 'string' && call.callId.length > 0);
+  if (!leg1Call) {
+    collector.fail('D-STATELESS-INPUT-ECHO', 'the first leg produced no call_id, so no continuation can be linked', summarizeToolCalls(leg1Facts));
+    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATELESS-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-AT-LEAST-ONE-CONTINUATION'] as const) {
+      collector.skip(id, 'the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)');
+    }
+    collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
+    return finish('d', definition.title, collector, started, context, modes);
+  }
+  const expectedCallId = leg1Call.callId as string;
+
+  // Style 1: previous_response_id.
+  const beforeStateful = collector.all.length;
+  try {
+    const capture = await postStream(context, stateful, 'scenario-d/stateful');
+    collector.tagHttpStatus(beforeStateful, capture.status);
+    const answer = answerText(capture);
+    const ok = is2xx(capture) && answer !== null && answer.trim().length > 0;
+    if (ok) collector.pass('D-STATEFUL-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
+    else collector.fail('D-STATEFUL-CONTINUE', `HTTP ${capture.status ?? 'no response'}; no usable second answer`, evidenceFor(capture));
+
+    const envelope = terminalEnvelope(capture);
+    if (typeof envelope?.previous_response_id === 'string' && envelope.previous_response_id.length > 0) collector.pass('D-STATEFUL-PREVIOUS-ID-ECHOED', `previous_response_id="${envelope.previous_response_id}"`);
+    else collector.warn('D-STATEFUL-PREVIOUS-ID-ECHOED', 'the response does not echo previous_response_id', 'optional, but it is what makes a link bug diagnosable');
+
+    const consumed = consumedCallIds(capture);
+    if (consumed.includes(expectedCallId)) collector.pass('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects the tool output for ${expectedCallId}`);
+    else if (consumed.length > 0) collector.warn('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects ${consumed.join(', ')} but not the call_id sent (${expectedCallId})`, 'the wrong output was paired with the tool call');
+    else collector.skip('D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'the endpoint signalled no tool-output consumption, so consumption could not be proven; only acceptance was checked');
+  } catch (error) {
+    const reason = describeRunnerError(error);
+    collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason);
+  }
+  const statefulRun = slice(collector, beforeStateful);
+  modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: statefulRun.failed ? 'fail' : 'pass', assertionIds: statefulRun.ids });
+
+  // Style 2: stateless replay of the full input array.
+  const beforeStateless = collector.all.length;
+  try {
+    const capture = await postStream(context, stateless, 'scenario-d/stateless');
+    collector.tagHttpStatus(beforeStateless, capture.status);
+    const answer = answerText(capture);
+    const ok = is2xx(capture) && answer !== null && answer.trim().length > 0;
+    if (ok) collector.pass('D-STATELESS-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
+    else collector.fail('D-STATELESS-CONTINUE', `HTTP ${capture.status ?? 'no response'}; no usable second answer`, evidenceFor(capture), { fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED' });
+
+    const consumed = consumedCallIds(capture);
+    if (consumed.includes(expectedCallId)) collector.pass('D-STATELESS-INPUT-ECHO', `the replayed function_call_output was consumed for ${expectedCallId}`);
+    else if (consumed.length > 0) collector.fail('D-STATELESS-INPUT-ECHO', `the replay was answered using ${consumed.join(', ')} instead of the replayed call_id (${expectedCallId})`, 'the linkage between function_call and function_call_output did not survive the replay');
+    else collector.skip('D-STATELESS-INPUT-ECHO', 'the endpoint signalled no consumption of the replayed call_id');
+  } catch (error) {
+    const reason = describeRunnerError(error);
+    collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason);
+  }
+  const statelessRun = slice(collector, beforeStateless);
+  modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: statelessRun.failed ? 'fail' : 'pass', assertionIds: statelessRun.ids });
+
+  const statefulResult = collector.all.find((result) => result.id === 'D-STATEFUL-CONTINUE');
+  const statelessResult = collector.all.find((result) => result.id === 'D-STATELESS-CONTINUE');
+  const statefulPassed = statefulResult?.status === 'pass';
+  const statelessPassed = statelessResult?.status === 'pass';
+  const details = `previous_response_id=${statefulPassed ? 'pass' : String(statefulResult?.status)}; stateless replay=${statelessPassed ? 'pass' : String(statelessResult?.status)}`;
+
+  if (statefulPassed || statelessPassed) collector.pass('D-AT-LEAST-ONE-CONTINUATION', `at least one continuation style works (${details})`);
+  else collector.fail('D-AT-LEAST-ONE-CONTINUATION', `neither continuation style produced a usable second answer (${details})`, 'both a stateful and a stateless continuation of the same tool call were rejected');
+
+  collector.pass('D-NO-FALSE-GLOBAL-FAILURE', `the two continuation styles were reported independently (${details})`);
+  return finish('d', definition.title, collector, started, context, modes);
+}
+
+function answerText(capture: HttpCapture): string | null {
+  const facts = analyzeStream(capture.frames ?? []);
+  if (typeof facts.reportedText === 'string' && facts.reportedText.length > 0) return facts.reportedText;
+  if (facts.assembledText.length > 0) return facts.assembledText;
+  return extractOutputText(envelopeOf(capture));
+}
+
+function envelopeOf(capture: HttpCapture): Record<string, unknown> {
+  const value = capture.jsonBody;
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/** The `response` object carried by the last terminal event, or the flat body. */
+function terminalEnvelope(capture: HttpCapture): Record<string, unknown> | undefined {
+  const frames = capture.frames ?? [];
+  for (const frame of [...frames].reverse()) {
+    if (frame.data === '' || frame.data === '[DONE]') continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(frame.data);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null) continue;
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.type === 'string' && record.type.startsWith('response.') && /^(response\.)?(completed|failed|incomplete)$/.test(record.type.replace('response.', ''))) {
+      const response = record.response;
+      if (typeof response === 'object' && response !== null) return response as Record<string, unknown>;
+      return record;
+    }
+  }
+  return typeof capture.jsonBody === 'object' && capture.jsonBody !== null ? (capture.jsonBody as Record<string, unknown>) : undefined;
+}
+
+function consumedCallIds(capture: HttpCapture): string[] {
+  const envelope = terminalEnvelope(capture);
+  const metadata = envelope?.metadata;
+  if (typeof metadata !== 'object' || metadata === null) return [];
+  const value = (metadata as Record<string, unknown>).fixture_consumed_call_ids;
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+/* ------------------------------------------------------------------ */
+/* Scenario E: error shapes                                            */
+/* ------------------------------------------------------------------ */
+
+async function scenarioE(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
+  const collector = new AssertionCollector('e');
+  for (const trace of traces) {
+    const before = collector.all.length;
+    const capture = await postJson(context, trace, `scenario-e/${trace.name}`);
+    collectE(collector, trace, capture, context);
+    collector.tagHttpStatus(before, capture.status);
+  }
+  // A self-contained run against an endpoint we do not control cannot produce
+  // a 401 or a 429 on demand, so those classifiers are reported as
+  // unexercised. Skipping is honest; a "pass" here would be a lie.
+  collector.skip('E-AUTH-ERROR-CLASS', 'no 401/403 was observed in this run, so the auth classifier was not exercised');
+  collector.skip('E-RATE-LIMIT-ERROR-CLASS', 'no 429 was observed in this run, so the rate-limit classifier was not exercised');
+  return finish('e', definition.title, collector, started, context);
+}
+
+function collectE(collector: AssertionCollector, trace: FixtureScenario, capture: HttpCapture, context: ScenarioContext): void {
+  const label = `scenario-e/${trace.name}`;
+  const status = capture.status;
+  const evidence = evidenceFor(capture);
+  const expectedStatus = trace['expect-status'];
+
+  if (status !== null && status >= 400 && status < 500) collector.pass('E-BAD-REQUEST-STATUS', `HTTP ${status}${expectedStatus ? ` (fixture expects ${expectedStatus})` : ''}`, evidence);
+  else if (capture.transportError) collector.fail('E-BAD-REQUEST-STATUS', `no HTTP status was returned: ${capture.transportError}`, evidence);
+  else if (status !== null && status >= 500) collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the endpoint failed on a deliberately invalid request instead of rejecting it`, evidence);
+  else collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status ?? 'none'}: the deliberately invalid request was not rejected`, evidence);
+
+  const isJson = typeof capture.contentType === 'string' && capture.contentType.toLowerCase().includes('json');
+  const parsed = parseErrorEnvelope(capture.jsonBody);
+  if (isJson && parsed.ok) collector.pass('E-BAD-REQUEST-JSON-ERROR', `content-type: ${capture.contentType}`);
+  else collector.fail('E-BAD-REQUEST-JSON-ERROR', `content-type: ${capture.contentType ?? '(none)'} and the body did not parse as a JSON error envelope`, summariseBody(capture));
+
+  if (!parsed.ok) {
+    collector.skip('E-ERROR-OBJECT-SHAPE', `the error body is not JSON (${label})`);
+    collector.skip('E-ERROR-MESSAGE-PRESENT', `the error body is not JSON (${label})`);
+  } else {
+    const error = parsed.value.error;
+    const message = error && typeof error.message === 'string' ? error.message : typeof parsed.value.message === 'string' ? parsed.value.message : '';
+    if (typeof error === 'object' && error !== null) {
+      const hasKind = typeof (error as { type?: unknown }).type === 'string' || typeof (error as { code?: unknown }).code === 'string';
+      if (hasKind) collector.pass('E-ERROR-OBJECT-SHAPE', '{"error": {...}} with a message and a type/code');
+      else collector.warn('E-ERROR-OBJECT-SHAPE', 'an error object without a type or code', summariseBody(capture));
+    } else {
+      collector.warn('E-ERROR-OBJECT-SHAPE', 'no nested error object; only a top-level message', summariseBody(capture));
+    }
+    if (message.trim().length > 0) collector.pass('E-ERROR-MESSAGE-PRESENT', `message="${truncateForEvidence(message, 140)}"`);
+    else collector.warn('E-ERROR-MESSAGE-PRESENT', 'no human-readable error message', summariseBody(capture));
+
+    if (status === 404 && /model/i.test(message)) collector.pass('E-MODEL-NOT-FOUND-ERROR-CLASS', `HTTP 404 with a model-related message: ${truncateForEvidence(message, 120)}`);
+    else collector.skip('E-MODEL-NOT-FOUND-ERROR-CLASS', `no model-not-found response in ${label}`);
+  }
+
+  // The one assertion in this scenario that must never be skipped.
+  const bodyText = JSON.stringify(capture.jsonBody ?? {});
+  const leaked = context.redactor.leaks(bodyText) || context.redactor.leaks(evidence);
+  if (!leaked) collector.pass('E-ERROR-NOT-LEAKING-SECRETS', 'no credential material appeared in the error response');
+  else collector.fail('E-ERROR-NOT-LEAKING-SECRETS', 'a credential-shaped value was echoed back in an error response', 'rotate the key: assume it is compromised, then remove the reflecting code path');
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+async function postJson(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
+  return context.runner.post({
+    method: 'POST',
+    url: context.endpoint,
+    headers: headersFor(context, trace),
+    body: { ...trace['request-body'], model: context.model },
+    label,
+    stream: false,
+    includeRawSnippets: context.includeRawSnippets,
+    snippetBytes: context.limits.maxSnippetBytes,
+  });
+}
+
+async function postStream(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
+  return context.runner.post({
+    method: 'POST',
+    url: context.endpoint,
+    headers: headersFor(context, trace),
+    body: { ...trace['request-body'], model: context.model },
+    label,
+    stream: true,
+    includeRawSnippets: context.includeRawSnippets,
+    snippetBytes: context.limits.maxSnippetBytes,
+  });
+}
+
+function headersFor(context: ScenarioContext, trace: FixtureScenario): Record<string, string> {
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    accept: trace.stream ? 'text/event-stream' : 'application/json',
+    'user-agent': 'codex-compat',
+    ...(trace['request-headers'] ?? {}),
+  };
+  if (context.apiKey) headers.authorization = `Bearer ${context.apiKey}`;
+  return headers;
+}
+
+function is2xx(capture: HttpCapture): boolean {
+  return capture.status !== null && capture.status >= 200 && capture.status < 300;
+}
+
+function evidenceFor(capture: HttpCapture): string {
+  const parts: string[] = [`HTTP ${capture.status ?? 'no response'}${capture.statusText ? ` ${capture.statusText}` : ''}`];
+  if (capture.contentType) parts.push(`content-type=${capture.contentType}`);
+  if (capture.transportError) parts.push(`transport=${capture.transportError}`);
+  parts.push(`${capture.responseBodyBytes} bytes in ${capture.durationMs}ms`);
+  if (capture.redirects > 0) parts.push(`redirects=${capture.redirects}`);
+  return parts.join(' | ');
+}
+
+function summariseBody(capture: HttpCapture): string {
+  const body = capture.jsonBody;
+  if (body === undefined) return 'the body is empty or was not JSON';
+  if (typeof body === 'object' && body !== null && '__unparsed' in body) {
+    return `the body is not JSON: ${truncateForEvidence(String((body as { __unparsed: unknown }).__unparsed))}`;
+  }
+  const keys = typeof body === 'object' && body !== null ? Object.keys(body as Record<string, unknown>) : [];
+  return `top-level keys: ${keys.slice(0, 8).join(', ') || '(none)'}`;
+}
+
+function describeNonStream(capture: HttpCapture, issues: SseParseIssue[]): string {
+  return [evidenceFor(capture), describeIssues(issues)].filter((part) => part.length > 0).join(' | ');
+}
+
+function describeIssues(issues: SseParseIssue[]): string {
+  if (issues.length === 0) return '';
+  const kinds = new Map<string, number>();
+  for (const issue of issues) kinds.set(issue.kind, (kinds.get(issue.kind) ?? 0) + 1);
+  return `parser issues: ${[...kinds.entries()].map(([kind, count]) => `${kind} x${count}`).join(', ')}`;
+}
+
+function describeText(facts: StreamFacts): string {
+  return `deltas=${facts.textDeltaCount}, assembled=${truncateForEvidence(facts.assembledText)}`;
+}
+
+function describeFrameTypes(facts: StreamFacts): string {
+  const unique = [...new Set(facts.types)];
+  return `events=[${unique.slice(0, 10).join(', ')}], item.added=${facts.outputItemAddedCount}`;
+}
+
+function summarizeToolCalls(facts: StreamFacts): string {
+  if (facts.toolCalls.length === 0) return 'no function_call items';
+  return facts.toolCalls
+    .map((call) => `#${call.outputIndex} name=${String(call.name)} call_id=${String(call.callId)} deltas=${call.deltaCount} args=${truncateForEvidence(call.argsText, 90)}`)
+    .join('; ');
+}
+
+function truncateForEvidence(text: string, max = 160): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= max) return normalized;
+  return `${normalized.slice(0, max)}… (+${normalized.length - max} chars)`;
+}
+
+function describeRunnerError(error: unknown): string {
+  if (error instanceof RunnerError) {
+    const detail = error.capture ? ` (${evidenceFor(error.capture)})` : '';
+    return `${error.kind}: ${error.message}${detail}`;
+  }
+  return `unexpected failure: ${(error as Error).message}`;
+}

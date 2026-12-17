@@ -1,0 +1,98 @@
+import { CHECK_REGISTRY, type CheckId } from './registry.js';
+import type { AssertionResult, Level, Status } from '../types.js';
+
+/**
+ * Collects assertion outcomes for one scenario and enforces the invariant that
+ * every assertion id comes from the registry.
+ */
+export class AssertionCollector {
+  private readonly results: AssertionResult[] = [];
+
+  constructor(private readonly scenario: string) {}
+
+  private resolve(id: CheckId, status: Status, actual: string, evidence: string, override?: Partial<AssertionResult>): AssertionResult {
+    const def = CHECK_REGISTRY[id];
+    if (!def) {
+      throw new Error(`unknown assertion id "${id}" used by scenario "${this.scenario}"`);
+    }
+    const level: Level = override?.level ?? def.level;
+    const result: AssertionResult = {
+      id,
+      level,
+      status,
+      scenario: this.scenario as AssertionResult['scenario'],
+      name: def.name,
+      expected: override?.expected ?? def.expected,
+      actual,
+      evidence,
+    };
+    const fixId = override?.fixId ?? def.fixId;
+    if (fixId) result.fixId = fixId;
+    return result;
+  }
+
+  pass(id: CheckId, actual: string, evidence = ''): void {
+    this.results.push(this.resolve(id, 'pass', actual, evidence));
+  }
+
+  warn(id: CheckId, actual: string, evidence = ''): void {
+    this.results.push(this.resolve(id, 'warn', actual, evidence));
+  }
+
+  fail(id: CheckId, actual: string, evidence = '', override?: Partial<AssertionResult>): void {
+    this.results.push(this.resolve(id, 'fail', actual, evidence, override));
+  }
+
+  skip(id: CheckId, reason: string): void {
+    this.results.push(this.resolve(id, 'skip', 'not applicable', reason));
+  }
+
+  /** Conditional helper: expects a boolean, fails with the given evidence. */
+  expect(id: CheckId, condition: boolean, passActual: string, failActual: string, evidence = ''): boolean {
+    if (condition) {
+      this.pass(id, passActual, evidence);
+    } else {
+      this.fail(id, failActual, evidence);
+    }
+    return condition;
+  }
+
+  get all(): AssertionResult[] {
+    return [...this.results];
+  }
+
+  /**
+   * Records the HTTP status of the exchange an assertion came from.
+   *
+   * The verdict needs this to answer "did anything answer at all?" from
+   * evidence rather than by pattern-matching the human-readable `actual`
+   * string of a handful of critical checks. Applied to every assertion a
+   * scenario produced from that capture, so a partially-answering endpoint
+   * cannot produce a NOT-READY verdict just because the failing check happens
+   * to be one the string matcher does not know.
+   */
+  tagHttpStatus(from: number, status: number | null): void {
+    if (status === null) return;
+    for (let index = from; index < this.results.length; index++) {
+      const result = this.results[index];
+      if (result && result.httpStatus === undefined) result.httpStatus = status;
+    }
+  }
+
+  hasFailures(): boolean {
+    return this.results.some((r) => r.status === 'fail');
+  }
+
+  criticalFailures(): AssertionResult[] {
+    return this.results.filter((r) => r.status === 'fail' && r.level === 'critical');
+  }
+}
+
+/** Test-suite helper: makes sure the registry and its users stay in sync. */
+export function checkRegistryIntegrity(usedIds: string[]): { unknown: string[]; unused: string[] } {
+  const declared = new Set(Object.keys(CHECK_REGISTRY));
+  const used = new Set(usedIds);
+  const unknown = [...used].filter((id) => !declared.has(id));
+  const unused = [...declared].filter((id) => !used.has(id));
+  return { unknown, unused };
+}

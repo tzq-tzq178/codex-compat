@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "fixture-version": 1,
+  "files": [
+    "scenario-a.json",
+    "scenario-b.json",
+    "scenario-c.json",
+    "scenario-d.json",
+    "scenario-e.json"
+  ],
+  "note": "All traces are hand-crafted equivalents of the documented wire format. Nothing here was recorded from a live session."
+}

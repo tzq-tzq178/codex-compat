@@ -1,0 +1,253 @@
+import type { ScenarioId } from './constants.js';
+
+/** Severity of a single assertion. */
+export type Level = 'critical' | 'warning';
+
+/** Outcome of a single assertion. `skip` never fails a verdict. */
+export type Status = 'pass' | 'fail' | 'warn' | 'skip';
+
+/** The four-step verdict ladder. Never skip a rung. */
+export type VerdictLevel =
+  | 'NOT-READY'
+  | 'RESPONSES-COMPATIBLE'
+  | 'CODEX-SMOKE-TESTED'
+  | 'CODEX-READY';
+
+/** How sure the tool is about a remediation hint. */
+export type Confidence = 'verified' | 'likely' | 'unverified';
+
+/** Which server stack a remediation hint applies to. */
+export type AppliesTo =
+  | 'vLLM'
+  | 'SGLang'
+  | 'LiteLLM'
+  | 'one-api'
+  | 'new-api'
+  | 'self-hosted gateway'
+  | 'OpenAI API'
+  | 'any Responses-compatible server';
+
+/** Everything the CLI is allowed to emit. */
+export type OutputFormat = 'terminal' | 'md' | 'html' | 'json';
+
+/** Canonical URL risk class, decided before any request is sent. */
+export type UrlClass = 'localhost-http' | 'localhost-https' | 'private-network' | 'public';
+
+export interface UrlPolicyDecision {
+  class: UrlClass;
+  /** Final URL after path normalization, credentials stripped for display. */
+  normalizedUrl: string;
+  /** Human-readable notes shown in the report (never contains secrets). */
+  notes: string[];
+  /** True when the CLI must refuse to continue until the operator opts in. */
+  requiresConfirmation: boolean;
+  /** How the path was derived, for auditing normalization behaviour. */
+  normalization: 'as-is' | 'appended-responses' | 'appended-v1-responses';
+}
+
+/* ------------------------------------------------------------------ */
+/* SSE                                                                 */
+/* ------------------------------------------------------------------ */
+
+/** One raw SSE frame, already split into its `event:`/`data:` parts. */
+export interface SseFrame {
+  /** Value of the `event:` field, if present. */
+  event?: string;
+  /** Value of the `id:` field, if present. */
+  id?: string;
+  /** Concatenation of every `data:` line, joined with "\n". */
+  data: string;
+  /** Lines that started with `:` (heartbeat comments). */
+  comments: string[];
+  /** Monotonic index of this frame inside the stream, starting at 0. */
+  index: number;
+  /** Raw frame text, already redacted by the caller when captured. */
+  raw: string;
+}
+
+export interface SseParseIssue {
+  kind: 'bad-frame' | 'no-event-field' | 'non-json-data' | 'truncated' | 'empty-stream';
+  detail: string;
+  frameIndex?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* HTTP                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface RawSnippet {
+  /** Always redacted, always truncated. */
+  text: string;
+  truncated: boolean;
+  bytes: number;
+}
+
+export interface HttpCapture {
+  url: string;
+  method: string;
+  status: number | null;
+  statusText: string;
+  requestBodyBytes: number;
+  responseBodyBytes: number;
+  contentType: string | null;
+  /** Headers we are willing to show: only the safe, allow-listed ones. */
+  responseHeaders: Record<string, string>;
+  durationMs: number;
+  redirects: number;
+  /** Transport-level failure description (timeout, reset, DNS...). */
+  transportError?: string;
+  /** Raw JSON body for non-streaming requests (already redacted). */
+  jsonBody?: unknown;
+  /** Parsed SSE frames for streaming requests (already redacted). */
+  frames?: SseFrame[];
+  /** Whatever the stream left behind when it stopped. */
+  parseIssues?: SseParseIssue[];
+  rawRequestSnippet?: RawSnippet;
+  rawResponseSnippet?: RawSnippet;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fixtures                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface FixtureHeaders {
+  [name: string]: string;
+}
+
+export interface FixtureScenario {
+  name: string;
+  description: string;
+  stream: boolean;
+  'request-body': Record<string, unknown>;
+  'request-headers'?: FixtureHeaders;
+  /** Non-streaming only: the JSON envelope the server should return. */
+  'response-body'?: Record<string, unknown>;
+  /** Streaming only: the raw SSE transcript the server should emit. */
+  'sse-body'?: string;
+  /** Delay between SSE frames on the mock server, in milliseconds. */
+  'sse-frame-delay-ms'?: number;
+  /** Expected HTTP status for the happy path of this trace. */
+  'expect-status'?: number;
+  /** Server stack this trace was modelled against, for documentation. */
+  'modelled-after'?: string;
+}
+
+export interface FixtureFile {
+  $schema: string;
+  'fixture-version': number;
+  scenario: ScenarioId;
+  'fixture-name': string;
+  'hand-crafted': true;
+  note: string;
+  recorded: false;
+  traces: FixtureScenario[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Assertions & report                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface AssertionResult {
+  id: string;
+  level: Level;
+  status: Status;
+  scenario: ScenarioId;
+  name: string;
+  expected: string;
+  actual: string;
+  evidence: string;
+  /** Optional hint id resolved through fixes.ts. */
+  fixId?: string;
+  /**
+   * HTTP status of the exchange this assertion was made from.
+   *
+   * Present whenever the assertion came from a real HTTP exchange, absent for
+   * assertions derived without one. It exists so the verdict can base
+   * "something answered at all" on a recorded fact rather than on
+   * pattern-matching the human-readable `actual` text.
+   */
+  httpStatus?: number;
+}
+
+export interface ScenarioResult {
+  id: ScenarioId;
+  title: string;
+  status: 'pass' | 'fail' | 'skipped';
+  assertions: AssertionResult[];
+  /** Requests actually spent on this scenario. */
+  requests: number;
+  /** Why the scenario was skipped, when it was. */
+  skippedReason?: string;
+  /** Sub-mode outcomes for scenario d. */
+  modes?: ScenarioModeResult[];
+}
+
+export interface ScenarioModeResult {
+  id: string;
+  title: string;
+  status: 'pass' | 'fail' | 'skip';
+  assertionIds: string[];
+}
+
+export interface FixRecommendation {
+  id: string;
+  title: string;
+  /** What the operator should change. */
+  action: string;
+  confidence: Confidence;
+  appliesTo: AppliesTo[];
+  triggeredBy: string[];
+}
+
+export interface Verdict {
+  level: VerdictLevel;
+  reasons: string[];
+  criticalFailures: string[];
+  warnings: number;
+  /** Whether a real `codex-smoke` run contributed to this verdict. */
+  realCliTested: boolean;
+  /** Highest level the protocol-only evidence can justify. */
+  protocolCeiling: VerdictLevel;
+}
+
+export interface ReportScope {
+  tested: string[];
+  notTested: string[];
+  endpointType: string;
+  cliSmoke: {
+    attempted: boolean;
+    ok: boolean;
+    cliVersion: string | null;
+    model: string | null;
+    configDir: string | null;
+    notes: string[];
+  } | null;
+}
+
+export interface ReportEnvelope {
+  schemaVersion: string;
+  tool: { name: string; version: string };
+  generatedAt: string;
+  model: string;
+  endpoint: {
+    /** Redacted, safe to publish. */
+    display: string;
+    normalized: string;
+    class: UrlClass;
+    notes: string[];
+  };
+  mode: 'mock' | 'live';
+  verdict: Verdict;
+  scenarios: ScenarioResult[];
+  assertions: AssertionResult[];
+  fixes: FixRecommendation[];
+  scope: ReportScope;
+  counters: {
+    requests: number;
+    maxRequests: number;
+    timeouts: number;
+    skippedScenarios: number;
+  };
+  /** Present only when --include-raw-snippets was explicitly requested. */
+  rawSnippets?: Array<{ id: string; snippet: RawSnippet; warning: string }>;
+}

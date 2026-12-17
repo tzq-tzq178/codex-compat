@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "fixture-version": 1,
+  "scenario": "e",
+  "fixture-name": "error shapes",
+  "hand-crafted": true,
+  "recorded": false,
+  "note": "Hand-crafted error requests. The point is to compare status code + error body structure across vendors. The tool never asserts that vendor wording must match. Both requests are deliberately invalid and cheap, and both are expected to be rejected.",
+  "traces": [
+    {
+      "name": "e1-bad-request",
+      "description": "Structurally invalid body (unknown field, wrong type) expected to be rejected with 4xx.",
+      "stream": false,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "stream": false,
+        "definitely_not_a_responses_parameter": true,
+        "max_output_tokens": "not-a-number"
+      },
+      "expect-status": 400,
+      "modelled-after": "OpenAI Responses API (documented error envelope)"
+    },
+    {
+      "name": "e2-unknown-model",
+      "description": "Valid shape with a model name that cannot exist, expected to be rejected with 4xx.",
+      "stream": false,
+      "request-body": {
+        "model": "codex-compat-nonexistent-model-probe",
+        "input": [
+          {
+            "role": "user",
+            "content": "ping"
+          }
+        ],
+        "stream": false,
+        "max_output_tokens": 8
+      },
+      "expect-status": 404,
+      "modelled-after": "OpenAI Responses API (documented error envelope)"
+    }
+  ]
+}

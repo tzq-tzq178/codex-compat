@@ -1,0 +1,78 @@
+{
+  "name": "@bob/codex-compat",
+  "version": "1.0.0",
+  "description": "Diagnostic CLI that answers one question: can this LLM endpoint actually run Codex? It replays hand-crafted Codex-style Responses API traces and grades the endpoint.",
+  "keywords": [
+    "codex",
+    "responses-api",
+    "openai-compatible",
+    "compatibility",
+    "sse",
+    "diagnostics",
+    "cli"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "codex-compat": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "fixtures",
+    "docs",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "DECISIONS.md",
+    "ROADMAP.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "demo": "tsx src/cli.ts check --mock pass --format terminal",
+    "demo:fail": "tsx src/cli.ts check --mock fail-missing-events --format terminal"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.14.0",
+    "@types/node": "^22.9.0",
+    "eslint": "^9.14.0",
+    "tsup": "^8.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.13.0",
+    "vitest": "^2.1.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/codex-compat.git"
+  },
+  "bugs": {
+    "url": "https://github.com/OWNER/codex-compat/issues"
+  },
+  "homepage": "https://github.com/OWNER/codex-compat#readme"
+}

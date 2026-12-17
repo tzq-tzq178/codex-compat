@@ -1,0 +1,109 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "fixture-version": 1,
+  "scenario": "c",
+  "fixture-name": "forced tool call",
+  "hand-crafted": true,
+  "recorded": false,
+  "note": "Hand-crafted function_call transcripts. Arguments arrive as two deltas split mid-key so an implementation that overwrites instead of concatenating is caught. Several broken variants are included so the assertions can be proven to *detect* a missing call_id, a missing tool name and truncated argument JSON rather than accept them.",
+  "traces": [
+    {
+      "name": "c1-single-tool-call",
+      "description": "One forced tool call with arguments split across two deltas.",
+      "stream": true,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "What is the weather in Beijing?"
+          }
+        ],
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Return the current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "celsius",
+                    "fahrenheit"
+                  ]
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": false
+            },
+            "strict": true
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "get_weather"
+        },
+        "parallel_tool_calls": false
+      },
+      "sse-body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"id\":\"fc_fixture_0001\",\"type\":\"function_call\",\"status\":\"in_progress\",\"arguments\":\"\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3,\"item_id\":\"fc_fixture_0001\",\"output_index\":0,\"delta\":\"{\\\"cit\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":4,\"item_id\":\"fc_fixture_0001\",\"output_index\":0,\"delta\":\"y\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":5,\"item_id\":\"fc_fixture_0001\",\"output_index\":0,\"arguments\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":6,\"output_index\":0,\"item\":{\"id\":\"fc_fixture_0001\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_0001\",\"name\":\"get_weather\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":7,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"fc_fixture_0001\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_0001\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"usage\":{\"input_tokens\":30,\"output_tokens\":14,\"total_tokens\":44}}}\n\n",
+      "sse-frame-delay-ms": 0,
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented function_call items)"
+    },
+    {
+      "name": "c2-parallel-tool-calls",
+      "description": "Two parallel tool calls with distinct call_ids.",
+      "stream": true,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "Compare the weather in Beijing and Shanghai."
+          }
+        ],
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Return the current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "celsius",
+                    "fahrenheit"
+                  ]
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": false
+            },
+            "strict": true
+          }
+        ],
+        "parallel_tool_calls": true
+      },
+      "sse-body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"in_progress\",\"model\":\"gpt-5-codex\",\"output\":[],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"output_index\":0,\"item\":{\"id\":\"fc_fixture_a\",\"type\":\"function_call\",\"status\":\"in_progress\",\"arguments\":\"\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":2,\"item_id\":\"fc_fixture_a\",\"output_index\":0,\"delta\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":3,\"output_index\":0,\"item\":{\"id\":\"fc_fixture_a\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_a\",\"name\":\"get_weather\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":4,\"output_index\":1,\"item\":{\"id\":\"fc_fixture_b\",\"type\":\"function_call\",\"status\":\"in_progress\",\"arguments\":\"\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":5,\"item_id\":\"fc_fixture_b\",\"output_index\":1,\"delta\":\"{\\\"city\\\":\\\"Shanghai\\\",\\\"unit\\\":\\\"celsius\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":6,\"output_index\":1,\"item\":{\"id\":\"fc_fixture_b\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Shanghai\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_b\",\"name\":\"get_weather\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":7,\"response\":{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"fc_fixture_a\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Beijing\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_a\",\"name\":\"get_weather\"},{\"id\":\"fc_fixture_b\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"city\\\":\\\"Shanghai\\\",\\\"unit\\\":\\\"celsius\\\"}\",\"call_id\":\"call_fixture_b\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[]}}\n\n",
+      "sse-frame-delay-ms": 0,
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented parallel function calls)"
+    }
+  ]
+}

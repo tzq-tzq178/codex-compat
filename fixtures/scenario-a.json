@@ -1,0 +1,103 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "fixture-version": 1,
+  "scenario": "a",
+  "fixture-name": "non-streaming text",
+  "hand-crafted": true,
+  "recorded": false,
+  "note": "Hand-crafted equivalent of a non-streaming Responses request. NOT recorded from a real Codex session. No API key, hostname, account id or real response body appears in this file.",
+  "traces": [
+    {
+      "name": "a1-non-stream-text",
+      "description": "Plain non-streaming Responses call returning one assistant message.",
+      "stream": false,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "Reply with one short sentence."
+          }
+        ],
+        "stream": false,
+        "max_output_tokens": 64
+      },
+      "response-body": {
+        "id": "resp_fixture_0001",
+        "object": "response",
+        "created_at": 1700000000,
+        "status": "completed",
+        "model": "gpt-5-codex",
+        "output": [
+          {
+            "id": "msg_fixture_0001",
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "The Responses API replay completed with a plain text answer.",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "output_text": "The Responses API replay completed with a plain text answer.",
+        "usage": {
+          "input_tokens": 21,
+          "output_tokens": 12,
+          "total_tokens": 33
+        }
+      },
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented non-streaming shape)"
+    },
+    {
+      "name": "a2-non-stream-empty-output",
+      "description": "A legal but empty answer: must be a warning, never a hard failure.",
+      "stream": false,
+      "request-body": {
+        "model": "gpt-5-codex",
+        "input": [
+          {
+            "role": "user",
+            "content": "Say nothing at all."
+          }
+        ],
+        "stream": false,
+        "max_output_tokens": 16
+      },
+      "response-body": {
+        "id": "resp_fixture_empty",
+        "object": "response",
+        "created_at": 1700000001,
+        "status": "completed",
+        "model": "gpt-5-codex",
+        "output": [
+          {
+            "id": "msg_fixture_empty",
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "   ",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "output_text": "",
+        "usage": {
+          "input_tokens": 9,
+          "output_tokens": 1,
+          "total_tokens": 10
+        }
+      },
+      "expect-status": 200,
+      "modelled-after": "OpenAI Responses API (documented non-streaming shape)"
+    }
+  ]
+}
