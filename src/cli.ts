@@ -33,7 +33,7 @@ import { Runner } from './runner.js';
 import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
 import { Redactor } from './security/redact.js';
-import { UrlPolicyError, endpointTypeLabel } from './security/url-policy.js';
+import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { checkRegistryIntegrity } from './validators/assert.js';
 import { computeVerdict, verdictRank } from './verdict.js';
@@ -484,10 +484,53 @@ function printPlan(
 /* mock                                                                */
 /* ------------------------------------------------------------------ */
 
+/** The address the `mock` command will bind, and whether that exposes it. */
+export interface MockBindDecision {
+  readonly host: string;
+  /** True when a machine other than this one could connect to the fake endpoint. */
+  readonly exposed: boolean;
+}
+
+/**
+ * Resolve `--host` / `--bind` for the `mock` command.
+ *
+ * The fake endpoint replays traces and rejects the caller's own key, so it is not
+ * a credential risk — it is a "who can watch what you are testing" risk, and the
+ * default therefore stays loopback. `--bind` is accepted as a synonym because it
+ * is the word most people reach for; passing both with different values is an
+ * error rather than a silent precedence rule, because the two names cannot both
+ * be what the operator meant.
+ */
+export function resolveMockBind(options: { host?: string; bind?: string }): MockBindDecision {
+  if (options.host !== undefined && options.bind !== undefined && options.host !== options.bind) {
+    throw new ConfigError(`--host and --bind disagree ("${options.host}" vs "${options.bind}"); pass one of them`);
+  }
+  const host = options.bind ?? options.host ?? '127.0.0.1';
+  return { host, exposed: !isLoopbackBind(host) };
+}
+
+/**
+ * Does this bind address stay on this machine?
+ *
+ * The classifier is the one the live path already uses, so "loopback" means a
+ * single thing in this tool. Anything it rejects — a malformed address, an
+ * interface name such as `eth0` — counts as exposed: when the answer is only
+ * going to be printed as a warning, the safe direction is to speak up.
+ */
+function isLoopbackBind(host: string): boolean {
+  const literal = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  try {
+    return evaluateUrlPolicy(`http://${literal}:1`).class === 'localhost-http';
+  } catch {
+    return false;
+  }
+}
+
 interface MockOptions {
   scenario: string;
   port?: string;
   host?: string;
+  bind?: string;
   fixtures?: string;
   model?: string;
 }
@@ -500,6 +543,7 @@ async function commandMock(options: MockOptions): Promise<number> {
     );
   }
   const mode: MockScenarioName = requested as MockScenarioName;
+  const bind = resolveMockBind(options);
   const store = FixtureStore.create(options.fixtures);
   const tracesByScenario = new Map<string, FixtureScenario[]>();
   for (const id of SCENARIOS) {
@@ -511,13 +555,23 @@ async function commandMock(options: MockOptions): Promise<number> {
     mode,
     queues,
     port: options.port === undefined ? undefined : Number(options.port),
-    host: options.host,
+    host: bind.host,
   });
+  if (bind.exposed) {
+    // Loud on purpose: the default is loopback, so reaching this line means
+    // somebody asked for an interface other machines can reach.
+    warn(
+      `the fake endpoint is binding ${bind.host}, not 127.0.0.1 — anything that can reach that address can watch the ` +
+        "traces it replays. It never receives a real key (the mock rejects the caller's own key), but stop it when " +
+        'you are done and do not leave it running on a shared network.',
+    );
+  }
   process.stdout.write(
     `${TOOL_NAME} mock endpoint (mode ${mode})\n` +
       `  base URL:  ${mock.baseUrl}/v1\n` +
       `  endpoint:  ${mock.baseUrl}/v1/responses\n` +
       `  meta:      ${mock.baseUrl}/v1/meta\n` +
+      `  bind:      ${bind.host}\n` +
       `  model:     ${options.model ?? DEFAULT_MODEL}\n` +
       `  queued:    ${queues.map((queue) => `${queue.scenario}=${queue.responses.length - queue.cursor}`).join(' ')}\n` +
       `  stop:      Ctrl-C\n`,
@@ -672,7 +726,8 @@ function buildProgram(): Command {
     .description('serve the bundled fake Responses endpoint for manual testing')
     .option('--scenario <scenario>', 'behaviour to serve: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http', 'pass')
     .option('--port <n>', 'port to listen on (0 picks a free one)')
-    .option('--host <host>', 'interface to bind (default 127.0.0.1)')
+    .option('--host <host>', 'interface to bind (default 127.0.0.1; anything else exposes the fake endpoint)')
+    .option('--bind <host>', 'synonym for --host; 0.0.0.0 exposes the fake endpoint to your network')
     .option('--fixtures <dir>', 'directory holding the fixture files')
     .option('--model <name>', `model name to advertise (default ${DEFAULT_MODEL})`)
     .action(async (options: MockOptions) => {

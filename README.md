@@ -128,6 +128,12 @@ come from the bundled fake server, so they are evidence about the checker, not a
 Other commands: `codex-smoke` (detect the CLI and drive one real session), `mock` (serve the fake endpoint
 for manual testing), `fixes` (list every remediation this tool can recommend), `help`.
 
+`mock` binds `127.0.0.1` unless you say otherwise. `--host` and `--bind` (synonyms) change that, and binding
+anything else — `0.0.0.0`, a LAN address — puts the fake endpoint on the network: whoever can reach that
+address can watch the traces it replays, which is why it warns loudly and prints the address it bound. It
+never receives a real key (the mock rejects the caller's own key). Stop it with Ctrl-C; there is no reason to
+leave it running on a shared network.
+
 ## Report formats and exit codes
 
 `--format terminal` (default) prints to stdout; `md`, `html` and `json` are written into `--out <dir>`.
