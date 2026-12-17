@@ -1,0 +1,13 @@
+# Line endings are pinned to LF in the repository and in the working tree.
+#
+# Without this, a Windows checkout with `core.autocrlf=true` turns every text
+# file into CRLF on the next `git add`, which shows up as whole-file diffs and
+# as warnings on every commit — noise that hides the one line that actually
+# changed. The tool itself does not care, but a public repo should not fight
+# its contributors over line endings.
+* text=auto eol=lf
+
+# Assets and archives are binary: never normalize, never diff as text.
+*.gif binary
+*.png binary
+*.tgz binary

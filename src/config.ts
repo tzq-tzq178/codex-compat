@@ -143,6 +143,7 @@ export interface BuildConfigInput {
   mock?: string;
   maxRequests?: number;
   timeout?: number;
+  idleTimeout?: number;
   maxResponseBytes?: number;
   apiKeyEnv?: string;
   includeRawSnippets?: boolean;
@@ -170,6 +171,10 @@ export function buildConfig(input: BuildConfigInput): Config {
   const limits: Limits = {
     maxRequests: clamp(input.maxRequests, DEFAULT_LIMITS.maxRequests, 1, 64, '--max-requests', warnings),
     timeoutMs: clamp(input.timeout, DEFAULT_LIMITS.timeoutMs, 1000, 300_000, '--timeout', warnings),
+    // Floor is lower than --timeout's: a stall probe is useful at a few hundred
+    // milliseconds, and the two deadlines are configured independently on
+    // purpose (see Limits.idleTimeoutMs).
+    idleTimeoutMs: clamp(input.idleTimeout, DEFAULT_LIMITS.idleTimeoutMs, 200, 300_000, '--idle-timeout', warnings),
     maxResponseBytes: clamp(
       input.maxResponseBytes,
       DEFAULT_LIMITS.maxResponseBytes,

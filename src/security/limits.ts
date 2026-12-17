@@ -7,8 +7,20 @@
 export interface Limits {
   /** Total HTTP requests the run may spend across all scenarios. */
   maxRequests: number;
-  /** Per-request timeout in milliseconds. */
+  /**
+   * Overall deadline for one exchange, in milliseconds. It covers everything a
+   * single scenario request does — connect, response headers, the whole body,
+   * and any redirect hop it was asked to follow — and it is *not* cleared when
+   * the headers arrive. Clearing it there was the defect that let a gateway
+   * which answers instantly and then stalls mid-body hang the tool forever.
+   */
   timeoutMs: number;
+  /**
+   * Gap between two pieces of the response body, in milliseconds. A separate
+   * knob on purpose: a stall is a different diagnosis from a slow-but-moving
+   * endpoint, and the tool has to be able to name which one it saw.
+   */
+  idleTimeoutMs: number;
   /** Maximum bytes read from a single response body. */
   maxResponseBytes: number;
   /** Maximum redirects followed before giving up. */
@@ -29,6 +41,7 @@ export const DEFAULT_LIMITS: Limits = {
   // (--max-requests).
   maxRequests: 8,
   timeoutMs: 30_000,
+  idleTimeoutMs: 30_000,
   maxResponseBytes: 2 * 1024 * 1024,
   maxRedirects: 3,
   maxSnippetBytes: 2048,
@@ -37,6 +50,7 @@ export const DEFAULT_LIMITS: Limits = {
 export const ABSOLUTE_LIMITS = {
   maxRequests: 64,
   timeoutMs: 300_000,
+  idleTimeoutMs: 300_000,
   maxResponseBytes: 32 * 1024 * 1024,
   maxRedirects: 5,
   maxSnippetBytes: 16 * 1024,
