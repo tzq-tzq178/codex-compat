@@ -14,6 +14,17 @@ released version with evidence in the repository.
 
 - Nothing yet.
 
+### Fixed
+
+- The `--timeout` deadline no longer stops covering the response body. It used to
+  be cleared as soon as the response headers arrived, so an endpoint that answered
+  and then stalled mid-stream hung the tool indefinitely — the single failure this
+  tool exists to report. Two independent deadlines now guard one exchange
+  (`--timeout` for the whole exchange, `--idle-timeout` for the gap between body
+  chunks, each with its own default and ceiling), every redirect hop re-arms them,
+  and an abort is classified as a timeout. Regression: `tests/timeout.test.ts`
+  stalls a real HTTP server half-way through a frame.
+
 ### Pending
 
 - A real Codex CLI smoke-test record. The CLI path exists (`codex-compat
@@ -85,10 +96,11 @@ endorsed by, or sponsored by OpenAI.
   credentials, unsupported protocols and empty input are refused. The
   `/v1/responses` path is normalised, and query parameters are dropped rather
   than forwarded.
-- Request limits: 8 requests and a 30 second timeout by default, with a hard
-  ceiling of 64 requests, 300 seconds, 32 MiB per response and at most 5
-  redirects. A run against a paid endpoint stays cheap unless it is told
-  otherwise, and a request spent past the budget fails closed.
+- Request limits: 8 requests, a 30 second overall deadline per request and a 30
+  second body idle timeout by default, with a hard ceiling of 64 requests, 300
+  seconds, 32 MiB per response and at most 5 redirects. A run against a paid
+  endpoint stays cheap unless it is told otherwise, and a request spent past the
+  budget fails closed.
 - The commander CLI with `check`, `mock`, `codex-smoke` and `fixes`, and three
   exit codes: 0 when the run meets the requested level, 1 when it does not (a
   transport failure is a run that happened: the verdict is NOT-READY and the

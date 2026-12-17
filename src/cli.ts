@@ -137,6 +137,7 @@ interface CheckOptions {
   apiKeyEnv?: string;
   maxRequests?: string;
   timeout?: string;
+  idleTimeout?: string;
   maxResponseBytes?: string;
   includeRawSnippets?: boolean;
   allowPrivate?: boolean;
@@ -163,6 +164,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     outBase: options.outBase,
     maxRequests: numberOption(options.maxRequests),
     timeout: numberOption(options.timeout),
+    idleTimeout: numberOption(options.idleTimeout),
     maxResponseBytes: numberOption(options.maxResponseBytes),
     apiKeyEnv: options.apiKeyEnv,
     includeRawSnippets: options.includeRawSnippets,
@@ -644,7 +646,8 @@ function buildProgram(): Command {
     .option('--only <scenario>', 'run a single scenario: a, b, c, d or e')
     .option('--api-key-env <name>', 'environment variable holding the key (a key is never passed as an argument)')
     .option('--max-requests <n>', 'request budget for this run, up to the hard ceiling of 64 (default 8)')
-    .option('--timeout <ms>', 'per-request timeout in milliseconds (default 30000, ceiling 300000)')
+    .option('--timeout <ms>', 'overall deadline for one exchange, headers and body included (default 30000, ceiling 300000)')
+    .option('--idle-timeout <ms>', 'give up when no response data arrives for this long (default 30000, ceiling 300000)')
     .option('--max-response-bytes <n>', 'reject responses larger than this (default 2 MiB)')
     .option('--include-raw-snippets', 'attach redacted request and response snippets to the report')
     .option('--allow-private', 'allow a private-network (non-loopback) endpoint')

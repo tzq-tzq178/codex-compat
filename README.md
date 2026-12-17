@@ -110,7 +110,8 @@ come from the bundled fake server, so they are evidence about the checker, not a
 --only <scenario>         run a single scenario: a, b, c, d or e
 --api-key-env <name>      environment variable holding the key (a key is never passed as an argument)
 --max-requests <n>        request budget for this run, up to the hard ceiling of 64 (default 8)
---timeout <ms>            per-request timeout in milliseconds (default 30000, ceiling 300000)
+--timeout <ms>            overall deadline for one exchange, headers and body included (default 30000, ceiling 300000)
+--idle-timeout <ms>       give up when no response data arrives for this long (default 30000, ceiling 300000)
 --max-response-bytes <n>  reject responses larger than this (default 2 MiB)
 --include-raw-snippets    attach redacted request and response snippets to the report
 --allow-private           allow a private-network (non-loopback) endpoint

@@ -49,7 +49,7 @@ to measure" (`src/runner.ts:16`). The default budget is 8 requests per run and 3
 | `--fixtures <dir>` | directory holding the fixture files |
 | `--only <scenario>` | run a single scenario: `a`, `b`, `c`, `d` or `e` |
 | `--api-key-env <name>` | environment variable holding the key |
-| `--max-requests`, `--timeout`, `--max-response-bytes` | budget, per-request timeout, response size cap |
+| `--max-requests`, `--timeout`, `--idle-timeout`, `--max-response-bytes` | budget, overall deadline per request, body stall deadline, response size cap |
 | `--include-raw-snippets` | attach redacted request and response snippets |
 | `--allow-private`, `--allow-remote` | confirm a private-network or public target |
 | `--min-level <level>`, `--codex-smoke` | exit-code floor (default `RESPONSES-COMPATIBLE`); also drive one real CLI session |

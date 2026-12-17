@@ -99,23 +99,33 @@ tool that only prints a warning about a production URL is a tool that will event
 Redirects are followed manually, at most `maxRedirects` (default 3, hard ceiling 5), and an origin
 change is treated as a hard boundary for credentials: `authorization`, `api-key`, `x-api-key`,
 `cookie` and `proxy-authorization` are deleted before the request continues, and a note recording the
-strip is attached to the capture (`src/runner.ts:133-161`). The redirect body is drained so the socket
-is not left half-read, a redirect without a `Location` header and a redirect loop are both reported as
-errors rather than followed blindly (`src/runner.ts:135-142`, `200-201`).
+strip is attached to the capture (`src/runner.ts:136-168`). Every redirect hop re-arms the same two
+deadlines while it drains the body, so the socket is not left half-read and a stalling redirect cannot
+hang the loop either (`src/runner.ts:162-166`). A redirect without a `Location` header and a redirect
+loop are both reported as errors rather than followed blindly (`src/runner.ts:138-145`, `222`).
 
 ## Size, timeout and budget ceilings
 
 | Limit | Default | Hard ceiling | Enforced by |
 | --- | --- | --- | --- |
 | requests per run | 8 | 64 | shared `RequestBudget`, reserved before each send (`src/runner.ts:75-77`) |
-| per-request timeout | 30000 ms | 300000 ms | `AbortController` timer (`src/runner.ts:105-106`) |
-| response bytes | 2 MiB | 32 MiB | incremental read that cancels past the cap (`src/runner.ts:222-225`) |
-| redirects | 3 | 5 | manual redirect loop (`src/runner.ts:104`, `139-142`) |
-| raw snippet bytes | 2048 | 16 KiB | redacted, character-boundary truncation (`src/runner.ts:245-248`) |
+| overall deadline per request | 30000 ms | 300000 ms | `AttemptDeadline.armOverall`, kept armed until the body has been read (`src/runner.ts:354-357`) |
+| body idle timeout | 30000 ms | 300000 ms | `AttemptDeadline.armIdle`, re-armed before every chunk read (`src/runner.ts:234`, `248`) |
+| response bytes | 2 MiB | 32 MiB | incremental read that cancels past the cap (`src/runner.ts:254`) |
+| redirects | 3 | 5 | manual redirect loop (`src/runner.ts:104`, `142-145`) |
+| raw snippet bytes | 2048 | 16 KiB | redacted, character-boundary truncation (`src/runner.ts:281-284`) |
 
 Values above the hard ceiling are clamped with a warning, and a non-positive or non-numeric value falls
-back to the default with a warning (`src/config.ts:242-264`). `--max-requests`, `--timeout` and
-`--max-response-bytes` are the three flags that reach these limits.
+back to the default with a warning (`src/config.ts:245`). `--max-requests`, `--timeout`,
+`--idle-timeout` and `--max-response-bytes` are the four flags that reach these limits.
+
+Neither deadline is cleared when the response headers arrive. That distinction is the fix for the P0
+defect found in review: clearing the timer as soon as `fetch` resolved left the body unguarded, so a
+gateway that answered `200` and then stopped sending data hung the tool indefinitely — the very failure
+this tool exists to report. The body phase now stays covered, every redirect hop re-arms both deadlines,
+and an abort is classified as a timeout. A stall and an over-long exchange are deliberately named
+differently in the evidence — `stalled for N ms without data` versus `did not finish within the N ms
+overall deadline` — because they are different diagnoses for whoever has to fix the gateway.
 
 ## Retries
 
@@ -125,7 +135,8 @@ gap — a retry spends a second request from the same budget the operator is pay
 an ambiguous failure into an ambiguous success (`DECISIONS.md`).
 
 `Limits` therefore carries only the caps the runner actually enforces: `maxRequests`, `timeoutMs`,
-`maxResponseBytes`, `maxRedirects` and `maxSnippetBytes` (`src/security/limits.ts:7-19`). Earlier
+`idleTimeoutMs`, `maxResponseBytes`, `maxRedirects` and `maxSnippetBytes`
+(`src/security/limits.ts:7-30`). Earlier
 drafts also declared `maxRetries` and `scenarioTimeoutMs`; both were removed rather than left in place
 as fields no code path reads, because a declared cap that nothing honours reads like a promise.
 

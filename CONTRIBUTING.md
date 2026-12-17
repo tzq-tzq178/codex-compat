@@ -65,9 +65,10 @@ sent**:
   Loopback runs as-is; a private-network endpoint needs `--allow-private`; a
   public endpoint needs `--allow-remote`.
 - Requests are spent against a budget: `--max-requests` (default 8, and the live
-  suite spends 7), `--timeout`, and `--max-response-bytes` all clamp to the hard
-  ceiling in `src/security/limits.ts` (`ABSOLUTE_LIMITS`) even when asked to go
-  higher.
+  suite spends 7), `--timeout` (the overall deadline for one exchange),
+  `--idle-timeout` (the gap between body chunks), and `--max-response-bytes` all
+  clamp to the hard ceiling in `src/security/limits.ts` (`ABSOLUTE_LIMITS`) even
+  when asked to go higher.
 
 ### 2. Reports and logs are redacted
 

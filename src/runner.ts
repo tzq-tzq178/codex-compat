@@ -102,30 +102,33 @@ export class Runner {
     const originAtStart = safeOrigin(currentUrl);
 
     for (let attempt = 0; attempt <= this.limits.maxRedirects; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.limits.timeoutMs);
+      // Two independent deadlines guard one attempt, and neither is cleared when
+      // the response headers land: an endpoint that answers instantly and then
+      // goes silent mid-body is precisely the failure this tool exists to catch,
+      // so the body phase stays covered and the evidence can say *which* deadline
+      // fired. They are separate knobs (--timeout / --idle-timeout) because "too
+      // slow overall" and "stopped sending data" are different diagnoses.
+      const deadline = new AttemptDeadline(this.limits.timeoutMs, this.limits.idleTimeoutMs);
       let response: Response;
       try {
+        deadline.armOverall();
         response = await fetch(currentUrl, {
           method: request.method,
           headers,
           body: requestBodyText,
           redirect: 'manual',
-          signal: controller.signal,
+          signal: deadline.signal,
         });
       } catch (error) {
-        clearTimeout(timer);
-        const message = describeFetchError(error);
-        if (message.kind === 'timeout') this.timeouts += 1;
+        const described = describeFetchError(error);
+        const tripped = deadline.trippedBy;
+        const timedOut = tripped !== null || described.kind === 'timeout';
+        if (timedOut) this.timeouts += 1;
+        deadline.disarm();
+        const text = tripped ? deadlineText(tripped, this.limits) : described.text;
         capture.durationMs = Date.now() - started;
-        capture.transportError = message.text;
-        throw new RunnerError(
-          `${request.label}: ${message.text}`,
-          message.kind === 'timeout' ? 'timeout' : 'transport',
-          capture,
-        );
-      } finally {
-        clearTimeout(timer);
+        capture.transportError = text;
+        throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport', capture);
       }
 
       // Redirect handling: we follow, but we treat an origin change as a hard
@@ -156,8 +159,11 @@ export class Runner {
         }
         capture.redirects += 1;
         currentUrl = nextUrl;
-        // Drain the redirect body so the socket is not left half-read.
+        // Drain the redirect body so the socket is not left half-read — under the
+        // same two deadlines, so a stalling redirect cannot hang the loop either.
+        deadline.armIdle();
         await response.arrayBuffer().catch(() => undefined);
+        deadline.disarm();
         continue;
       }
 
@@ -167,34 +173,49 @@ export class Runner {
       capture.responseHeaders = pickSafeHeaders(response.headers);
       capture.url = this.redactor.url(currentUrl);
 
-      const body = await this.readBody(response, request);
-      capture.responseBodyBytes = body.bytes;
-      capture.durationMs = Date.now() - started;
+      try {
+        const body = await this.readBody(response, request, deadline);
+        capture.responseBodyBytes = body.bytes;
+        capture.durationMs = Date.now() - started;
 
-      if (body.tooLarge) {
-        throw new RunnerError(
-          `${request.label}: response exceeded the ${this.limits.maxResponseBytes}-byte cap`,
-          'too-large',
-          capture,
-        );
-      }
+        if (body.tooLarge) {
+          throw new RunnerError(
+            `${request.label}: response exceeded the ${this.limits.maxResponseBytes}-byte cap`,
+            'too-large',
+            capture,
+          );
+        }
 
-      if (request.includeRawSnippets) {
-        capture.rawResponseSnippet = this.snippet(this.redactor.text(body.text), request.snippetBytes);
-      }
+        if (request.includeRawSnippets) {
+          capture.rawResponseSnippet = this.snippet(this.redactor.text(body.text), request.snippetBytes);
+        }
 
-      if (request.stream) {
-        const parser = new SseParser();
-        // Replay the recorded chunk boundaries through the parser so the
-        // streaming path is exercised exactly like a live stream.
-        for (const chunk of body.chunks) parser.push(chunk);
-        parser.end();
-        capture.frames = redactFrames(parser.collected, this.redactor);
-        capture.parseIssues = parser.parseIssues;
-      } else {
-        capture.jsonBody = this.parseJsonBody(body.text);
+        if (request.stream) {
+          const parser = new SseParser();
+          // Replay the recorded chunk boundaries through the parser so the
+          // streaming path is exercised exactly like a live stream.
+          for (const chunk of body.chunks) parser.push(chunk);
+          parser.end();
+          capture.frames = redactFrames(parser.collected, this.redactor);
+          capture.parseIssues = parser.parseIssues;
+        } else {
+          capture.jsonBody = this.parseJsonBody(body.text);
+        }
+        return capture;
+      } catch (error) {
+        // A failure raised while the body was being read has to carry the
+        // capture, or the timeout/stall that caused it never reaches the report.
+        capture.durationMs = Date.now() - started;
+        if (error instanceof RunnerError) {
+          if ((error.kind === 'transport' || error.kind === 'timeout') && capture.transportError === undefined) {
+            capture.transportError = stripLabel(error.message, request.label);
+          }
+          if (error.capture === undefined) throw new RunnerError(error.message, error.kind, capture);
+        }
+        throw error;
+      } finally {
+        deadline.disarm();
       }
-      return capture;
     }
 
     capture.durationMs = Date.now() - started;
@@ -204,18 +225,29 @@ export class Runner {
   private async readBody(
     response: Response,
     request: RunRequest,
+    deadline: AttemptDeadline,
   ): Promise<{ text: string; bytes: number; tooLarge: boolean; chunks: Uint8Array[] }> {
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     const body = response.body;
     if (!body) {
-      const text = await response.text();
-      return { text, bytes: Buffer.byteLength(text, 'utf8'), tooLarge: false, chunks: [Buffer.from(text, 'utf8')] };
+      deadline.armIdle();
+      try {
+        const text = await response.text();
+        return { text, bytes: Buffer.byteLength(text, 'utf8'), tooLarge: false, chunks: [Buffer.from(text, 'utf8')] };
+      } finally {
+        deadline.clearIdle();
+      }
     }
     const reader = body.getReader();
     try {
       for (;;) {
+        // Arm the idle deadline *before* waiting for the next chunk: if nothing
+        // arrives, this timer is what explains the hang, and the resulting
+        // evidence names a stall rather than a generally slow endpoint.
+        deadline.armIdle();
         const { done, value } = await reader.read();
+        deadline.clearIdle();
         if (done) break;
         if (!value) continue;
         bytes += value.byteLength;
@@ -227,7 +259,11 @@ export class Runner {
       }
     } catch (error) {
       const described = describeFetchError(error);
-      throw new RunnerError(`${request.label}: ${described.text}`, described.kind === 'timeout' ? 'timeout' : 'transport');
+      const tripped = deadline.trippedBy;
+      const timedOut = tripped !== null || described.kind === 'timeout';
+      if (timedOut) this.timeouts += 1;
+      const text = tripped ? deadlineText(tripped, this.limits) : described.text;
+      throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport');
     }
     const merged = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString('utf8');
     return { text: merged, bytes, tooLarge: false, chunks };
@@ -288,6 +324,75 @@ function describeFetchError(error: unknown): { kind: 'timeout' | 'transport'; te
     return { kind: isTimeout ? 'timeout' : 'transport', text: isTimeout ? `timed out after the configured limit` : combined };
   }
   return { kind: 'transport', text: `unexpected fetch failure: ${String(error)}` };
+}
+
+/**
+ * One attempt's two deadlines.
+ *
+ * `overallMs` caps the whole exchange — connect, response headers, body, and any
+ * redirect drain. `idleMs` caps the gap between two arrivals of body data.
+ * Neither is cleared when the response headers land; clearing the timer there was
+ * exactly the P0 defect that let a server which answers and then stalls hang the
+ * tool forever. The first deadline to fire wins, so the evidence can name the
+ * real cause instead of guessing.
+ */
+class AttemptDeadline {
+  private readonly controller = new AbortController();
+  private overall: NodeJS.Timeout | undefined;
+  private idle: NodeJS.Timeout | undefined;
+  trippedBy: 'overall' | 'idle' | null = null;
+
+  constructor(
+    private readonly overallMs: number,
+    private readonly idleMs: number,
+  ) {}
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  armOverall(): void {
+    this.overall = setTimeout(() => this.trip('overall'), this.overallMs);
+    this.overall.unref();
+  }
+
+  armIdle(): void {
+    this.clearIdle();
+    this.idle = setTimeout(() => this.trip('idle'), this.idleMs);
+    this.idle.unref();
+  }
+
+  clearIdle(): void {
+    if (this.idle) {
+      clearTimeout(this.idle);
+      this.idle = undefined;
+    }
+  }
+
+  disarm(): void {
+    this.clearIdle();
+    if (this.overall) {
+      clearTimeout(this.overall);
+      this.overall = undefined;
+    }
+  }
+
+  private trip(which: 'overall' | 'idle'): void {
+    this.trippedBy ??= which;
+    this.controller.abort();
+  }
+}
+
+function deadlineText(which: 'overall' | 'idle', limits: Limits): string {
+  return which === 'overall'
+    ? `timeout: the exchange did not finish within the ${limits.timeoutMs} ms overall deadline`
+    : `timeout: the response body stalled for ${limits.idleTimeoutMs} ms without data`;
+}
+
+/** Strip the `label: ` prefix a Runner message carries, for use as evidence. */
+function stripLabel(message: string, label: string): string {
+  const prefix = `${label}: `;
+  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
 }
 
 export type { SseParseIssue };
