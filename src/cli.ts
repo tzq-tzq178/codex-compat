@@ -376,8 +376,18 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     fail(
       `the request budget of ${config.limits.maxRequests} ran out before every scenario finished; the report above covers a partial run`,
     );
-    return EXIT_UNUSABLE;
   }
+
+  /*
+   * Exit-code contract, in precedence order:
+   *   1 beats 2. A run that already established critical failures has decided
+   *   something about the endpoint, even if the budget then ran out, and CI has
+   *   to read that as "below the bar" rather than "could not decide". Only a run
+   *   with nothing critical established is allowed to report 2.
+   */
+  if (verdict.criticalFailures.length > 0) return EXIT_BELOW_FLOOR;
+  if (budgetExhausted) return EXIT_UNUSABLE;
+
   const floor = parseMinLevel(options.minLevel);
   return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
 }

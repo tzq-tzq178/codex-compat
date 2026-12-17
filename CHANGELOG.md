@@ -125,7 +125,9 @@ endorsed by, or sponsored by OpenAI.
   exit codes: 0 when the run meets the requested level, 1 when it does not (a
   transport failure is a run that happened: the verdict is NOT-READY and the
   code is 1), and 2 when the run could not start or could not finish — a refused
-  or missing target, or the request budget running out mid-run.
+  or missing target, or the request budget running out mid-run. 1 outranks 2: a
+  budget that runs out after a critical failure was established still reports 1,
+  with `verdict.incomplete: true` recording that the run was partial.
 - A `Terminal`, `Markdown`, `JSON` and `HTML` renderer that consistently state
   what was tested, what was not tested, and that the tool is not affiliated with
   OpenAI.

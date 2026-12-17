@@ -334,19 +334,34 @@ describe('fixtures', () => {
 });
 
 describe('a truncated run', () => {
-    it('writes the report, marks it incomplete and exits 2', async () => {
+    it('exits 2 when the budget ran out having established nothing critical', async () => {
         const dir = join(workDir, 'truncated');
         const code = await runCli([
             'check', '--mock', 'pass', '--max-requests', '1', '--quiet',
             '--out', dir, '--out-base', 'truncated', '--format', 'json',
         ]);
-        // Running out of budget is an infrastructure outcome, not a verdict: the
-        // report exists, but the process must not pretend the run was complete.
+        // No complete decision was formed: the report exists, but the process must
+        // not pretend the run was complete, and there is nothing to call a finding.
         expect(code).toBe(EXIT_UNUSABLE);
         const envelope = JSON.parse(readFileSync(join(dir, 'truncated.json'), 'utf8')) as ReportEnvelope;
         expect(envelope.verdict.incomplete).toBe(true);
         expect(envelope.verdict.completenessNote).toContain('1 of 5');
         expect(envelope.counters.skippedScenarios).toBe(4);
         expect(envelope.verdict.reasons.join(' ')).toContain('not final');
+    });
+
+    it('still exits 1 when a critical failure was established before the budget ran out', async () => {
+        const dir = join(workDir, 'truncated-critical');
+        const code = await runCli([
+            'check', '--mock', 'fail-http', '--max-requests', '1', '--quiet',
+            '--out', dir, '--out-base', 'truncated', '--format', 'json',
+        ]);
+        // 1 outranks 2 (see "Exit codes are a contract" in DECISIONS.md): the first
+        // response already decided the endpoint, and the partial run only adds the
+        // caveat — a CI job has to read this as "below the bar", not "could not decide".
+        expect(code).toBe(EXIT_BELOW_FLOOR);
+        const envelope = JSON.parse(readFileSync(join(dir, 'truncated.json'), 'utf8')) as ReportEnvelope;
+        expect(envelope.verdict.incomplete).toBe(true);
+        expect(envelope.verdict.criticalFailures).toContain('A-HTTP-STATUS');
     });
 });

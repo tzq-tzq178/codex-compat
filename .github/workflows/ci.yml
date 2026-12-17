@@ -37,8 +37,10 @@ jobs:
 
   # Frozen acceptance paths. These pin the exit-code contract documented in
   # src/cli.ts: a passing mock run exits 0, and each mock fail mode exits 1.
-  # Running offline means a broken endpoint can never be blamed for a failure
-  # here -- only a regression in this repository can.
+  # 1 outranks 2, so a critical failure established before the budget ran out is
+  # still a finding (see the precedence step below). Running offline means a
+  # broken endpoint can never be blamed for a failure here -- only a regression
+  # in this repository can.
   acceptance:
     name: frozen acceptance paths (mock)
     runs-on: ubuntu-latest
@@ -76,3 +78,13 @@ jobs:
             fi
           done
           exit "$failed"
+
+      - name: an established critical failure outranks an exhausted budget
+        run: |
+          code=0
+          npx --no-install tsx src/cli.ts check --mock fail-http --max-requests 1 --quiet || code=$?
+          echo "fail-http with one request => exit $code"
+          if [ "$code" -ne 1 ]; then
+            echo "::error::critical failure + exhausted budget must exit 1, got $code"
+            exit 1
+          fi

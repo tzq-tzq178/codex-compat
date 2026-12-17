@@ -168,8 +168,10 @@ verdict about somebody else's endpoint (`src/verdict.ts:123-128`).
 `CODEX-READY`, and `protocolCeiling` always satisfies `rank(protocolCeiling) <= rank(level)`
 (`src/verdict.ts:32-35`, `165`, `189-199`). Scope caveats sit inside `reasons` (`src/verdict.ts:9-11`).
 
-Exit codes are part of the contract (`src/cli.ts:14-15`, `55-57`): `0` met the `--min-level` floor, `1`
-completed below it, `2` could not run or ran out of budget, `3` is reserved.
+Exit codes are part of the contract (`src/cli.ts:14-15`, `55-57`, `375-390`): `0` met the `--min-level` floor, `1`
+reached a verdict below it (including an established critical failure), `2` formed no complete decision because
+the run could not start or ran out of budget with nothing critical established, `3` is reserved. `1` outranks `2`,
+so an established critical failure is reported as a finding even when the budget then runs out.
 
 ## 8. Fix recommendations, redaction, report
 

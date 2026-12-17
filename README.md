@@ -155,11 +155,15 @@ be re-rendered later without rerunning anything.
 
 | Exit | Meaning |
 | --- | --- |
-| `0` | `RESPONSES-COMPATIBLE` or better |
-| `1` | the run happened and the verdict is below `--min-level` |
-| `2` | the run did not happen: configuration, refusal, network failure, exhausted budget, unusable mode |
+| `0` | the run completed and met `--min-level` |
+| `1` | the run reached a verdict below `--min-level`, including an established critical failure |
+| `2` | no complete decision was formed: configuration, refusal, unusable mode, or a budget that ran out having established nothing critical |
 
-The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a problem with the run itself.
+`1` beats `2`. Once a critical failure is established the endpoint has been decided, so a run whose budget then
+runs out still reports `1` — the report marks itself `verdict.incomplete: true` and gives the reason in
+`verdict.completenessNote`, which is what tells a reader the run was partial. Only a partial run that established
+nothing critical reports `2`. The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a
+problem with the run itself.
 
 ## In CI
 
@@ -175,7 +179,8 @@ The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a p
     CODEX_COMPAT_API_KEY: ${{ secrets.GATEWAY_KEY }}
 ```
 
-Because `1` and `2` are distinct, a broken deployment fails differently from an incompatible gateway. This
+Because `1` and `2` are distinct — and `1` outranks `2`, so an established critical failure is reported even when
+the budget later runs out — a broken deployment fails differently from an incompatible gateway. This
 repository runs the same idea offline in [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `npm run verify`
 plus frozen mock acceptance paths, so only a regression in this repository can turn that job red.
 

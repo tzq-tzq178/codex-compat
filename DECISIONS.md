@@ -231,6 +231,14 @@ against a closed port). Exit `2` is reserved for runs that cannot produce a comp
 budget runs out the report is still written, marks itself `verdict.incomplete: true` and gives the reason in
 `verdict.completenessNote`.
 
+**Precedence: `1` beats `2`.** A run that established at least one critical failure has already decided something
+about the endpoint, so a budget that runs out afterwards still reports `1`; the report carries
+`verdict.incomplete: true` and the reason in `verdict.completenessNote`, which is what tells a reader the run was
+partial. `2` is therefore reserved for a partial run that established *nothing* critical — one that genuinely
+cannot say whether the endpoint works. Pinned by the "exit code precedence" block in `tests/pipeline.test.ts`:
+`check --mock fail-http --max-requests 1` → `1` with `incomplete: true`; `check --mock pass --max-requests 1` →
+`2` with `incomplete: true`.
+
 ## The mock server is simulated in-process, not containerised
 
 **Decision.** The bundled mock is a real `http` server on an ephemeral port, started and stopped in-process,
