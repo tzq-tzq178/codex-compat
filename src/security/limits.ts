@@ -13,12 +13,8 @@ export interface Limits {
   maxResponseBytes: number;
   /** Maximum redirects followed before giving up. */
   maxRedirects: number;
-  /** Maximum retries for idempotent, transport-level failures. */
-  maxRetries: number;
   /** Byte budget for an opt-in raw snippet. */
   maxSnippetBytes: number;
-  /** Maximum time a single scenario may take, including retries. */
-  scenarioTimeoutMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -35,9 +31,7 @@ export const DEFAULT_LIMITS: Limits = {
   timeoutMs: 30_000,
   maxResponseBytes: 2 * 1024 * 1024,
   maxRedirects: 3,
-  maxRetries: 1,
   maxSnippetBytes: 2048,
-  scenarioTimeoutMs: 60_000,
 };
 
 export const ABSOLUTE_LIMITS = {
@@ -45,9 +39,7 @@ export const ABSOLUTE_LIMITS = {
   timeoutMs: 300_000,
   maxResponseBytes: 32 * 1024 * 1024,
   maxRedirects: 5,
-  maxRetries: 3,
   maxSnippetBytes: 16 * 1024,
-  scenarioTimeoutMs: 600_000,
 } as const;
 
 export class BudgetExceededError extends Error {

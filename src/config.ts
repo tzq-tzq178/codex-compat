@@ -179,9 +179,7 @@ export function buildConfig(input: BuildConfigInput): Config {
       warnings,
     ),
     maxRedirects: DEFAULT_LIMITS.maxRedirects,
-    maxRetries: DEFAULT_LIMITS.maxRetries,
     maxSnippetBytes: DEFAULT_LIMITS.maxSnippetBytes,
-    scenarioTimeoutMs: DEFAULT_LIMITS.scenarioTimeoutMs,
   };
 
   const key = resolveApiKey(env, input.apiKeyEnv);

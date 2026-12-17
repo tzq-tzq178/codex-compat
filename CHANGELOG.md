@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Pending. None of the items below may be claimed as shipped until they appear in a
+released version with evidence in the repository.
+
+### Added
+
+- Nothing yet.
+
+### Pending
+
+- A real Codex CLI smoke-test record. The CLI path exists (`codex-compat
+  codex-smoke`, and `check --codex-smoke`), but no completed smoke run against a
+  real endpoint is recorded in this repository, so the verdict levels
+  CODEX-SMOKE-TESTED and CODEX-READY have not been produced by any run committed
+  here.
+- A real-endpoint run with a maintainer-supplied key, published as a redacted
+  report. Every positive verdict currently committed under `examples/` comes from
+  the bundled mock endpoint; none of them is evidence about a real gateway.
+- npm publication as `@bob/codex-compat`. The package has not been published.
+- The GitHub Release for v1.0.0. No release has been tagged or published.
+
+## [1.0.0] - 2026-12-18
+
+First release. This is a third-party diagnostic tool and is not affiliated with,
+endorsed by, or sponsored by OpenAI.
+
+### Added
+
+- Verdict ladder with four levels: NOT-READY, RESPONSES-COMPATIBLE,
+  CODEX-SMOKE-TESTED and CODEX-READY. The verdict is computed from assertion
+  results only; no scenario can set it directly. The report also carries the
+  protocol ceiling — the highest rung that wire-format evidence can justify on
+  its own, which is RESPONSES-COMPATIBLE — so a protocol-only run cannot print
+  CODEX-READY no matter how clean the results are. Rung 2 requires
+  `realCliTested` to be false and rungs 3 and 4 require it to be true.
+- Five replay scenarios (a to e) driven from hand-crafted fixtures: a plain
+  non-streaming Responses request, a streaming turn, forced and parallel tool
+  calls, stateful continuations, and error envelopes. Each fixture declares
+  `hand-crafted: true` and `recorded: false`; none of them was recorded from a
+  live session.
+- 54 assertions across the five scenario groups (a: 10, b: 19, c: 10, d: 7,
+  e: 8). Each assertion declares a level of `critical` or `warning`, so a
+  protocol gap is reported as a gap rather than as a broken endpoint.
+- The bundled mock endpoint, with one passing mode and four failing modes
+  (`fail-missing-events`, `fail-bad-stream`, `fail-no-tools`, `fail-http`). Each
+  failing mode corrupts one property of one trace on purpose, so the assertions
+  can be shown to detect it rather than merely to pass.
+- An SSE parser that survives chunk boundaries inside a multi-byte UTF-8
+  character: frames are decoded from bytes, split offsets are clamped to the
+  buffer, and a replacement character left behind by a bad boundary is counted
+  as evidence rather than ignored. Scenario (b) carries a deliberate byte-level
+  split inside a CJK character for this.
+- An assertion registry with a self-consistency gate. Every assertion id,
+  level, statement and expected value is declared once, the registry is checked
+  against the declared id set, and any recorded assertion that was never
+  registered is rejected rather than reported.
+- A fix recommendation library that maps observable symptoms to next steps. Each
+  entry carries a confidence of `verified`, `likely` or `unverified`, a list of
+  stacks it applies to, and a list of assertion ids that trigger it. Entries
+  describe measurements, never a vendor as defective.
+- Four report formats from one envelope: terminal, Markdown, JSON and a
+  self-contained HTML file. The JSON form is the machine-readable one and
+  round-trips the envelope it was rendered from.
+- A redaction layer for everything the CLI can print or write: API keys,
+  parenthesis-shaped credential strings, bearer tokens, JWTs, private key
+  blocks, sensitive headers, credentials and query values in URLs, and the
+  target host itself in report output. Redaction reports what it withheld
+  without revealing it.
+- A URL policy that classifies a target before any request is sent: loopback
+  HTTP and HTTPS run without confirmation, private-network targets require
+  `--allow-private`, and public targets require `--allow-remote`. Embedded
+  credentials, unsupported protocols and empty input are refused. The
+  `/v1/responses` path is normalised, and query parameters are dropped rather
+  than forwarded.
+- Request limits: 8 requests and a 30 second timeout by default, with a hard
+  ceiling of 64 requests, 300 seconds, 32 MiB per response and at most 5
+  redirects. A run against a paid endpoint stays cheap unless it is told
+  otherwise, and a request spent past the budget fails closed.
+- The commander CLI with `check`, `mock`, `codex-smoke` and `fixes`, and three
+  exit codes: 0 when the run meets the requested level, 1 when it does not, 2
+  when nothing could be established (no usable responses, a transport failure,
+  or an exhausted budget).
+- A `Terminal`, `Markdown`, `JSON` and `HTML` renderer that consistently state
+  what was tested, what was not tested, and that the tool is not affiliated with
+  OpenAI.
+
+### Changed
+
+- Nothing. This is the first release.
+
+### Security
+
+- Refuse a plaintext key on the command line. Flags such as `--api-key`,
+  `--key`, `--token`, `--bearer` and `--access-token` are rejected before the
+  argument parser runs, and a bare key-shaped argument inside `argv` is refused
+  too.
+- Read the key from the environment only, in a documented order of candidate
+  variable names, and record which variable was used. The report states the
+  source of the key, never its value.
+- Keep the target classification in the report so that a report can be
+  interpreted without the command line that produced it.

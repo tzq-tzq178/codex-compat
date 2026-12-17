@@ -84,13 +84,15 @@ host discovery and no request to a host that was not passed as the target. Repor
 non-identifying label instead of the hostname (`endpointTypeLabel`,
 `src/security/url-policy.ts:162-174`).
 
-Honest caveat: the decision object has a `requiresConfirmation` field, documented in
-`src/types.ts:42-43` as "True when the CLI must refuse to continue until the operator opts in", and it
-is set for a public target without `--allow-remote` and for a private-network target without
-`--allow-private`. In this build no code reads that field: `buildConfig` returns the decision and the
-CLI only prints its notes (`src/cli.ts:218-222`). The flags therefore change what the run *says* about
-the target, not whether it proceeds. Treat the opt-in as a documented convention, not as an enforced
-gate, and check the printed endpoint notes before a live run.
+The decision is enforced, not merely printed. `buildConfig` (`src/config.ts`) computes
+`requiresConfirmation`, and `commandCheck` refuses the run with a `ConfigError` **before the first request is
+sent** (`src/cli.ts`, exit code 2). A public target without `--allow-remote`, or a private-network target
+without `--allow-private`, therefore stops the run rather than annotating it; the flags are the opt-in, and
+the printed endpoint notes record which class the target fell into. HTTP and HTTPS to loopback and
+`*.localhost` hosts need neither flag.
+
+Enforcement is the point of the module: naming a host is not the same as meaning to send a key to it, and a
+tool that only prints a warning about a production URL is a tool that will eventually be pointed at one.
 
 ## Redirect policy
 
@@ -117,12 +119,15 @@ back to the default with a warning (`src/config.ts:242-264`). `--max-requests`, 
 
 ## Retries
 
-`Limits` declares `maxRetries` (default 1) and `scenarioTimeoutMs` (default 60000), but the runner reads
-only `maxRedirects`, `timeoutMs` and `maxResponseBytes`; no code path in `src/` reads `maxRetries`, and
-no CLI flag exposes it. In this build there is no retry loop at all: one attempt per request, and a
-transport failure is reported as evidence (`RunnerError` of kind `transport` or `timeout`) rather than
-retried. So "retries are bounded and never blind" holds because there are none — do not read the
-`maxRetries` field as a promise that anything is retried.
+There is no retry loop: one attempt per request, and a transport failure is reported as evidence
+(`RunnerError` of kind `transport` or `timeout`) rather than retried. That is a decision rather than a
+gap — a retry spends a second request from the same budget the operator is paying for, and it can turn
+an ambiguous failure into an ambiguous success (`DECISIONS.md`).
+
+`Limits` therefore carries only the caps the runner actually enforces: `maxRequests`, `timeoutMs`,
+`maxResponseBytes`, `maxRedirects` and `maxSnippetBytes` (`src/security/limits.ts:7-19`). Earlier
+drafts also declared `maxRetries` and `scenarioTimeoutMs`; both were removed rather than left in place
+as fields no code path reads, because a declared cap that nothing honours reads like a promise.
 
 ## Raw bodies are not kept by default
 

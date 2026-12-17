@@ -34,8 +34,8 @@ actually exist, and restrict `appliesTo` to stacks that plausibly sit behind
 such a relay (`LiteLLM`, `new-api`, `self-hosted gateway`,
 `any Responses-compatible server`).
 
-**Files:** `src/fixes.ts` (append one object to the `FIXES` array, around
-lines 25-227), `tests/validators.test.ts` (one new `it` block).
+**Files:** `src/fixes.ts` (append one object to the `FIXES` array, which closes at
+line 226), `tests/validators.test.ts` (one new `it` block).
 
 **Acceptance:** the new id resolves through `FIXES_BY_ID` and appears in
 `allFixes()`; every id in `triggeredBy` is a key of `CHECK_REGISTRY`
@@ -158,36 +158,37 @@ captures the whole report and thereby freezes unrelated sections.
 
 ---
 
-## 5. Document the endpoint-class label table and its confirmation rules
+## 5. Make the endpoint-class label test check the labels it claims to check
 
 **Label:** `good first issue`
-**Difficulty:** small (documentation only; the code and its tests already exist)
+**Difficulty:** small (one test block; no source change)
 
 **Body**
 
-`endpointTypeLabel` in `src/security/url-policy.ts:163` maps exactly four URL
-classes to report strings, and `evaluateUrlPolicy` decides, before any request is
-sent, whether that class needs an explicit flag from the user. The labels and the
-rules are only discoverable by reading the source and the assertions in
-`tests/security.test.ts:162-241`. Write them down in one table: class, label
-shown in the report, the flag that makes the run proceed without confirmation,
-and what the class means in plain words. This is the table a contributor needs
-in order to add a future class, and the one a user needs to understand why the
-CLI refuses a `--base-url` it has not been told to trust.
+`endpointTypeLabel` in `src/security/url-policy.ts:163` returns a fixed string
+for each of the four values of the `UrlClass` union, and the report shows that
+string instead of the hostname. The existing test only checks for a substring of
+each label (`tests/security.test.ts`, the `labels the endpoint class for the
+report` case, around line 235), so a rewrite that keeps the word "loopback" but
+loses the rest of the sentence passes. Replace that case with:
+the four exact strings, one per class; a check that the four labels are pairwise
+distinct; and a check that `endpointTypeLabel` is total over the union, so a
+fifth class cannot be added without a label. `docs/security.md` already describes
+the four classes and the two confirmation flags, so no new document is needed —
+reference it from the test comment if that helps.
 
-**Files:** one new document under `docs/` (for example
-`docs/endpoint-classes.md`) — the `docs/` directory exists in the repository but
-currently holds no files. Reference it from the relevant comment in
-`src/security/url-policy.ts` if that fits.
+**Files:** `tests/security.test.ts` (rewrite the existing label case; the helper
+is already imported there at line 24).
 
-**Acceptance:** the table lists all four values of the `UrlClass` union
-(`src/types.ts`) with the exact label `endpointTypeLabel` returns, so the labels
-can be checked against the code by reading; the confirmation rule for each class
-names the real flag (`--allow-private`, `--allow-remote`) and states that
-localhost runs without confirmation; the document names the tests that pin these
-rules; `npm run verify` passes unchanged because no code changed.
+**Acceptance:** the test asserts equality against the exact returned strings for
+all four classes; it asserts that no two labels are equal; it drives the union
+exhaustively (a `Record<UrlClass, string>` of expected labels, or the equivalent)
+so a new class fails to compile rather than silently skipping the test;
+`npm test` passes; no file under `src/` changes.
 
-**Not done if:** a fifth label is invented (there is no fifth `UrlClass`); the
-text promises behaviour the code does not have, such as confirming private
-targets automatically; the document restates the README instead of the four
-classes; code is changed to make the document true.
+**Not done if:** only a substring assertion is added next to the existing
+substring assertions; the expected labels are copied from the test's own output
+without being read from the source; the test is made to pass by editing
+`endpointTypeLabel`; `docs/security.md` is rewritten instead (it already covers
+these classes, and this issue is about the test).
+

@@ -129,7 +129,7 @@ interface CheckOptions {
   baseUrl?: string;
   model?: string;
   mock?: string;
-  format: string[];
+  format?: string[];
   out?: string;
   outBase?: string;
   fixtures?: string;
@@ -158,7 +158,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     baseUrl: options.baseUrl,
     model: options.model,
     mock: options.mock,
-    formats: options.format.length > 0 ? options.format : undefined,
+    formats: options.format,
     outDir: options.out,
     outBase: options.outBase,
     maxRequests: numberOption(options.maxRequests),
@@ -220,6 +220,14 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     decision = config.urlDecision as UrlPolicyDecision;
   }
   for (const note of decision.notes) info(note);
+  if (decision.requiresConfirmation) {
+    // The policy module only records that confirmation is owed; refusing here is
+    // what turns that record into a guard, because the next step would spend the
+    // operator's API key against a host nobody has vouched for yet.
+    throw new ConfigError(
+      `refusing to send requests to ${decision.normalizedUrl}: it is a ${decision.class.replace(/-/g, ' ')} endpoint. ${decision.notes.join(' ')}`,
+    );
+  }
 
   const captures: HttpCapture[] = [];
   const budget = new RequestBudget(config.limits.maxRequests);
@@ -623,22 +631,21 @@ function buildProgram(): Command {
     .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
     .option(
       '--mock <scenario>',
-      'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, or off',
+      'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, or off (pass is used when no --base-url is given)',
     )
     .option(
       '--format <formats>',
       'terminal, md, html or json; repeatable and comma-separated both work (default terminal)',
-      (value: string, previous: string[]) => previous.concat(value.split(',')),
-      [] as string[],
+      (value: string, previous: string[] | undefined) => (previous ?? []).concat(value.split(',')),
     )
     .option('--out <dir>', 'write the non-terminal formats into this directory')
     .option('--out-base <name>', 'base file name for written reports')
     .option('--fixtures <dir>', 'directory holding the fixture files')
     .option('--only <scenario>', 'run a single scenario: a, b, c, d or e')
     .option('--api-key-env <name>', 'environment variable holding the key (a key is never passed as an argument)')
-    .option('--max-requests <n>', 'hard ceiling on the requests this run may send')
-    .option('--timeout <ms>', 'per-request timeout in milliseconds')
-    .option('--max-response-bytes <n>', 'reject responses larger than this')
+    .option('--max-requests <n>', 'request budget for this run, up to the hard ceiling of 64 (default 8)')
+    .option('--timeout <ms>', 'per-request timeout in milliseconds (default 30000, ceiling 300000)')
+    .option('--max-response-bytes <n>', 'reject responses larger than this (default 2 MiB)')
     .option('--include-raw-snippets', 'attach redacted request and response snippets to the report')
     .option('--allow-private', 'allow a private-network (non-loopback) endpoint')
     .option('--allow-remote', 'allow a public endpoint')

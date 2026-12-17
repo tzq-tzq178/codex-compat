@@ -140,7 +140,7 @@ every report previously issued has had its meaning changed. That requires:
 1. The code change, with the invariant spelled out (the current build asserts
    that `rank(protocolCeiling) <= rank(level)`, and that a protocol-only run can
    never print `CODEX-READY`).
-2. An entry in **`docs/DECISIONS.md`** recording what changed, why, and what a
+2. An entry in **`DECISIONS.md`** recording what changed, why, and what a
    consumer holding an old report should now read their verdict as.
 3. A `REPORT_SCHEMA_VERSION` bump in `src/constants.ts` when the report JSON
    changes in a breaking way. (`FIXTURE_SCHEMA_VERSION` gets the same treatment

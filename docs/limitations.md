@@ -1,0 +1,154 @@
+# Limitations
+
+This tool produces one sentence about an endpoint, and the honest half of that sentence is what it
+cannot establish. The scope text below is shipped inside every report rather than kept in this file, so
+a reader who only sees the verdict still sees the caveats (`src/cli.ts:65-82`, `src/verdict.ts:9-11`).
+
+## Manual equivalent traces are not a real Codex session
+
+The live suite is a set of hand-crafted, documented-shape transcripts. Replaying them establishes that
+an endpoint speaks the Responses dialect for the five scenarios. It does not establish that the Codex
+CLI works against it: `PROTOCOL_CEILING_NOTE` says so in one sentence, "It does not drive the Codex
+CLI, so it cannot prove that a CLI session completes"
+(`src/verdict.ts:99-101`), and every report whose run did not drive a CLI session carries the scope
+line "A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about
+the wire format only" (`src/cli.ts:81-82`).
+
+## The top two rungs are unreachable without a real CLI session
+
+`RESPONSES-COMPATIBLE` means every critical check passed and nothing more. `CODEX-SMOKE-TESTED` and
+`CODEX-READY` require `realCliTested`, which a protocol-only run never sets, so such a run can never
+print `CODEX-READY` no matter how clean the results are (`src/verdict.ts:32-35`, `165`). The report
+states the highest rung the wire-format evidence can justify as a separate field, `protocolCeiling`,
+with the invariant `rank(protocolCeiling) <= rank(level)` (`src/verdict.ts:189-199`).
+
+`--codex-smoke` is the only path that can raise the ceiling, and two things about it are worth stating
+plainly. First, the wiring exists: a successful probe plus a successful session sets `realCliTested`
+(`src/cli.ts:261-264`, `409-433`). Second, this is not verified end to end here: the repository carries
+no recorded CLI run, the comment in `src/verdict.ts:47-49` still says "Nothing in this codebase sets it
+to true yet", and the smoke path refuses to guess flags when the installed CLI does not expose the
+expected subcommand shape. Treat the two upper rungs as implemented-but-unexercised in this checkout.
+
+## A verdict is scoped to what the report names
+
+The model, the endpoint, the tool version and the generation timestamp are recorded in the report, and
+the closing line says the judgements "describe the model, endpoint and date recorded above only". A
+verdict is not a permanent property of a gateway: the compatibility of a gateway moves, and a report
+written today must not be read as a standing claim (`src/fixes.ts:14-16`). `compareVerdicts` refuses to
+rank two runs on different rungs for the same reason (`src/verdict.ts:252-265`).
+
+## There is no percentage and no score
+
+The tool never reports a combined percentage instead of a verdict. The level is one of four words, and
+the counts next to it are counts: `N/M assertions`, requests spent against the budget, warnings raised,
+assertions that could not be evaluated. A "38 of 54 assertions passed" line is a coverage statement, not
+a grade, and it cannot be converted into one: `critical` and `warning` assertions do not trade off
+against each other, and a skipped assertion is not a passed one.
+
+## One wrong scenario does not mean every workflow is broken
+
+A scenario can fail for its own reasons. The verdict says so explicitly: when a critical check decides
+the outcome, it adds "severity note: a critical check decides the verdict, so this run stops at
+NOT-READY — the failures above are protocol gaps rather than proof that every path is broken"
+(`src/verdict.ts:148-152`). When some scenarios did not run at all, the verdict is described as "a lower
+bound on what is wrong rather than a complete picture" (`src/verdict.ts:153-157`). The per-scenario and
+per-mode tables exist to keep a single failure attributable: scenario d reports its two continuation
+styles separately, and `D-NO-FALSE-GLOBAL-FAILURE` exists precisely to prevent one style's failure from
+being generalised into "all tool workflows are broken".
+
+## Provider error wording is not compared against any vendor
+
+No vendor's error catalogue is embedded in this repository. Error assertions judge shape and class, not
+sentences: `E-BAD-REQUEST-STATUS` uses the status code, `E-BAD-REQUEST-JSON-ERROR` and
+`E-ERROR-OBJECT-SHAPE` use parseability and the presence of `error.message` with a `type` or `code`, and
+`E-MODEL-NOT-FOUND-ERROR-CLASS` combines a 404 with a local check for a model-related message. The tool
+never asserts that a particular product words its errors a particular way, and it never compares an
+observed message against documented vendor text.
+
+## The fix library states confidence, and never a confirmed defect
+
+Each of the 18 remediation entries carries a confidence: `verified` means "we have seen this failure on
+this stack", `likely` means "this is the usual cause of this symptom", `unverified` means "possible, not
+confirmed" (`src/fixes.ts:6-23`). In this build 11 entries are `verified` and 7 are `likely`; none is
+`unverified` and none names a vendor as defective. The calibration note is explicit about what
+`verified` covers: the symptom-to-cause mapping was reproduced against the bundled mock endpoint, and
+the vendor association is "`likely` at best and is labelled as such in the action text". A fix is a
+hypothesis with a label, not a diagnosis of somebody else's platform.
+
+## `usage` and event richness are warnings
+
+A missing `usage` block, a missing `[DONE]` sentinel, absent `content_part.*` events, duplicate events,
+a non-monotonic `sequence_number` and an unknown event name are all `warning`-level. They are reported
+because they are real differences, and they never decide the verdict: a gateway that runs but is merely
+event-light or silent about tokens must not be killed by this tool
+(`src/verdict.ts:107-109`, `src/validators/registry.ts:150-157`, `235-241`).
+
+## Skips are gaps, not evidence
+
+In the bundled passing run, 12 of 54 assertions could not be evaluated. Some are structurally
+unevaluable against a self-contained run: an endpoint the tool does not control cannot be asked to
+return 401 or 429 on demand, so the auth and rate-limit classifiers are skipped with that stated reason
+rather than reported as passes (`src/scenarios.ts:807-813`). The report lists every skip with its
+reason, and the verdict states how many there were. A clean verdict with many skips means "nothing
+critical contradicted this", not "everything was checked".
+
+## The failure-mode detectors are verified against the mock only
+
+Shapes that only a broken server produces — a truncated stream, a lost `call_id`, malformed SSE
+framing, a Chat-Completions envelope — are covered by the mock fail modes and the unit tests, never by
+asking a healthy gateway to misbehave (`CONTRIBUTING.md:128-133`). That is how the detectors themselves
+are verified, and it is also the limit of the claim: this checkout contains no observation of a real
+gateway failing these ways. The four mock fail modes and their expected verdicts are checked into
+`examples/verdicts/`, generated against the bundled fake endpoint, "so nothing here is evidence about
+any real server".
+
+## Not measured at all
+
+The scope list in every report names what a clean run still does not prove
+(`src/cli.ts:72-79`), and this is the same list:
+
+- tool execution: the tool never runs a tool, it only checks that the protocol hands over a well-formed
+  call;
+- streaming shapes only a broken server can produce, as above;
+- stateful continuation beyond the single round scenario d exercises;
+- long-context, truncation and token-limit behaviour: responses are judged by shape, not by size;
+- authentication failures and rate limiting against somebody else's endpoint;
+- endpoints other than the Responses API: Chat Completions, embeddings and Realtime are out of scope.
+
+Latency and duration are recorded in assertion evidence, but no assertion judges them: there is no
+performance threshold anywhere, so a slow endpoint is not a finding. Cost is not measured either.
+
+## Operational limits
+
+A run that exhausts its request budget exits `2` and the report covers a partial run; a verdict from
+such a run is a lower bound (`src/cli.ts:346-351`, `src/verdict.ts:178-180`). The tool is read-only
+against the endpoint: it sends protocol requests and never writes to the far side, and it does not
+modify any gateway, its configuration or its routing. The bundled mock server is local and ephemeral.
+
+## No telemetry, no account system, no web UI
+
+The runtime dependencies are `commander` and `zod`; there is no analytics, no update check, no licence
+call-home and no account. The `html` output format is a static file written by `--out <dir>`: there is
+no web UI, no server component and nothing uploaded anywhere. The only outbound request is the one to
+the endpoint the operator named, plus the loopback mock in mock mode.
+
+## Known gaps in this checkout
+
+Three things a reader should know before treating this repository as finished evidence.
+
+**The Codex smoke path has never been run here.** The wiring exists and a successful probe plus a successful
+session sets `realCliTested`, but no run of that path is recorded in this repository: no `codex` binary was
+available to drive, so `CODEX-SMOKE-TESTED` and `CODEX-READY` have never been produced by anything committed
+here. Treat them as implemented-but-unexercised, and treat `--codex-smoke` as the one unverified code path.
+
+**No real endpoint has been tested.** Every result in `examples/` was produced against the bundled mock or the
+loopback test server used by the unit tests. The repository therefore contains no observation of a real
+gateway, and a green mock run is evidence about the checker and the fixture, never about a vendor.
+
+**The counts in this file describe the bundled fixture.** "38 of 54 assertions passed, 4 warnings, 12 skipped"
+is what the passing mock run produces. A live run has its own counts, because a real endpoint decides which
+checks are even reachable.
+
+Two documentation references that used to dangle now resolve: `docs/fixture-format.md` exists and is what the
+`$schema` value in every fixture points at, and `DECISIONS.md` exists at the repository root, which is where
+`CONTRIBUTING.md` sends a contributor changing the verdict ladder.
