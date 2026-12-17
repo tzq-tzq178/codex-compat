@@ -101,6 +101,7 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
         cliVersion: null,
         model: null,
         configDir: `C:\\Users\\someone\\.codex-smoke-${canary}`,
+        configDirKept: false,
         notes: [`no Codex CLI on PATH; tried ${canary}`],
       },
     },

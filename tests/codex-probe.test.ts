@@ -1,14 +1,17 @@
 /**
- * Probing for the Codex CLI.
+ * Probing for the Codex CLI, and driving one session with it.
  *
  * `codex-smoke --detect` has to answer one question — is a usable CLI installed? —
  * without sending anything, without needing an endpoint, and without touching the
- * operator's configuration. These tests pin those properties against a stub
- * `codex.cmd` on a controlled PATH, so they do not depend on whether the real CLI
- * happens to be installed on the machine running them.
+ * operator's configuration. The session path has to answer a second one: did the CLI
+ * really run against *our* endpoint, in a directory that is ours, with a config that
+ * says `wire_api = "responses"` — and is that directory gone afterwards?
+ *
+ * Both are pinned against a stub `codex.cmd` on a controlled PATH, so they do not depend
+ * on whether the real CLI happens to be installed on the machine running them.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,6 +21,7 @@ import { EXIT_OK, EXIT_UNUSABLE, main } from '../src/cli.js';
 const workDir = mkdtempSync(join(tmpdir(), 'codex-compat-probe-'));
 const startedPath = process.env.PATH ?? '';
 const startedHome = process.env.CODEX_HOME;
+const SMOKE_HOME_PREFIX = 'codex-compat-smoke-';
 
 interface CliRun {
   readonly code: number;
@@ -47,29 +51,41 @@ async function runCli(argv: string[]): Promise<CliRun> {
   }
 }
 
+/** Basenames of the throwaway homes currently on disk, so a test can prove cleanup. */
+function smokeHomes(): string[] {
+  return readdirSync(tmpdir())
+    .filter((entry) => entry.startsWith(SMOKE_HOME_PREFIX))
+    .sort();
+}
+
 /**
- * A fake CLI that records every invocation and answers the three questions the
- * probe asks. Anything else exits 9, so a probe that tries to *run* a session
- * fails loudly instead of quietly succeeding.
+ * A fake CLI that records every invocation, answers the probe's three questions, and
+ * plays along with one text-only session. Anything else exits 9, so a probe that asks
+ * for something it should not gets a loud failure instead of a quiet success.
  */
-function writeStub(dir: string): string {
-  const log = join(dir, 'argv.log');
+function writeStub(dir: string, log: string): void {
   writeFileSync(
     join(dir, 'codex.cmd'),
     [
       '@echo off',
-      `echo %*>>"${log}"`,
+      `echo probe: %*>>"${log}"`,
       'if "%~1"=="--version" (echo codex-cli 0.0.0-stub& exit /b 0)',
       'if "%~1"=="--help" (echo Usage: codex [options] [command]& echo   exec   run a single task& exit /b 0)',
-      'if "%~1"=="exec" (echo Options:& echo   --model ^<name^>& echo   --skip-git-repo-check& exit /b 0)',
-      'echo stub was asked to do something a probe must not do 1>&2',
+      'if "%~1"=="exec" if "%~2"=="--help" (echo Options:& echo   -m, --model ^<name^>& echo   --skip-git-repo-check& exit /b 0)',
+      'if "%~1"=="exec" goto session',
+      'echo stub was asked to do something it does not understand 1>&2',
       'exit /b 9',
+      ':session',
+      `echo session-argv: %*>>"${log}"`,
+      `echo session-codex-home-name: %CODEX_HOME%>>"${log}"`,
+      `if exist "%CODEX_HOME%\\config.toml" (type "%CODEX_HOME%\\config.toml">>"${log}") else (echo CONFIG-MISSING>>"${log}")`,
+      `if defined OPENAI_API_KEY (echo session-key-var: set>>"${log}") else (echo session-key-var: unset>>"${log}")`,
+      'echo pong',
+      'exit /b 0',
       '',
     ].join('\r\n'),
     'utf8',
   );
-  writeFileSync(log, '', 'utf8');
-  return log;
 }
 
 afterEach(() => {
@@ -99,7 +115,9 @@ describe('codex-smoke --detect', () => {
     async () => {
       const bin = join(workDir, 'stub-bin');
       mkdirSync(bin, { recursive: true });
-      const log = writeStub(bin);
+      const log = join(bin, 'probe.log');
+      writeFileSync(log, '', 'utf8');
+      writeStub(bin, log);
       process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
       const home = join(workDir, 'home-that-must-not-be-created');
       process.env.CODEX_HOME = home;
@@ -110,7 +128,12 @@ describe('codex-smoke --detect', () => {
       expect(stdout).toContain('found:     yes');
       expect(stdout).toContain('drivable:  yes');
       // Exactly three read-only calls: a version, a help, and the exec help.
-      expect(readFileSync(log, 'utf8').trim().split(/\r?\n/)).toEqual(['--version', '--help', 'exec --help']);
+      expect(
+        readFileSync(log, 'utf8')
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^probe: /, '')),
+      ).toEqual(['--version', '--help', 'exec --help']);
       // No session was driven, so no throwaway CODEX_HOME was created either.
       expect(existsSync(home)).toBe(false);
     },
@@ -122,4 +145,96 @@ describe('codex-smoke --detect', () => {
     await runCli(['codex-smoke', '--detect']);
     expect(existsSync(home)).toBe(false);
   });
+});
+
+describe('codex-smoke session', () => {
+  it.skipIf(process.platform !== 'win32')(
+    'drives one session in a throwaway home, with a complete config, and deletes it again',
+    async () => {
+      const bin = join(workDir, 'session-bin');
+      mkdirSync(bin, { recursive: true });
+      const log = join(bin, 'session.log');
+      writeFileSync(log, '', 'utf8');
+      writeStub(bin, log);
+      process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
+      const operatorHome = join(workDir, 'operator-home');
+      process.env.CODEX_HOME = operatorHome;
+      const homesBefore = smokeHomes();
+
+      const { code, stdout } = await runCli([
+        'codex-smoke',
+        '--base-url',
+        'http://127.0.0.1:9/v1',
+        '--model',
+        'gpt-5-codex',
+      ]);
+
+      expect(code).toBe(EXIT_OK);
+      expect(stdout).toContain('success:   yes');
+      expect(stdout).toContain(`config dir: ${SMOKE_HOME_PREFIX}`);
+      expect(stdout).toContain('(deleted after the run)');
+
+      const recorded = readFileSync(log, 'utf8');
+      // Arguments: the model, the git-repo escape hatch the CLI advertised, the fixed prompt.
+      expect(recorded).toContain(
+        'session-argv: exec --model gpt-5-codex --skip-git-repo-check "Reply with exactly one word and nothing else: pong"',
+      );
+      // Isolation: the child's CODEX_HOME is a fresh directory, never the operator's.
+      expect(recorded).toMatch(/session-codex-home-name: .*codex-compat-smoke-/);
+      expect(recorded).not.toContain(`session-codex-home-name: ${operatorHome}`);
+      // A complete config.toml, pointing at our endpoint and naming the env var the key rides in.
+      expect(recorded).toContain('model = "gpt-5-codex"');
+      expect(recorded).toContain('model_provider = "codex-compat"');
+      expect(recorded).toContain('[model_providers.codex-compat]');
+      // The endpoint the run gets is the normalized one — /v1/responses, not the bare /v1 passed in.
+      expect(recorded).toContain('base_url = "http://127.0.0.1:9/v1/responses"');
+      expect(recorded).toContain('env_key = "OPENAI_API_KEY"');
+      expect(recorded).toContain('wire_api = "responses"');
+      expect(recorded).not.toContain('CONFIG-MISSING');
+      // No key was configured in this test, so none was handed over.
+      expect(recorded).toContain('session-key-var: unset');
+      // Cleanup by default, and the operator's own home untouched throughout.
+      expect(smokeHomes()).toEqual(homesBefore);
+      expect(existsSync(operatorHome)).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'keeps the throwaway home only when asked, and reports its basename rather than a path',
+    async () => {
+      const bin = join(workDir, 'keep-bin');
+      mkdirSync(bin, { recursive: true });
+      const log = join(bin, 'keep.log');
+      writeFileSync(log, '', 'utf8');
+      writeStub(bin, log);
+      process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
+      const homesBefore = smokeHomes();
+      const out = join(workDir, 'smoke-out.json');
+
+      const { code, stdout } = await runCli([
+        'codex-smoke',
+        '--base-url',
+        'http://127.0.0.1:9/v1',
+        '--keep-logs',
+        '--out',
+        out,
+      ]);
+
+      expect(code).toBe(EXIT_OK);
+      expect(stdout).toContain('(kept)');
+
+      const kept = smokeHomes().filter((entry) => !homesBefore.includes(entry));
+      expect(kept).toHaveLength(1);
+      expect(existsSync(join(tmpdir(), kept[0] as string, 'config.toml'))).toBe(true);
+
+      // The report carries the directory's name, not the operator's home directory path.
+      const written = JSON.parse(readFileSync(out, 'utf8')) as { configDir: string; configDirKept: boolean };
+      expect(written.configDir).toBe(kept[0]);
+      expect(written.configDirKept).toBe(true);
+      // The kept directory's absolute path is nowhere in the output: only its basename is.
+      expect(stdout).not.toContain(join(tmpdir(), kept[0] as string));
+
+      for (const entry of kept) rmSync(join(tmpdir(), entry), { recursive: true, force: true });
+    },
+  );
 });

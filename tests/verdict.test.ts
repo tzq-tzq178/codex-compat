@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ScenarioId } from '../src/constants.js';
 import type { AssertionResult, Level, ScenarioResult, Status, Verdict } from '../src/types.js';
+import { CHECK_REGISTRY } from '../src/validators/registry.js';
+import type { CheckId } from '../src/validators/registry.js';
 import {
   PROTOCOL_CEILING_NOTE,
   compareVerdicts,
@@ -255,5 +257,65 @@ describe('the verdict ladder', () => {
     });
     expect(compareVerdicts(protocol, weaker).note).toContain('stronger');
     expect(compareVerdicts(weaker, protocol).note).toContain('weaker');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The tool round-trip has two independent legs                        */
+/* ------------------------------------------------------------------ */
+
+/** Levels come from the registry, exactly as they do in a real run. */
+function fromRegistry(id: CheckId, status: Status, extra: Partial<AssertionResult> = {}): AssertionResult {
+  return assertion(id, status, CHECK_REGISTRY[id].level, extra);
+}
+
+/**
+ * A run where one continuation leg of scenario D fails. The assertions mirror
+ * what `scenarioD` actually collects: a failed leg skips its own consumption
+ * proof, and the aggregation reports whether *any* leg worked.
+ */
+function toolRoundTrip(stateful: Status, stateless: Status): { scenarios: ScenarioResult[]; assertions: AssertionResult[] } {
+  const bothFailed = stateful === 'fail' && stateless === 'fail';
+  return {
+    scenarios: ALL_SCENARIOS.map((id) => scenario(id, id === 'd' && bothFailed ? 'fail' : 'pass')),
+    assertions: [
+      answered('A-JSON-ENVELOPE'),
+      fromRegistry('C-FUNCTION-CALL-ITEM', 'pass', { httpStatus: 200 }),
+      fromRegistry('D-STATEFUL-CONTINUE', stateful, { httpStatus: stateful === 'fail' ? 500 : 200 }),
+      fromRegistry('D-STATEFUL-CONSUMES-TOOL-OUTPUT', stateful === 'fail' ? 'skip' : 'pass', { httpStatus: 200 }),
+      fromRegistry('D-STATELESS-CONTINUE', stateless, { httpStatus: stateless === 'fail' ? 500 : 200 }),
+      fromRegistry('D-STATELESS-INPUT-ECHO', stateless === 'fail' ? 'skip' : 'pass', { httpStatus: 200 }),
+      fromRegistry('D-AT-LEAST-ONE-CONTINUATION', bothFailed ? 'fail' : 'pass', { httpStatus: 200 }),
+    ],
+  };
+}
+
+describe('the tool round-trip legs', () => {
+  it('a stateful-only failure is not generalised into a global failure', () => {
+    const run = toolRoundTrip('fail', 'pass');
+    const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
+    expect(verdict.criticalFailures).toEqual([]);
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.reasons.join('\n')).toContain('every scenario completed and no critical check failed');
+    // The failing leg is still counted — as a failure in the coverage numbers,
+    // not as a critical one, because the other leg carried the round-trip.
+    expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
+  });
+
+  it('a stateless-only failure is not generalised into a global failure', () => {
+    const run = toolRoundTrip('pass', 'fail');
+    const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
+    expect(verdict.criticalFailures).toEqual([]);
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
+  });
+
+  it('both legs failing is the only way the round-trip ends at NOT-READY', () => {
+    const run = toolRoundTrip('fail', 'fail');
+    const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
+    expect(verdict.level).toBe('NOT-READY');
+    expect(verdict.criticalFailures).toContain('D-AT-LEAST-ONE-CONTINUATION');
+    expect(verdict.criticalFailures).toHaveLength(1);
+    expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
   });
 });

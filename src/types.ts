@@ -229,6 +229,7 @@ export interface ReportScope {
     cliVersion: string | null;
     model: string | null;
     configDir: string | null;
+    configDirKept: boolean;
     notes: string[];
   } | null;
 }

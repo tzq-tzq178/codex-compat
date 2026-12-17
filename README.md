@@ -139,6 +139,13 @@ CLI's own help text, prints what it found, and exits 2 when there is nothing dri
 install it. It never installs anything, never sends a request and never writes to `CODEX_HOME`; a real session
 runs only when you leave `--detect` off.
 
+A real session is **experimental**, and it needs a `codex` binary you already installed — this tool never
+installs or upgrades the CLI for you. It creates its own throwaway `CODEX_HOME`, writes a complete `config.toml`
+there (a `codex-compat` provider with `wire_api = "responses"`, pointed at the endpoint you named, key passed
+through `OPENAI_API_KEY` and never written into the file), drives one text-only session, and deletes the
+directory again. `--keep-logs` keeps it when you want to read the config back; the report only ever carries the
+directory's basename.
+
 ## Report formats and exit codes
 
 `--format terminal` (default) prints to stdout; `md`, `html` and `json` are written into `--out <dir>`.

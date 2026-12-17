@@ -144,6 +144,7 @@ interface CheckOptions {
   allowRemote?: boolean;
   minLevel?: string;
   codexSmoke?: boolean;
+  keepLogs?: boolean;
   dryRun?: boolean;
   verbose?: boolean;
   quiet?: boolean;
@@ -269,7 +270,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     }
 
     if (options.codexSmoke) {
-      const smoke = await smokeAgainst(endpoint, config.model, config.apiKey);
+      const smoke = await smokeAgainst(endpoint, config.model, config.apiKey, options.keepLogs === true);
       scope = buildScope(results, decision, warnings, smoke);
       realCliTested = smoke.attempted && smoke.ok;
     } else {
@@ -422,7 +423,12 @@ function collectRawSnippets(captures: HttpCapture[]): NonNullable<ReportEnvelope
   return out;
 }
 
-async function smokeAgainst(endpoint: string, model: string, apiKey: string | null): Promise<CliSmoke> {
+async function smokeAgainst(
+  endpoint: string,
+  model: string,
+  apiKey: string | null,
+  keepLogs: boolean,
+): Promise<CliSmoke> {
   const probe = probeCodexCli();
   if (!probe.found) {
     warn(`--codex-smoke asked for a CLI session but ${probe.command} is not on PATH; the report records the attempt as unsuccessful`);
@@ -432,18 +438,20 @@ async function smokeAgainst(endpoint: string, model: string, apiKey: string | nu
       cliVersion: null,
       model,
       configDir: null,
+      configDirKept: false,
       notes: probe.notes,
     };
   }
   const redactor = new Redactor();
   if (apiKey) redactor.addLiteral(apiKey);
-  const outcome = await runCodexSmoke({ model, baseUrl: endpoint, apiKey, redactor });
+  const outcome = await runCodexSmoke({ model, baseUrl: endpoint, apiKey, redactor, keepLogs });
   return {
     attempted: outcome.attempted,
     ok: outcome.ok,
     cliVersion: outcome.cliVersion,
     model: outcome.model,
     configDir: outcome.configDir,
+    configDirKept: outcome.configDirKept,
     notes: outcome.notes,
   };
 }
@@ -601,6 +609,7 @@ interface SmokeOptions {
   timeout?: string;
   out?: string;
   detect?: boolean;
+  keepLogs?: boolean;
 }
 
 async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
@@ -649,12 +658,18 @@ async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
     baseUrl: config.baseUrl as string,
     apiKey: config.apiKey,
     redactor,
+    keepLogs: options.keepLogs === true,
   });
   process.stdout.write(
     `  attempted: ${outcome.attempted ? 'yes' : 'no'}\n` +
       `  success:   ${outcome.ok ? 'yes' : 'no'}\n` +
-      `  config dir:${outcome.configDir === null ? ' not created' : ` ${outcome.configDir}`}\n`,
+      `  config dir:${outcome.configDir === null ? ' not created' : ` ${outcome.configDir} (${outcome.configDirKept ? 'kept' : 'deleted after the run'})`}\n`,
   );
+  if (outcome.configDirKept && outcome.configDir !== null) {
+    // Only the basename goes into the report; the absolute path (which carries the user
+    // name) is printed here, on the operator's own terminal, and nowhere else.
+    info(`the throwaway CODEX_HOME ${outcome.configDir} is under the system temp directory (--keep-logs); delete it yourself when done`);
+  }
   for (const note of outcome.notes) warn(note);
   if (outcome.stdout) info(`CLI stdout:\n${outcome.stdout}`);
   if (outcome.stderr) info(`CLI stderr:\n${outcome.stderr}`);
@@ -725,6 +740,7 @@ function buildProgram(): Command {
     .option('--allow-remote', 'allow a public endpoint')
     .option('--min-level <level>', 'exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)')
     .option('--codex-smoke', 'also drive one real Codex CLI session and fold it into the verdict')
+    .option('--keep-logs', "keep a smoke run's throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--dry-run', 'print what would be sent, then stop')
     .option('--verbose', 'print every assertion, not just failures and warnings')
     .option('--quiet', 'print one summary line instead of the full report')
@@ -747,12 +763,13 @@ function buildProgram(): Command {
 
   program
     .command('codex-smoke')
-    .description('detect the Codex CLI and drive one real text-only session against an endpoint')
+    .description('drive one real Codex CLI session against an endpoint (experimental; needs `codex` already installed — this tool never installs or upgrades it)')
     .option('--detect', 'only probe for the Codex CLI and report; sends nothing and needs no --base-url')
     .option('--base-url <url>', 'endpoint to point the CLI at (required)')
     .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
     .option('--api-key-env <name>', 'environment variable holding the key')
     .option('--timeout <ms>', 'timeout for the CLI run in milliseconds')
+    .option('--keep-logs', "keep the throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--out <file>', 'write the outcome as JSON to this file')
     .action(async (options: SmokeOptions) => {
       process.exitCode = await commandCodexSmoke(options);

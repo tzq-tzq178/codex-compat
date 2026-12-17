@@ -12,7 +12,21 @@ released version with evidence in the repository.
 
 ### Added
 
-- Nothing yet.
+- `codex-smoke --detect`, a probe-only mode: it reads `codex --version` and the CLI's
+  own help text, reports what is installed, needs no `--base-url`, and writes nothing.
+  With no CLI on `PATH` the command exits 2 and names the install command instead.
+- `--keep-logs` (on `codex-smoke` and on `check --codex-smoke`), which keeps the
+  throwaway `CODEX_HOME` a smoke run created instead of deleting it.
+
+### Changed
+
+- A smoke session now runs against a configuration this tool wrote, not against
+  whatever the operator happens to have. It creates its own throwaway `CODEX_HOME`
+  and writes a complete `config.toml` there — a `codex-compat` provider with
+  `wire_api = "responses"`, the endpoint under test as `base_url`, and the key handed
+  over through `env_key` rather than stored in the file. The directory is deleted after
+  the run, and the report carries only its basename: the absolute path would put the
+  operator's user name into a report meant to be shareable.
 
 ### Fixed
 
@@ -24,6 +38,12 @@ released version with evidence in the repository.
   chunks, each with its own default and ceiling), every redirect hop re-arms them,
   and an abort is classified as a timeout. Regression: `tests/timeout.test.ts`
   stalls a real HTTP server half-way through a frame.
+- The Codex CLI probe no longer mistakes a localised shell error for CLI output. It
+  decided "not installed" by matching cmd.exe's English sentence, which a zh-CN shell
+  never prints: a missing `codex` came back as `found: yes`, with the shell's own error
+  quoted as the CLI's version. It now asks the shell's lookup built-in
+  (`where` / `command -v`) and reads only the exit status, keeping the 126/127/9009
+  check as a second net. Regression: `tests/codex-probe.test.ts`.
 
 ### Pending
 

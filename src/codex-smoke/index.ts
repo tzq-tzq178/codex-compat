@@ -21,9 +21,9 @@
  */
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import type { Redactor } from '../security/redact.js';
 
@@ -38,6 +38,72 @@ const OUTPUT_EXCERPT_CHARS = 4000;
 
 /** Models are interpolated into a shell command, so only boring names are allowed. */
 const MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,64}$/;
+
+/** The provider id the smoke `config.toml` registers, so the run is recognisably ours. */
+const PROVIDER_ID = 'codex-compat';
+
+/**
+ * Quote a value for a TOML basic string.
+ *
+ * The endpoint URL is operator input, and one stray quote or backslash would turn
+ * the config handed to the CLI into a parse error at best. `\b` and `\f` are spelled
+ * out because TOML has no short escape for them.
+ */
+function tomlString(value: string): string {
+  // A literal backspace is spliced in by hand: writing it as a regex escape trips
+  // `no-control-regex`, and it is the one control character that needs naming.
+  const backspace = String.fromCharCode(8);
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .split(backspace)
+    .join('\\b')
+    .replace(/\f/g, '\\f')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t');
+  return `"${escaped}"`;
+}
+
+/**
+ * Write the complete Codex configuration for one throwaway run.
+ *
+ * A `config.toml` that both names a provider and sets `wire_api = "responses"` is what
+ * makes this a test of the responses *wire mode* rather than of whatever the operator's
+ * own configuration happens to say: the CLI reads this file because `CODEX_HOME` points
+ * at a fresh directory, and the provider entry routes that CLI at our endpoint. The key
+ * travels through the environment variable the entry names (`env_key`), never in the file.
+ */
+function writeSmokeConfig(configDir: string, model: string, baseUrl: string): void {
+  const content =
+    `# Written by codex-compat for one throwaway smoke run.\n` +
+    `# This directory is deleted after the run unless --keep-logs was passed.\n` +
+    `model = ${tomlString(model)}\n` +
+    `model_provider = ${tomlString(PROVIDER_ID)}\n` +
+    `\n` +
+    `[model_providers.${PROVIDER_ID}]\n` +
+    `name = ${tomlString(PROVIDER_ID)}\n` +
+    `base_url = ${tomlString(baseUrl)}\n` +
+    `env_key = "OPENAI_API_KEY"\n` +
+    `wire_api = "responses"\n`;
+  writeFileSync(join(configDir, 'config.toml'), content, 'utf8');
+}
+
+/**
+ * Delete the throwaway home, reporting whether it is gone.
+ *
+ * A failure here is normal on Windows (a file still mapped by the child), and it is not
+ * worth failing the run over: the directory never held a credential, only the endpoint
+ * URL and the model name the operator already typed.
+ */
+function discardConfigDir(configDir: string): boolean {
+  try {
+    rmSync(configDir, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * How a shell says "that command does not exist", without saying it in words.
@@ -68,6 +134,8 @@ export interface SmokeRunOptions {
   apiKey: string | null;
   redactor: Redactor;
   timeoutMs?: number;
+  /** Keep the throwaway `CODEX_HOME` on disk for inspection instead of deleting it. */
+  keepLogs?: boolean;
 }
 
 export interface SmokeRunResult {
@@ -75,7 +143,13 @@ export interface SmokeRunResult {
   ok: boolean;
   cliVersion: string | null;
   model: string | null;
+  /**
+   * Basename of the throwaway `CODEX_HOME`, never its absolute path: the path carries the
+   * operator's user name, and this value ends up in a report meant to be shareable.
+   */
   configDir: string | null;
+  /** True when that directory was deliberately left on disk (`--keep-logs`). */
+  configDirKept: boolean;
   exitCode: number | null;
   stdout: string | null;
   stderr: string | null;
@@ -212,6 +286,7 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
     cliVersion: probe.version,
     model: options.model,
     configDir: null,
+    configDirKept: false,
     exitCode: null,
     stdout: null,
     stderr: null,
@@ -240,6 +315,17 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
       notes: [...base.notes, `could not create a throwaway CODEX_HOME: ${(cause as Error).message}`],
     };
   }
+  const homeName = basename(configDir);
+
+  try {
+    writeSmokeConfig(configDir, options.model, options.baseUrl);
+  } catch (cause) {
+    discardConfigDir(configDir);
+    return {
+      ...base,
+      notes: [...base.notes, `could not write the smoke config.toml: ${(cause as Error).message}`],
+    };
+  }
 
   const flags = ['--model', options.model];
   if (probe.skipGitRepoCheckFlag) flags.push('--skip-git-repo-check');
@@ -260,12 +346,22 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
 
   const stdout = options.redactor.text(result.stdout ?? '');
   const stderr = options.redactor.text(result.stderr ?? '');
+  const keepLogs = options.keepLogs === true;
+  const removed = keepLogs ? false : discardConfigDir(configDir);
   const notes = [
     ...probe.notes,
-    `ran with an isolated CODEX_HOME at ${configDir}; the operator's own configuration was not touched`,
+    `ran with an isolated CODEX_HOME (${homeName}, a fresh directory under the system temp dir); the operator's own configuration was not touched`,
+    'that directory held a complete config.toml: a `codex-compat` provider with wire_api = "responses", and the key handed over through OPENAI_API_KEY rather than stored in the file',
     'OPENAI_BASE_URL and OPENAI_API_KEY were set for the child process only; the key is never printed',
     `exit code ${String(result.status)} after ${durationMs} ms${result.error ? ` (${String(result.error.message)})` : ''}`,
   ];
+  if (keepLogs) {
+    notes.push(`the throwaway CODEX_HOME was kept as ${homeName} (--keep-logs); remove it yourself when done`);
+  } else if (removed) {
+    notes.push('the throwaway CODEX_HOME was deleted after the run');
+  } else {
+    notes.push(`the throwaway CODEX_HOME (${homeName}) could not be deleted, most likely because a file was still in use; it holds no credential`);
+  }
   if (result.error !== undefined) {
     notes.push(
       'the run did not complete cleanly (a timeout or a missing binary looks the same from here); treat this as NOT RUN, not as a failing endpoint',
@@ -283,7 +379,8 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
     ok,
     cliVersion: probe.version,
     model: options.model,
-    configDir,
+    configDir: homeName,
+    configDirKept: keepLogs || !removed,
     exitCode: result.status,
     stdout: excerpt(stdout, OUTPUT_EXCERPT_CHARS) || null,
     stderr: excerpt(stderr, OUTPUT_EXCERPT_CHARS) || null,

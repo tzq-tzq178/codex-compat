@@ -237,7 +237,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
     <div class="card"><div class="k">Tested in this run</div><div class="v"><ul>${envelope.scope.tested.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div></div>
     <div class="card"><div class="k">Not tested in this run</div><div class="v"><ul>${envelope.scope.notTested.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div></div>
   </div>
-  ${envelope.scope.cliSmoke ? `<h3>Real Codex CLI smoke test</h3><div class="note">attempted: ${envelope.scope.cliSmoke.attempted ? 'yes' : 'no'} · success: ${envelope.scope.cliSmoke.ok ? 'yes' : 'no'} · cli version: ${esc(envelope.scope.cliSmoke.cliVersion ?? 'unknown')} · model: ${esc(envelope.scope.cliSmoke.model ?? 'unknown')}${envelope.scope.cliSmoke.configDir ? ` · config dir: ${esc(envelope.scope.cliSmoke.configDir)}` : ''}${envelope.scope.cliSmoke.notes.length ? `<br>${envelope.scope.cliSmoke.notes.map((note) => esc(note)).join('<br>')}` : ''}</div>` : ''}
+  ${envelope.scope.cliSmoke ? `<h3>Real Codex CLI smoke test</h3><div class="note">attempted: ${envelope.scope.cliSmoke.attempted ? 'yes' : 'no'} · success: ${envelope.scope.cliSmoke.ok ? 'yes' : 'no'} · cli version: ${esc(envelope.scope.cliSmoke.cliVersion ?? 'unknown')} · model: ${esc(envelope.scope.cliSmoke.model ?? 'unknown')}${envelope.scope.cliSmoke.configDir ? ` · config dir: ${esc(envelope.scope.cliSmoke.configDir)} (${envelope.scope.cliSmoke.configDirKept ? 'kept on disk' : 'deleted after the run'})` : ''}${envelope.scope.cliSmoke.notes.length ? `<br>${envelope.scope.cliSmoke.notes.map((note) => esc(note)).join('<br>')}` : ''}</div>` : ''}
 
   <h2>Assertion detail</h2>
   ${assertionSections}

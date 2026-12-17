@@ -197,7 +197,10 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     );
     lines.push('');
     if (envelope.scope.cliSmoke.configDir) {
-      lines.push(`Isolated config directory: ${cell(envelope.scope.cliSmoke.configDir)}`);
+      lines.push(
+        `Isolated config directory: ${cell(envelope.scope.cliSmoke.configDir)} ` +
+          `(${envelope.scope.cliSmoke.configDirKept ? 'kept on disk' : 'deleted after the run'})`,
+      );
       lines.push('');
     }
     for (const note of envelope.scope.cliSmoke.notes) lines.push(`- ${cell(note)}`);

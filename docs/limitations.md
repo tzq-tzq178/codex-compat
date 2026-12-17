@@ -22,12 +22,18 @@ print `CODEX-READY` no matter how clean the results are (`src/verdict.ts:32-35`,
 states the highest rung the wire-format evidence can justify as a separate field, `protocolCeiling`,
 with the invariant `rank(protocolCeiling) <= rank(level)` (`src/verdict.ts:189-199`).
 
-`--codex-smoke` is the only path that can raise the ceiling, and two things about it are worth stating
+`--codex-smoke` is the only path that can raise the ceiling, and three things about it are worth stating
 plainly. First, the wiring exists: a successful probe plus a successful session sets `realCliTested`
-(`src/cli.ts:261-264`, `409-433`). Second, this is not verified end to end here: the repository carries
-no recorded CLI run, the comment in `src/verdict.ts:47-49` still says "Nothing in this codebase sets it
-to true yet", and the smoke path refuses to guess flags when the installed CLI does not expose the
-expected subcommand shape. Treat the two upper rungs as implemented-but-unexercised in this checkout.
+(`src/cli.ts:261-264`, `409-433`). Second, a session is driven in a throwaway `CODEX_HOME` that codex-compat
+creates itself, fills with a complete `config.toml` (a `codex-compat` provider with `wire_api = "responses"`,
+`base_url` pointing at the endpoint under test, and the key handed over through the `env_key` variable rather
+than stored in the file), and deletes again afterwards — `--keep-logs` keeps it for inspection, and only the
+directory's basename ever reaches the report, because the absolute path carries the operator's user name
+(`src/codex-smoke/index.ts:77-106`, `281-320`). Third, this is still not verified end to end here: the
+repository carries no recorded CLI run, no `codex` binary is on `PATH` on the machine this was built on, the
+comment in `src/verdict.ts:47-49` still says "Nothing in this codebase sets it to true yet", and the smoke path
+refuses to guess flags when the installed CLI does not expose the expected subcommand shape. Treat the two upper
+rungs as implemented-but-unexercised in this checkout.
 
 ## A verdict is scoped to what the report names
 

@@ -79,6 +79,7 @@ function ordered(envelope: ReportEnvelope): unknown {
             cliVersion: envelope.scope.cliSmoke.cliVersion,
             model: envelope.scope.cliSmoke.model,
             configDir: envelope.scope.cliSmoke.configDir,
+            configDirKept: envelope.scope.cliSmoke.configDirKept,
             notes: envelope.scope.cliSmoke.notes,
           }
         : null,

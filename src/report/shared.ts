@@ -308,6 +308,7 @@ export function redactEnvelope(envelope: ReportEnvelope, redactor: Redactor): Re
           : {
               ...cliSmoke,
               configDir: cliSmoke.configDir === null ? null : text(cliSmoke.configDir),
+              configDirKept: cliSmoke.configDirKept,
               notes: cliSmoke.notes.map(text),
             },
     },

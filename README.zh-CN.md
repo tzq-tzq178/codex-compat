@@ -96,6 +96,11 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 没有可驱动的 CLI 时退出码 2，并给出装法。它不安装任何东西、不发任何请求、也不写 `CODEX_HOME`——只有不加 `--detect`
 时才会真正驱动一次会话。
 
+真正的会话是**实验性**的，而且需要你自己先装好 `codex`——本工具永远不会替你安装或升级 CLI。它会自建一次性
+`CODEX_HOME`，在里面写一份完整的 `config.toml`（一个 `wire_api = "responses"` 的 `codex-compat` provider，指向你给的
+端点，密钥通过它声明的 `OPENAI_API_KEY` 传递、绝不写进文件），驱动一次纯文本会话，然后把该目录删掉。`--keep-logs`
+可以保留该目录供你回看配置；报告里只会出现这个目录的 basename，不会是带用户名的绝对路径。
+
 ## 退出码
 
 | 退出码 | 含义 |
