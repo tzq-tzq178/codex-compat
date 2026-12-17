@@ -132,7 +132,9 @@ describe('a full offline run against the bundled fake endpoint', () => {
 
     it('says the endpoint was a local fake, not anything real', () => {
         expect(passEnvelope.endpoint.class).toBe('localhost-http');
-        expect(passEnvelope.endpoint.display).toContain('127.0.0.1');
+        // Masked even for the bundled mock (T2): the mock binds a random loopback
+        // port, and a report that names its target is a report nobody can paste.
+        expect(passEnvelope.endpoint.display).toBe('http://[REDACTED-HOST]/v1/responses');
         expect(passEnvelope.verdict.reasons.join('\n')).toContain('bundled fake server');
     });
 });

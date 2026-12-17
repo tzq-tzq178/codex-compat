@@ -57,6 +57,18 @@ Masking is value-based first and pattern-based second:
 key back fails a critical assertion, and the accompanying fix says to rotate the key and assume it is
 compromised (`src/fixes.ts:194-203`).
 
+Snippets, headers and capture URLs are redacted where they are captured, inside the runner. Everything
+else in the report is redacted at a single choke point: `redactEnvelope` (`src/report/shared.ts`) takes
+the finished envelope plus the same redactor, and `commandCheck` renders all four formats from its
+result (`src/cli.ts:331`). That covers every free-text field an assertion, a verdict reason, the endpoint
+notes, a skip reason or the CLI smoke `configDir` can carry. It exists because the *derived* text was the
+leak: snippets were masked while `actual` and `evidence` were assembled from those same captures
+verbatim, so a transport error naming the host reached all four formats, and the endpoint notes and the
+smoke `configDir` did the same. The endpoint's own host is masked there as well — `endpoint.display` goes
+through the URL-aware mask, so a report reads `http://[REDACTED-HOST]/v1/responses` — which is what makes
+a report safe to paste into an issue. Redaction is idempotent, and `tests/redaction.test.ts` asserts the
+property end to end: one canary host, four formats, zero occurrences.
+
 Response headers are surfaced only from an allow-list — `content-type`, `content-length`, `date`,
 `server`, `retry-after`, `x-request-id`, three `x-ratelimit-*` names, `openai-processing-ms`,
 `openai-version`, `cache-control` (`src/runner.ts:45-58`). Any other header the endpoint sends is not

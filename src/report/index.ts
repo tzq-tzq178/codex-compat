@@ -13,6 +13,7 @@ import { renderMarkdown } from './markdown.js';
 import { renderTerminal, type TerminalOptions } from './terminal.js';
 
 export { renderHtml, renderJson, renderMarkdown, renderTerminal };
+export { redactEnvelope } from './shared.js';
 export type { TerminalOptions };
 
 export function renderReport(

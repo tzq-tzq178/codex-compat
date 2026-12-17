@@ -28,7 +28,7 @@ import { ConfigError, MOCK_SCENARIOS, assertNoPlaintextKey, buildConfig, type Mo
 import { FixtureError, FixtureStore } from './fixtures.js';
 import { allFixes, fixesForFailures } from './fixes.js';
 import { MockEndpoint, buildQueues } from './mock/server.js';
-import { renderReport, reportFileName } from './report/index.js';
+import { redactEnvelope, renderReport, reportFileName } from './report/index.js';
 import { Runner } from './runner.js';
 import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
@@ -298,7 +298,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   });
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 
-  const envelope: ReportEnvelope = {
+  const collected: ReportEnvelope = {
     schemaVersion: REPORT_SCHEMA_VERSION,
     tool: { name: TOOL_NAME, version: VERSION },
     generatedAt: new Date().toISOString(),
@@ -323,6 +323,12 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     },
     rawSnippets: config.includeRawSnippets ? collectRawSnippets(captures) : undefined,
   };
+
+  // T2 choke point: the envelope is complete here and every renderer below is
+  // fed the redacted copy, so all four formats inherit the guarantee by
+  // construction. `--include-raw-snippets` had already been redacted inside the
+  // runner; the assertion text, endpoint notes and smoke `configDir` had not.
+  const envelope = redactEnvelope(collected, redactor);
 
   const formats: OutputFormat[] = config.formats.length > 0 ? config.formats : ['terminal'];
   const terminalOptions = { width: process.stdout.columns, color: shouldUseColor(), verbose: Boolean(options.verbose) };

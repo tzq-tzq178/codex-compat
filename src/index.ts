@@ -39,7 +39,7 @@ export { FixtureError, FixtureStore } from './fixtures.js';
 export { allFixes, fixesForFailures } from './fixes.js';
 export { MockEndpoint, buildQueues, sliceBytes } from './mock/server.js';
 export type { MockServerOptions, ScenarioQueue } from './mock/server.js';
-export { renderHtml, renderJson, renderMarkdown, renderReport, renderTerminal, reportFileName } from './report/index.js';
+export { redactEnvelope, renderHtml, renderJson, renderMarkdown, renderReport, renderTerminal, reportFileName } from './report/index.js';
 export type { TerminalOptions } from './report/index.js';
 export { Runner, RunnerError } from './runner.js';
 export { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces } from './scenarios.js';

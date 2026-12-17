@@ -7,6 +7,7 @@
  * terminal renderer and in tests.
  */
 
+import type { Redactor } from '../security/redact.js';
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status, VerdictLevel } from '../types.js';
 import { computeCoverage, type Coverage } from '../verdict.js';
 
@@ -229,4 +230,74 @@ export function commonPrefix(values: string[]): string {
     if (prefix === '') break;
   }
   return prefix;
+}
+
+/**
+ * The single point where a report's free text meets the redactor.
+ *
+ * Snippets and capture URLs were always redacted, because they pass through the
+ * redactor inside the runner. Everything the *assertions* built from those
+ * captures was not: an `actual` or `evidence` string is assembled in a scenario,
+ * and a transport error therefore reached all four formats carrying the raw host
+ * it failed to reach. The same was true of the endpoint notes and the CLI smoke
+ * `configDir`. That is the bypass this function closes.
+ *
+ * It is deliberately one function over the whole envelope rather than a
+ * `redactor.text()` call at each construction site: a new free-text field added
+ * later is covered by construction, and `tests/redaction.test.ts` can assert the
+ * property for every format at once. Redaction is idempotent, so applying it
+ * twice (or to a value that was already masked) cannot corrupt the report.
+ */
+export function redactEnvelope(envelope: ReportEnvelope, redactor: Redactor): ReportEnvelope {
+  // Bound once: `Redactor.text` reads instance state, so it must not be passed
+  // around as a detached function reference.
+  const text = (value: string): string => redactor.text(value);
+  const assertion = (item: AssertionResult): AssertionResult => ({
+    ...item,
+    name: text(item.name),
+    expected: text(item.expected),
+    actual: text(item.actual),
+    evidence: text(item.evidence),
+  });
+  const cliSmoke = envelope.scope.cliSmoke;
+
+  return {
+    ...envelope,
+    endpoint: {
+      ...envelope.endpoint,
+      // The endpoint is a URL, so it goes through the URL-aware mask: that is
+      // what replaces the host with `[REDACTED-HOST]` while keeping the path
+      // readable, which is the documented promise of `endpoint.display`.
+      display: redactor.url(envelope.endpoint.display),
+      normalized: redactor.url(envelope.endpoint.normalized),
+      notes: envelope.endpoint.notes.map(text),
+    },
+    verdict: {
+      ...envelope.verdict,
+      reasons: envelope.verdict.reasons.map(text),
+      criticalFailures: envelope.verdict.criticalFailures.map(text),
+      completenessNote: text(envelope.verdict.completenessNote),
+    },
+    scenarios: envelope.scenarios.map((scenario) => ({
+      ...scenario,
+      skippedReason: scenario.skippedReason === undefined ? undefined : text(scenario.skippedReason),
+      assertions: scenario.assertions.map(assertion),
+    })),
+    assertions: envelope.assertions.map(assertion),
+    scope: {
+      ...envelope.scope,
+      tested: envelope.scope.tested.map(text),
+      notTested: envelope.scope.notTested.map(text),
+      endpointType: text(envelope.scope.endpointType),
+      cliSmoke:
+        cliSmoke === null
+          ? null
+          : {
+              ...cliSmoke,
+              configDir: cliSmoke.configDir === null ? null : text(cliSmoke.configDir),
+              notes: cliSmoke.notes.map(text),
+            },
+    },
+    rawSnippets: envelope.rawSnippets?.map((entry) => ({ ...entry, warning: text(entry.warning) })),
+  };
 }
