@@ -22,8 +22,9 @@ npm ci
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .
 npm run test        # vitest run
+npm run test:coverage  # vitest run --coverage -- enforces the 85/70/85/85 thresholds
 npm run build       # tsup
-npm run verify      # typecheck && lint && test && build -- the gate CI runs
+npm run verify      # typecheck && lint && test:coverage && build -- the gate CI runs
 ```
 
 The zero-config demo needs no endpoint, no key, and no network:

@@ -182,7 +182,8 @@ problem with the run itself.
 Because `1` and `2` are distinct — and `1` outranks `2`, so an established critical failure is reported even when
 the budget later runs out — a broken deployment fails differently from an incompatible gateway. This
 repository runs the same idea offline in [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `npm run verify`
-plus frozen mock acceptance paths, so only a regression in this repository can turn that job red.
+(typecheck, lint, the unit suite under its 85/70/85/85 coverage gate, build) plus frozen mock acceptance paths, so
+only a regression in this repository can turn that job red.
 
 ## Security posture
 

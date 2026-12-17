@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  # Full gate: typecheck, lint, unit tests, build. Runs on both supported Node
+  # Full gate: typecheck, lint, the unit suite under its coverage thresholds
+  # (85/70/85/85, see vitest.config.ts), build. Runs on both supported Node
   # majors, because `engines.node` promises >=20 and CI is where that promise
   # stops being prose.
   verify:

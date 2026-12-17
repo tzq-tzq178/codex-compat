@@ -16,9 +16,12 @@ export default defineConfig({
       // in-process harness cannot measure; the codex smoke path needs a real CLI
       // on a real endpoint, so it is out of scope for the unit suite.
       exclude: ['src/cli.ts', 'src/codex-smoke/**'],
-      // Measured on 2026-12-18: 87.56% statements, 76.3% branches, 90.32%
-      // functions. The gate sits below that on purpose — it should catch an
-      // honest drop, not dictate a refactor. Raise it as the suite grows.
+      // Measured on 2026-12-18 with `npm run test:coverage`: 89.9% statements,
+      // 78.8% branches, 92.5% functions (branches fluctuates by ~0.02 between
+      // runs). The gate sits below that on purpose — it should catch an honest
+      // drop, not dictate a refactor. Raise it as the suite grows. `npm run
+      // verify` runs this, so the numbers are enforced rather than merely
+      // reported.
       thresholds: {
         statements: 85,
         branches: 70,
