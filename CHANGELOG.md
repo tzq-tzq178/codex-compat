@@ -32,6 +32,11 @@ released version with evidence in the repository.
   link-local address now ends the exchange as an error instead of being followed, and every hop that
   is followed is named in the capture's redirect note with its class. Regression:
   `tests/redirect.test.ts`.
+- `docs/assertion-policy.md` gained a **Protocol baseline** section (the dialect snapshot the fixtures
+  and levels were written against, which event groups are required, optional or unknown, and why an
+  unknown event is never fatal on its own) and a **Remediation library** section that lists all 18
+  fixes with their `confidence` and `appliesTo` scope. Both are pinned by `tests/docs.test.ts`: a level
+  change or a changed confidence that is not carried into the page fails the suite.
 
 ### Changed
 

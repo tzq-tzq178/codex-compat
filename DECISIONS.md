@@ -64,7 +64,7 @@ and a missing directory is a hard error naming the path it looked in — never a
 ## Two authority channels: assertion ids and fix ids
 
 **Decision.** Each assertion has an id of the form `X-SOMETHING` in one of five groups (A response envelope, B
-streaming, C tool calls, D state, E error shapes) and a *level*: `critical` (30 assertions) or `warning` (24
+streaming, C tool calls, D state, E error shapes) and a *level*: `critical` (26 assertions) or `warning` (28
 assertions). Fixes are a separate namespace, `F-…` (18 entries), referenced from assertions by `fixId` (35
 references).
 

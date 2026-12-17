@@ -8,7 +8,41 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:13-17`). That is what makes this document checkable rather than
-aspirational. The registry holds 54 ids: 30 `critical` and 24 `warning`.
+aspirational. The registry holds 54 ids: 26 `critical` and 28 `warning`. The two tables at the end of
+this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
+this page does not reflect fails the suite.
+
+## Protocol baseline
+
+Everything on this page is written against one snapshot of the dialect: the Responses API as the Codex
+CLI drives it when a provider is configured with `wire_api = "responses"`, exercised through the model
+name `gpt-5-codex`. The fixtures in `fixtures/` and the registry were written on 2026-12-17 and
+2026-12-18 from that snapshot. **No assertion has been calibrated against a real gateway yet.** That
+calibration is the one open external acceptance step; until it happens the levels below are opinions
+backed by fixtures rather than by field data.
+
+The event vocabulary is declared once, in `src/validators/schemas.ts`:
+
+| Group | Members | Policy |
+| --- | --- | --- |
+| Known | the 21 names in `RESPONSE_EVENT_TYPES` (`src/validators/schemas.ts:103-125`) | recognised, classified, counted |
+| Terminal | `response.completed`, `response.failed`, `response.incomplete`, `error` (`src/validators/schemas.ts:135`) | ends a stream; a stream that never reaches one fails `B-TRUNCATED-STREAM` |
+| Optional intermediate | the nine `content_part` / `output_text.done` / `refusal` / `reasoning_summary` events (`src/validators/schemas.ts:137-147`) | may be missing; `B-INTERMEDIATE-EVENTS` records how event-light the stream was |
+| Unknown | anything else | ignored, never counted as terminal, recorded by `B-UNKNOWN-EVENT-TOLERATED` |
+
+**Required** — fatal when absent, because a Codex session cannot proceed without them: a
+`text/event-stream` content type, `response.created` as the first parsed frame, at least one
+`response.output_item.added`, a terminal event, delta assembly that equals the final text, UTF-8
+integrity, and — for the tool-call scenario — a `function_call` item that carries a tool name and a
+`call_id` with parseable argument JSON.
+
+**Optional** — everything else in the known list. A missing optional event costs a warning at most.
+
+**Unknown** — never an error on its own. The policy is forward-compatible on purpose: a gateway that
+invents an event this tool has never seen must not be failed for it. Two consequences follow, and the
+second is why the policy is written down at all: unknown frames are counted and ignored, and a stream
+made *only* of unknown frames reaches no terminal state, so it fails `B-TRUNCATED-STREAM`. Silence is
+not compatibility.
 
 ## The two levels
 
@@ -123,9 +157,51 @@ protocol-gap headline. Both cases still end at `NOT-READY`; the ids decide which
 with, so that a transport problem is not reported as a dialect problem
 (`src/verdict.ts:63-69`, `135-145`).
 
+## Remediation library: confidence and scope
+
+`src/fixes.ts` holds 18 fixes; each carries a `confidence` and an `appliesTo` list, and the report
+prints both next to the suggestion.
+
+- **`verified` (11)** — the defect shape was observed while the fixtures were built, and the check that
+  detects it was written against that observation. It says the check is grounded in something real, not
+  that the reader's gateway has the bug.
+- **`likely` (7)** — the defect is characteristic of the named stack's transport, but this tool has not
+  watched it happen. Reported in the same wording, so the label is what tells the two apart.
+- **`unverified` (0)** — currently unused. The level exists so a fix written from documentation alone
+  can be marked honestly instead of being promoted to `likely`; nothing has needed it yet.
+
+`appliesTo` is a scope statement, not an accusation: naming LiteLLM means the fix fits the transport
+shape LiteLLM is built on, not that LiteLLM is broken. The lists come from the shape of each stack — a
+buffering reverse proxy, a chat-completions shim, a vLLM tool parser — and they sort the advice so a
+reader starts with the fixes that match the setup they named.
+
+No fix has been confirmed against a real deployment. The first real-endpoint run should replace this
+paragraph with evidence: date, versions, and which fixes actually fired.
+
+| Fix | Defect | Confidence | Applies to |
+| --- | --- | --- | --- |
+| `F-V1-RESPONSES-ROUTE` | The `/v1/responses` route is not mounted | verified | any Responses-compatible server, LiteLLM, one-api, new-api, self-hosted gateway |
+| `F-CHAT-COMPLETIONS-ONLY` | The endpoint speaks Chat Completions, not Responses | verified | any Responses-compatible server, LiteLLM, one-api, new-api, self-hosted gateway |
+| `F-SSE-BUFFERED` | The stream is buffered or reassembled before it is forwarded | likely | self-hosted gateway, LiteLLM, one-api, new-api, SGLang, vLLM |
+| `F-TERMINAL-EVENT-MISSING` | The stream never reaches a terminal event | verified | self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-FAILED-TREATED-AS-SUCCESS` | Only the happy terminal event is understood | verified | self-hosted gateway, any Responses-compatible server |
+| `F-OUTPUT-ITEM-DROPPED` | Output items are not forwarded during streaming | likely | self-hosted gateway, one-api, new-api |
+| `F-ITEM-TYPES-REWRITTEN` | Output item types are renamed or flattened | likely | self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-TOOL-PARSER-DISABLED` | Tool calls are not produced | likely | vLLM, SGLang, LiteLLM, one-api, new-api, self-hosted gateway |
+| `F-CALL-ID-LOST` | `call_id` is dropped, so tool results cannot be linked | verified | self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-ARGUMENTS-NOT-ASSEMBLED` | Argument deltas are overwritten instead of concatenated | verified | self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` | `previous_response_id` is not supported | likely | vLLM, SGLang, LiteLLM, one-api, new-api, self-hosted gateway |
+| `F-FUNCTION-CALL-OUTPUT-DROPPED` | `function_call_output` is not forwarded to the upstream | verified | self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-USAGE-MISSING` | The `usage` block is missing | verified | any Responses-compatible server, self-hosted gateway, LiteLLM |
+| `F-ERROR-SHAPE-INCONSISTENT` | Error responses are not JSON envelopes | likely | self-hosted gateway, one-api, new-api, LiteLLM |
+| `F-AUTH-CLASSIFICATION` | Auth and rate-limit failures are not classified separately | likely | any Responses-compatible server, self-hosted gateway |
+| `F-ERROR-LEAKS-KEY` | An error body echoed the credential back | verified | any Responses-compatible server, self-hosted gateway, LiteLLM, one-api, new-api |
+| `F-MODEL-ROUTING` | The model name is not routed | verified | LiteLLM, one-api, new-api, self-hosted gateway, vLLM, SGLang |
+| `F-ENDPOINT-BASE-URL` | Base URL path normalisation differs from the gateway | verified | any Responses-compatible server, LiteLLM, one-api, new-api, self-hosted gateway |
+
 ## Registry
 
-`critical` (30):
+`critical` (26):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -152,15 +228,11 @@ with, so that a transport problem is not reported as a dialect problem
 | `C-MISSING-CALL-ID` | detected as protocol failure | `F-CALL-ID-LOST` |
 | `C-INVALID-JSON-ARGS` | JSON parse error surfaced | `F-ARGUMENTS-NOT-ASSEMBLED` |
 | `C-MISSING-TOOL-NAME` | detected as protocol failure | `F-TOOL-PARSER-DISABLED` |
-| `D-STATEFUL-CONTINUE` | 2xx and a second assistant answer | `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` |
-| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | the request echoes the tool output and the response answers it | `F-FUNCTION-CALL-OUTPUT-DROPPED` |
-| `D-STATELESS-CONTINUE` | 2xx and a second assistant answer | `F-FUNCTION-CALL-OUTPUT-DROPPED` |
-| `D-STATELESS-INPUT-ECHO` | `call_id` preserved end to end | `F-CALL-ID-LOST` |
 | `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
 
-`warning` (24):
+`warning` (28):
 
 | Id | Expected |
 | --- | --- |
@@ -180,7 +252,11 @@ with, so that a transport problem is not reported as a dialect problem
 | `B-SEQ-INDEX-MONOTONIC` | monotonic `sequence_number` |
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |
+| `D-STATEFUL-CONTINUE` | 2xx and a second assistant answer |
+| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | the request echoes the tool output and the response answers it |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | `previous_response_id` reflected in the response |
+| `D-STATELESS-CONTINUE` | 2xx and a second assistant answer |
+| `D-STATELESS-INPUT-ECHO` | `call_id` preserved end to end |
 | `E-BAD-REQUEST-STATUS` | `HTTP 400-499` |
 | `E-BAD-REQUEST-JSON-ERROR` | JSON content-type and a parseable body |
 | `E-ERROR-OBJECT-SHAPE` | `{"error":{"message":...,"type":...}}` |
