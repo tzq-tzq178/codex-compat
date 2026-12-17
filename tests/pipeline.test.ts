@@ -128,6 +128,17 @@ describe('report rendering', () => {
         }
     });
 
+    it('keeps every terminal line inside the requested width', () => {
+        // The terminal report is the tool's face, and a section that skips
+        // wrapping looks broken in a terminal: the "not tested" bullets used to
+        // run 250 characters wide while everything around them wrapped at 100.
+        const rendered = renderTerminal(passEnvelope, { color: false, width: 100, verbose: true });
+        const offenders = rendered
+            .split('\n')
+            .filter((line) => line.length > 100);
+        expect(offenders).toEqual([]);
+    });
+
     it('writes markdown with the verdict and no terminal escape codes', () => {
         const markdown = renderMarkdown(passEnvelope);
         expect(markdown).toContain('RESPONSES-COMPATIBLE');

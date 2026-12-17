@@ -244,9 +244,15 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
 
   lines.push(`${palette.bold}Scope${palette.reset}`);
   lines.push(`${GUTTER}${palette.green}tested  ${palette.reset}  ${envelope.scope.tested.length} item(s)`);
-  for (const item of envelope.scope.tested) lines.push(`${GUTTER}    · ${item}`);
+  for (const item of envelope.scope.tested) {
+    for (const piece of wrap(`· ${item}`, width - GUTTER.length - 2, 0)) lines.push(`${GUTTER}  ${piece}`);
+  }
   lines.push(`${GUTTER}${palette.dim}untested${palette.reset}  ${envelope.scope.notTested.length} item(s)`);
-  for (const item of envelope.scope.notTested) lines.push(`${GUTTER}${palette.dim}    · ${item}${palette.reset}`);
+  for (const item of envelope.scope.notTested) {
+    for (const piece of wrap(`· ${item}`, width - GUTTER.length - 2, 0)) {
+      lines.push(`${GUTTER}  ${palette.dim}${piece}${palette.reset}`);
+    }
+  }
   lines.push('');
 
   lines.push(
