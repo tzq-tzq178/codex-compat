@@ -124,6 +124,31 @@ The scope list in every report names what a clean run still does not prove
 Latency and duration are recorded in assertion evidence, but no assertion judges them: there is no
 performance threshold anywhere, so a slow endpoint is not a finding. Cost is not measured either.
 
+## What the test suite does not cover
+
+The coverage gate in `npm run verify` (85/70/85/85, `vitest.config.ts`) is measured over
+`src/**` **minus two entries**, and the exclusion is a claim, not a gap that was overlooked:
+
+- `src/cli.ts` — the argument wiring and the exit handling. The suite drives the CLI
+  end-to-end instead, in process, through `main(argv)` (`tests/pipeline.test.ts`), which is
+  where the exit-code contract is actually pinned; the remaining lines are option plumbing
+  that a unit test could only assert against itself.
+- `src/codex-smoke/**` — needs a real `codex` binary and a real endpoint, so it belongs to the
+  smoke rung, not to unit tests. Its argument building and its probe parsing are still
+  exercised through stubs in `tests/codex-probe.test.ts` and `tests/redaction.test.ts`.
+
+So "89.9% statements" is a statement about the modules it measures, and the two excluded
+modules are covered by other means — never by the number. The rationale is recorded in
+`DECISIONS.md` ("Coverage is scoped", `vitest.config.ts`).
+
+## The samples are generated, and normalised
+
+`examples/verdicts/**` is produced by `npm run examples` from the fake endpoint, and two
+fields are normalised afterwards so regenerating is byte-identical: `generatedAt` and every
+measured duration. A sample therefore shows the *shape* of a report, not this machine's
+timings; `examples/README.md` says so next to the command. CI regenerates them and fails on
+any diff.
+
 ## Operational limits
 
 A run that exhausts its request budget exits `2` and the report covers a partial run; a verdict from

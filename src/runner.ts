@@ -65,6 +65,11 @@ export class Runner {
     readonly budget: RequestBudget,
     readonly limits: Limits,
     private readonly redactor: Redactor,
+    /**
+     * Re-checks one redirect hop, after the URL policy has been applied to it.
+     * Returns the hop's class for the record, or throws to refuse the hop.
+     */
+    private readonly guardRedirect?: (url: string, hop: number) => string,
   ) {}
 
   get stats(): { requests: number; timeouts: number; redirectsStripped: number } {
@@ -94,7 +99,10 @@ export class Runner {
     };
     const requestBodyText = JSON.stringify(request.body);
     if (request.includeRawSnippets) {
-      capture.rawRequestSnippet = this.snippet(requestBodyText, request.snippetBytes);
+      // Redacted at the source, not only on the way out: a request built from a
+      // fixture carries fixture text today, and this is the one place where the
+      // bytes actually left the process.
+      capture.rawRequestSnippet = this.snippet(this.redactor.text(requestBodyText), request.snippetBytes);
     }
 
     let currentUrl = request.url;
@@ -144,6 +152,23 @@ export class Runner {
           throw new RunnerError(`${request.label}: exceeded ${this.limits.maxRedirects} redirects`, 'redirect', capture);
         }
         const nextUrl = new URL(location, currentUrl).toString();
+        const hop = capture.redirects + 1;
+        // A redirect is a fresh decision: `Location` is chosen by the endpoint,
+        // not by the operator, so the policy runs again for every hop. A public
+        // host is free to answer `302 http://169.254.169.254/…`.
+        let hopNote = '';
+        if (this.guardRedirect) {
+          try {
+            hopNote = `hop ${hop} classified ${this.guardRedirect(nextUrl, hop)}`;
+          } catch (error) {
+            capture.durationMs = Date.now() - started;
+            throw new RunnerError(
+              `${request.label}: refused redirect hop ${hop}: ${error instanceof Error ? error.message : String(error)}`,
+              'unsupported',
+              capture,
+            );
+          }
+        }
         const nextOrigin = safeOrigin(nextUrl);
         if (nextOrigin !== originAtStart) {
           // Cross-origin: drop every credential-bearing header.
@@ -156,6 +181,13 @@ export class Runner {
           }
           if (removed.length > 0) this.redirectsStripped += 1;
           capture.responseHeaders.redirectNote = `cross-origin redirect to a different host: dropped ${removed.join(', ') || 'no credential headers'}`;
+        } else {
+          capture.responseHeaders.redirectNote = '';
+        }
+        if (hopNote) {
+          capture.responseHeaders.redirectNote = capture.responseHeaders.redirectNote
+            ? `${capture.responseHeaders.redirectNote}; ${hopNote}`
+            : hopNote;
         }
         capture.redirects += 1;
         currentUrl = nextUrl;

@@ -36,6 +36,16 @@ jobs:
       - name: Typecheck, lint, tests under coverage, build
         run: npm run verify
 
+      # The sample reports are generated, not hand-written. Regenerate them from the
+      # CLI that was just built and fail if a single byte moved: a stale sample is a
+      # lie about current behaviour, and this is the only place that can notice.
+      # One Node major is enough — the generator pins everything that would differ.
+      - name: Sample reports match a fresh generation
+        if: matrix.node == 20
+        run: |
+          npm run examples
+          git diff --exit-code examples/
+
   # Frozen acceptance paths. These pin the exit-code contract documented in
   # src/cli.ts: a passing mock run exits 0, and each mock fail mode exits 1.
   # 1 outranks 2, so a critical failure established before the budget ran out is

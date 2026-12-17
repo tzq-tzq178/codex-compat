@@ -20,9 +20,18 @@ released version with evidence in the repository.
 - `scripts/stalling-server.mjs`, a socket that accepts a request and then says nothing,
   so the acceptance job can freeze the timeout behaviour from outside the process (the
   unit suite drives its own instance in `tests/timeout.test.ts`).
+- `--port` on `check`, so a mock run can quote a stable address instead of a random one.
+  The sample reports in `examples/verdicts/` are generated with it.
+- `npm run examples` (`scripts/make-examples.mjs`) regenerates every sample report from the
+  built CLI in one command, then normalises the two fields a real run cannot reproduce on
+  demand (`generatedAt` and every measured duration, which wobbles between 14ms and 15ms for
+  the same trace). Regeneration is byte-identical, so CI can diff it.
 
 ### Changed
 
+- The npm tarball carries the docs as text only (`files: docs/*.md`). `docs/assets/` — the demo
+  GIF, the screenshots and the captured HTML report — stays in the repository, where it is read
+  from, instead of accounting for most of the package.
 - An unknown `--mock` name is a parameter error now: the run stops with exit 2 and the
   message lists the allowed names. It used to warn and fall back to `off`, which meant
   `--mock nope --base-url <real-url> --allow-remote` skipped the simulation and spent

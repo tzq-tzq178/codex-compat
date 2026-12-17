@@ -18,18 +18,47 @@ export class UrlPolicyError extends Error {
   }
 }
 
+function bareHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^\[|\]$/g, '');
+}
+
+/** `127.0.0.0/8`, in any of the spellings the URL parser hands us afterwards. */
+function isLoopbackV4(host: string): boolean {
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/**
+ * The IPv4 address inside an IPv4-mapped IPv6 address.
+ *
+ * Both spellings have to be understood, because they arrive by different routes:
+ * an operator types `http://[::ffff:10.0.0.1]/`, while the WHATWG URL parser
+ * serialises that same address as `http://[::ffff:a00:1]/`. Reading only the
+ * dotted form would classify the parser's spelling as "some IPv6 address" —
+ * which is what a private endpoint looks like when nobody checks.
+ */
+function mappedIpv4(host: string): string | null {
+  const dotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+  if (dotted) return dotted[1];
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (!hex) return null;
+  const high = parseInt(hex[1], 16);
+  const low = parseInt(hex[2], 16);
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
 function isLoopback(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = bareHost(hostname);
   if (LOOPBACK_HOSTS.has(hostname.toLowerCase()) || LOOPBACK_HOSTS.has(host)) return true;
   if (host === '::1') return true;
   if (host.endsWith('.localhost')) return true;
-  const v4 = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return Boolean(v4);
+  if (isLoopbackV4(host)) return true;
+  const mapped = mappedIpv4(host);
+  return mapped !== null && isLoopbackV4(mapped);
 }
 
 /** Is this an RFC1918 / link-local / CGNAT style address? */
 export function isPrivateNetworkAddress(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = bareHost(hostname);
   if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')) return true;
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (v4) {
@@ -42,8 +71,17 @@ export function isPrivateNetworkAddress(hostname: string): boolean {
     if (a === 0) return true;
     return false;
   }
-  if (host.startsWith('fc') || host.startsWith('fd')) return true; // unique local
-  if (host.startsWith('fe80')) return true; // link local
+  const mapped = mappedIpv4(host);
+  if (mapped !== null) return isPrivateNetworkAddress(mapped);
+  // IPv6. The effective destination of a tunnelled v4 address cannot be read off
+  // the literal, so 6to4 and Teredo count as private: the operator has to opt in
+  // with --allow-private instead of the guard waving them through.
+  if (host === '::') return true;
+  if (/^f[cd]/.test(host)) return true; // fc00::/7 unique local
+  if (/^fe[89ab]/.test(host)) return true; // fe80::/10 link local
+  if (host.startsWith('ff')) return true; // ff00::/8 multicast
+  if (host.startsWith('2002:')) return true; // 6to4
+  if (host.startsWith('2001:0:')) return true; // Teredo
   return false;
 }
 

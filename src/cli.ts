@@ -129,6 +129,7 @@ interface CheckOptions {
   baseUrl?: string;
   model?: string;
   mock?: string;
+  port?: string;
   format?: string[];
   out?: string;
   outBase?: string;
@@ -222,6 +223,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     mock = await MockEndpoint.start({
       mode: config.mock,
       queues: buildQueues({ mode: config.mock, tracesByScenario, order: [...order] }),
+      port: parsePort(options.port, '--port'),
       canary: config.apiKey ?? undefined,
     });
     endpoint = `${mock.baseUrl}/v1/responses`;
@@ -540,6 +542,22 @@ export function resolveMockBind(options: { host?: string; bind?: string }): Mock
 }
 
 /**
+ * Parse a `--port` value for either command.
+ *
+ * Shared so `check` and `mock` cannot drift apart: a non-numeric or out-of-range
+ * port is a configuration error, not a silently random bind — which matters most
+ * for `check`, where the resulting address ends up in a sample report.
+ */
+function parsePort(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) return undefined;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new ConfigError(`${flag} must be an integer between 0 and 65535 (got "${value}")`);
+  }
+  return port;
+}
+
+/**
  * Does this bind address stay on this machine?
  *
  * The classifier is the one the live path already uses, so "loopback" means a
@@ -584,7 +602,7 @@ async function commandMock(options: MockOptions): Promise<number> {
   const mock = await MockEndpoint.start({
     mode,
     queues,
-    port: options.port === undefined ? undefined : Number(options.port),
+    port: parsePort(options.port, '--port'),
     host: bind.host,
   });
   if (bind.exposed) {
@@ -743,6 +761,7 @@ function buildProgram(): Command {
       '--mock <scenario>',
       'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, or off (pass is used when no --base-url is given); any other name is refused with exit 2',
     )
+    .option('--port <n>', 'port for the bundled fake endpoint, so a sample report can quote a stable address (default: a free one)')
     .option(
       '--format <formats>',
       'terminal, md, html or json; repeatable and comma-separated both work (default terminal)',

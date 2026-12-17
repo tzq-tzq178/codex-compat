@@ -187,7 +187,8 @@ only a regression in this repository can turn that job red. The acceptance job p
 mock run exits 0, every fail mode exits 1, a refusal (literal key in `argv`, unknown `--mock` name, private target
 without `--allow-private`) exits 2 before any request, a partial run exits 2 and marks itself incomplete, a
 stalling endpoint still ends in a verdict instead of hanging, and a key from the environment never shows up in a
-report.
+report. It also regenerates the sample reports (`npm run examples`) and fails on any diff, so the checked-in
+examples cannot drift away from what the current code prints.
 
 ## Security posture
 
@@ -258,8 +259,10 @@ non-mock target).
 **A naming note.** The unscoped npm name `codex-compat` was taken on 2026-10-18 by an unrelated project — a
 local cross-provider rewrite proxy for Codex multi-agent requests
 ([registry](https://registry.npmjs.org/codex-compat),
-[DefetC/codex-compat](https://github.com/DefetC/codex-compat), MIT) — which is why this package is named with a
-scope.
+[DefetC/codex-compat](https://github.com/DefetC/codex-compat)) — which is why this package is named with a
+scope. Its [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) is MIT for the source, with one
+carve-out: the fused prompt document `config/prompts/deepseek-codex.md` carries third-party text and is excluded
+from the grant, so "MIT" alone would be the wrong summary of it.
 
 ## Contributing
 

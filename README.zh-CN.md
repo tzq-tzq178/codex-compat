@@ -144,7 +144,9 @@ npm ci && npm run build && node dist/cli.js check --mock pass
   `openai:codex-sdk` provider。它的模型是"提示词 + 提供商 + 测试 + 断言"的评测套件，评判回答内容与行为；我在它的
   OpenAI/Codex provider 文档里**没有**找到端点方言一致性判定的功能（此为"未见"，不等于"不存在"）。
 - **命名提醒**：npm 上的非 scoped 名字 `codex-compat` 已于 2026-10-18 被另一个无关项目占用（Codex 多代理请求的本地改写代理，
-  [registry](https://registry.npmjs.org/codex-compat)），因此本包以 scoped 名字发布。
+  [registry](https://registry.npmjs.org/codex-compat)），因此本包以 scoped 名字发布。它的
+  [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) 对源码是 MIT，但有一处例外：融合文档
+  `config/prompts/deepseek-codex.md` 含第三方文本、不在该授权范围内——所以只写 "MIT" 是不准确的概括。
 
 ## 贡献与许可
 

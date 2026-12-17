@@ -3,20 +3,27 @@
 These directories hold real `codex-compat check` output, checked in so a visitor can see
 what the tool prints without running it.
 
-They were generated on **2026-12-18** (Asia/Shanghai) against the bundled fake endpoint
-(`--mock`), so nothing here is evidence about any real server. Each report records its own
-`Generated` timestamp in UTC (e.g. `2026-12-17T20:00:58.755Z`).
-
-Every file was produced by running the same command once per mode, from the repository root:
+They are **generated, never hand-edited**. One command rebuilds all of them from the repository root:
 
 ```bash
-npx --no-install tsx src/cli.ts check --mock <mode> --format md,json --out examples/verdicts/<mode> --out-base report --quiet
+npm run build && npm run examples
 ```
+
+`scripts/make-examples.mjs` runs the built CLI once per mode against the bundled fake endpoint
+(`--mock`), with a **pinned** mock port (`--port 8790`) so every sample quotes the same address.
+It then normalises the two fields a real run cannot reproduce on demand: `generatedAt` becomes
+`2026-01-01T00:00:00.000Z`, and every measured duration becomes `1ms` — two runs of the same trace
+on the same machine report 14ms and 15ms, and a sample that pretended otherwise would fail its own
+diff check. Nothing else is rewritten, and the tool itself never invents a time or a latency.
+
+CI runs the same command and then `git diff --exit-code examples/`, so these files are either a
+fresh run of the current code or the build fails.
 
 `--out` is a directory; `--out-base report` names the files inside it, and `--format md,json`
 emits both in a single run. `--quiet` only trims the terminal summary — the files are still
 written. The exit codes below are the real ones, driven by the default
-`--min-level RESPONSES-COMPATIBLE` (a verdict below that level exits 1).
+`--min-level RESPONSES-COMPATIBLE` (a verdict below that level exits 1), and nothing here is
+evidence about any real server.
 
 ## Verdicts
 

@@ -4,16 +4,16 @@
     "name": "codex-compat",
     "version": "1.0.0"
   },
-  "generatedAt": "2026-12-17T23:28:02.803Z",
+  "generatedAt": "2026-01-01T00:00:00.000Z",
   "model": "gpt-5-codex",
   "mode": "mock",
   "endpoint": {
-    "display": "http://127.0.0.1:56713/v1/responses",
-    "normalized": "http://127.0.0.1:56713/v1/responses",
+    "display": "http://127.0.0.1:8790/v1/responses",
+    "normalized": "http://127.0.0.1:8790/v1/responses",
     "class": "localhost-http",
     "notes": [
       "bundled fake Responses endpoint (mode fail-bad-stream); it never talks to the internet",
-      "point a client at http://127.0.0.1:56713/v1 as its base URL"
+      "point a client at http://127.0.0.1:8790/v1 as its base URL"
     ]
   },
   "verdict": {
@@ -130,7 +130,7 @@
       "status": "pass",
       "expected": "HTTP 200",
       "actual": "HTTP 200",
-      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 331 bytes in 16ms",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 331 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-V1-RESPONSES-ROUTE"
     },

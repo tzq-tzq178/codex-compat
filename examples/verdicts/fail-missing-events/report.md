@@ -8,7 +8,7 @@
 
 - the endpoint did not return a usable Responses response to the basic request:
 - B-CONTENT-TYPE (SSE content-type) failed: content-type: application/json; charset=utf-8 is not text/event-stream [status=200]
-- B-EMPTY-STREAM (empty stream detected) failed: the streaming request was answered without an SSE body [HTTP 200 OK | content-type=application/json; charset=utf-8 | 259 bytes in 4ms | parser issues: truncated x1]
+- B-EMPTY-STREAM (empty stream detected) failed: the streaming request was answered without an SSE body [HTTP 200 OK | content-type=application/json; charset=utf-8 | 259 bytes in 1ms | parser issues: truncated x1]
 - C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[], item.added=0]
 - and 2 warning-level check(s) failed as well
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
@@ -19,9 +19,9 @@
 | Field | Value |
 | --- | --- |
 | Tool | codex-compat 1.0.0 |
-| Generated | 2026-12-17T23:28:01.284Z |
+| Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
-| Endpoint | http://127.0.0.1:56688/v1/responses |
+| Endpoint | http://127.0.0.1:8790/v1/responses |
 | Endpoint type | local mock/loopback endpoint over plain HTTP |
 | Mode | mock (bundled fake endpoint) |
 | Requests spent | 5 / 8 |
@@ -30,7 +30,7 @@
 Endpoint notes:
 
 - bundled fake Responses endpoint (mode fail-missing-events); it never talks to the internet
-- point a client at http://127.0.0.1:56688/v1 as its base URL
+- point a client at http://127.0.0.1:8790/v1 as its base URL
 
 ## Scenario summary
 
@@ -169,7 +169,7 @@ Coverage: 1 pass · 0 warn · 2 fail · 7 skip · 1 request(s).
 Evidence for failures:
 
 - `B-CONTENT-TYPE` — status=200
-- `B-EMPTY-STREAM` — HTTP 200 OK \| content-type=application/json; charset=utf-8 \| 259 bytes in 4ms \| parser issues: truncated x1
+- `B-EMPTY-STREAM` — HTTP 200 OK \| content-type=application/json; charset=utf-8 \| 259 bytes in 1ms \| parser issues: truncated x1
 
 ### c — Tool call (FAIL)
 
