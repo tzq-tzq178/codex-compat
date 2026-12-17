@@ -38,6 +38,10 @@ CODEX_COMPAT_API_KEY=… npx @bob/codex-compat check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 ```
 
+`--base-url` 只在实测时需要：工具刻意不做任何"默认厂商地址"的回退，`--mock` 才是默认目标，而且它不是桩——
+走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
+横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
+
 ## 四级判定
 
 | 档位 | 含义 | 什么才能把它顶上去 |

@@ -15,6 +15,7 @@ import {
   coverageFor,
   createPalette,
   displayWidth,
+  MOCK_BANNER,
   padRight,
   STATUS_GLYPH,
   STATUS_WORD,
@@ -180,6 +181,16 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   const palette = createPalette(options.color === true);
   const verbose = options.verbose === true;
   const lines: string[] = [];
+
+  if (envelope.mode === 'mock') {
+    // First thing on screen, because the verdict at the bottom of this report is
+    // the one people quote. Wrapped rather than boxed: a drawn frame shears on a
+    // narrow terminal, and this has to survive being piped into a bug report.
+    for (const line of wrap(MOCK_BANNER, width - 5, 0)) {
+      lines.push(`${palette.bold}${palette.yellow}DEMO${palette.reset} ${palette.yellow}${line}${palette.reset}`);
+    }
+    lines.push('');
+  }
 
   const level = VERDICT_WORD[envelope.verdict.level];
   lines.push(

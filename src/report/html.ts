@@ -10,7 +10,7 @@
 
 import type { AssertionResult, ReportEnvelope, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
-import { STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
+import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, or an ' +
@@ -69,6 +69,9 @@ h1 { font-size: 21px; margin: 0 0 4px; }
 h2 { font-size: 16px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #e2e5ea; }
 h3 { font-size: 14px; margin: 20px 0 8px; }
 .sub { color: #6b7280; font-size: 13px; }
+.mock-banner { margin: 14px 0 0; padding: 11px 14px; border: 1px solid #f0c07a; border-left: 5px solid #b45309;
+  border-radius: 8px; background: #fff8ec; color: #7a3d05; }
+.mock-banner strong { letter-spacing: .4px; }
 .verdict { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 10px; margin: 18px 0 6px;
   border: 1px solid #e2e5ea; background: #fff; }
 .verdict .level { font-size: 22px; font-weight: 700; letter-spacing: .5px; }
@@ -194,6 +197,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
 <main>
   <h1>codex-compat report</h1>
   <div class="sub">Third-party tool · not affiliated with OpenAI · ${esc(envelope.generatedAt)}</div>
+  ${envelope.mode === 'mock' ? `<div class="mock-banner"><strong>${esc(MOCK_BANNER_HEADLINE)}</strong> — ${esc(MOCK_BANNER_DETAIL)}</div>` : ''}
 
   <div class="verdict">
     <div class="level ${LEVEL_CLASS[envelope.verdict.level]}">${esc(VERDICT_WORD[envelope.verdict.level])}</div>

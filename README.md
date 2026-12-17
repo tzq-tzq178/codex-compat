@@ -41,6 +41,8 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 
 `--base-url` is required for a live run; there is deliberately no implicit fallback to a vendor URL. `--mock`
 is the default target, and it is a real mode, not a stub: the same pipeline, the same assertions, the same report.
+A mock run also says so out loud — every format opens with an `OFFLINE DEMO` banner, because
+`RESPONSES-COMPATIBLE` against the fixture is not a statement about anyone's gateway.
 
 ## The verdict
 

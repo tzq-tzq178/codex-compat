@@ -12,11 +12,18 @@ import type { AssertionResult, ReportEnvelope, ScenarioResult, Status, VerdictLe
 import { computeCoverage, type Coverage } from '../verdict.js';
 
 /**
- * Ranges whose characters occupy two terminal cells. Not a full Unicode East
- * Asian Width table — just the blocks that realistically show up in evidence:
- * CJK, Hangul, fullwidth forms, and emoji. Anything else counts as one cell,
- * which is the safe direction (a slightly wide column beats a broken table).
+ * Printed at the top of every mock run, in every format.
+ *
+ * A mock verdict says `RESPONSES-COMPATIBLE`, which is exactly the sentence
+ * someone quotes after trimming the surrounding report, so the disclaimer is not
+ * left to the reasons further down the page: it is the first line of output. The
+ * renderers format these strings; none of them owns the wording.
  */
+export const MOCK_BANNER_HEADLINE = 'OFFLINE DEMO';
+export const MOCK_BANNER_DETAIL =
+  'this run replayed the bundled mock endpoint, not a real gateway — the verdict describes the fixture, not any endpoint you own.';
+export const MOCK_BANNER = `${MOCK_BANNER_HEADLINE} — ${MOCK_BANNER_DETAIL}`;
+
 /**
  * The assertions that belong to one scenario.
  *
@@ -36,6 +43,12 @@ export function coverageFor(envelope: ReportEnvelope, scenario: ScenarioResult):
   return computeCoverage([scenario], assertionsFor(envelope, scenario));
 }
 
+/**
+ * Ranges whose characters occupy two terminal cells. Not a full Unicode East
+ * Asian Width table — just the blocks that realistically show up in evidence:
+ * CJK, Hangul, fullwidth forms, and emoji. Anything else counts as one cell,
+ * which is the safe direction (a slightly wide column beats a broken table).
+ */
 const WIDE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x1100, 0x115f],
   [0x2e80, 0x303e],

@@ -9,7 +9,7 @@
 
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
-import { STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
+import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, ' +
@@ -83,6 +83,10 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   lines.push('');
   lines.push('> Third-party tool. Not affiliated with OpenAI.');
   lines.push('');
+  if (envelope.mode === 'mock') {
+    lines.push(`> **${MOCK_BANNER_HEADLINE}** — ${MOCK_BANNER_DETAIL}`);
+    lines.push('');
+  }
   lines.push(`**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`);
   lines.push('');
   for (const reason of envelope.verdict.reasons) lines.push(`- ${reason}`);
