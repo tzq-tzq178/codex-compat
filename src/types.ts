@@ -155,6 +155,20 @@ export interface FixtureFile {
 /* Assertions & report                                                 */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Why an assertion was skipped.
+ *
+ * `not-applicable` — the conditional check's precondition never occurred, so
+ * there was nothing to look at (a healthy endpoint never sends
+ * `response.failed`, so "the failed terminal event is well formed" has no
+ * event). Honest bookkeeping; it cannot block anything.
+ *
+ * `unverified` — the check *should* have produced a verdict and could not,
+ * which means a linkage was never proven: "we could not look" is not "it
+ * works". At least one of these means the run has not earned the top rung.
+ */
+export type SkipKind = 'not-applicable' | 'unverified';
+
 export interface AssertionResult {
   id: string;
   level: Level;
@@ -175,6 +189,14 @@ export interface AssertionResult {
    * pattern-matching the human-readable `actual` text.
    */
   httpStatus?: number;
+  /**
+   * Which kind of skip this is, present only when `status` is `skip`.
+   *
+   * Defaults to `not-applicable` at the collector, so a call site that says
+   * nothing is never silently promoted into a blocker; the sites that can leave
+   * a linkage unproven say `unverified` explicitly.
+   */
+  skipKind?: SkipKind;
 }
 
 export interface ScenarioResult {

@@ -86,6 +86,15 @@ of defect a 200 response cannot show you, and the suggested fix
 `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` is reported with `applies to: vLLM, SGLang, LiteLLM, one-api, new-api,
 self-hosted gateway`.
 
+> **Attribution correction (0.1.3).** The `400` above was produced by `codex-compat` 0.1.2, whose continuation
+> leg sent the fixture's template `previous_response_id` (`resp_fixture_0001`) instead of the response id the
+> first leg had really created — an id no gateway ever issued. The status code, the byte count, the gateway's
+> log line and the `D-STATEFUL-CONTINUE` failure are reported exactly as observed, but they are evidence about
+> the **tool**, not about this gateway's stateful support: the request never referenced a response that existed.
+> 0.1.3 injects the first leg's real `response.id` and `call_id` into both continuation legs, so this row has to
+> be re-measured before it is read as a property of the gateway. The stateless-replay result
+> (`D-STATELESS-CONTINUE`, PASS) is unaffected: it never depended on an id the fixture could not supply.
+
 ## The real Codex CLI smoke
 
 `--codex-smoke` drove two sessions; both are recorded below without any key or secret in the record.
@@ -117,9 +126,11 @@ suite's scenarios `c` and `d` exercise.
 
 **Retry and degradation record.** No retry, no fallback and no degradation was observed: the gateway log
 shows the CLI's own requests answering `200` (no `400` in that window), and the CLI's log store holds one turn.
-The gateway's `previous_response_id` limitation did not touch this session because the CLI's follow-up turn
-did not reference a previous response id. That is the honest reading: the stateful path is broken on the
-gateway's side, and the client fell back to replaying the input without announcing it.
+Scenario d's `previous_response_id` failure did not touch this session, because the CLI's follow-up turn never
+referenced a previous response id — and, as the attribution correction above records, that failure came from the
+tool sending a template id rather than from the gateway. That is the honest reading: whether this gateway can
+continue a response statefully is **not established by this run**, and the client replayed the input without
+announcing it.
 
 ## The defect this run found (in this tool, not in the gateway)
 

@@ -216,6 +216,9 @@ node dist/cli.js check \
   `D-STATEFUL-CONTINUE`：带 `previous_response_id` 的后续回合被 HTTP 400 拒掉（`Previous response with id … not
   found`、`No fallback was attempted`）。硬依赖服务端状态的客户端会在工具往返的第二轮断掉，愿意重放整个 `input`
   数组的不会 —— 判定能留在 `CODEX-READY`，正是因为 CLI 重放了输入而不是失败。这类缺陷，200 看不见。
+  **归因修正（0.1.3）**：这一行的 `400` 是 `codex-compat` 0.1.2 把 fixture 的模板 id 当成 `previous_response_id`
+  发出去造成的，**不能**用来说明这个网关不支持状态续接 —— 案例文档里有完整修正说明，这一行从 0.1.3 起重新测。
+  结论仍然立在失败的**形状**上：第二轮断掉，一次 `curl` 看不见。
 
 一份真实报告也是 58 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 

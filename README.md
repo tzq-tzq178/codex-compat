@@ -404,6 +404,11 @@ node dist/cli.js check \
   attempted`). A client that hard-requires server-side state breaks on the second round of a tool round trip;
   one that replays the whole `input` array does not, which is why the verdict stayed `CODEX-READY` — the CLI
   replayed the input instead of failing. That is the defect class a 200 cannot show you.
+  **Attribution (0.1.3):** this row's `400` was produced by `codex-compat` 0.1.2 sending the fixture's template
+  `previous_response_id` instead of the response id the first leg had created, so it does **not** show that this
+  gateway lacks stateful support — the case file carries the full correction, and the row is re-measured from
+  0.1.3 on. The lesson rests on the shape of the failure, not on that one id: a broken second round trip is
+  invisible to a single `curl`.
 
 A report is also the only way the 58 assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.

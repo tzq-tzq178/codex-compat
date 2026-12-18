@@ -254,9 +254,23 @@ function finish(id: ScenarioId, title: string, collector: AssertionCollector, st
 }
 
 /** Helper: track which assertion ids one sub-run produced. */
-function slice(collector: AssertionCollector, from: number): { failed: boolean; ids: string[] } {
+function slice(collector: AssertionCollector, from: number): { failed: boolean; skipped: boolean; ids: string[] } {
   const produced = collector.all.slice(from);
-  return { failed: produced.some((result) => result.status === 'fail' && result.level === 'critical'), ids: produced.map((result) => result.id) };
+  return {
+    failed: produced.some((result) => result.status === 'fail' && result.level === 'critical'),
+    // A sub-run that evaluated nothing is not a pass: for scenario d that means
+    // the continuation could not be linked to a real first leg, and a `pass` row
+    // would claim the style worked.
+    skipped: produced.length > 0 && produced.every((result) => result.status === 'skip'),
+    ids: produced.map((result) => result.id),
+  };
+}
+
+/** How one sub-mode row of scenario d reads. */
+function modeStatus(run: { failed: boolean; skipped: boolean }): ScenarioModeResult['status'] {
+  if (run.failed) return 'fail';
+  if (run.skipped) return 'skip';
+  return 'pass';
 }
 
 /* ------------------------------------------------------------------ */
@@ -703,42 +717,70 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   if (!leg1Call) {
     collector.fail('D-STATELESS-INPUT-ECHO', 'the first leg produced no call_id, so no continuation can be linked', summarizeToolCalls(leg1Facts));
     for (const id of ['D-STATEFUL-CONTINUE', 'D-STATELESS-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-AT-LEAST-ONE-CONTINUATION'] as const) {
-      collector.skip(id, 'the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)');
+      collector.skip(id, 'the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)', 'unverified');
     }
     collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
+    /*
+     * Both style rows are recorded even though neither was attempted: an omitted
+     * row reads as "scenario d has no continuation data", which is exactly the
+     * kind of silence this scenario exists to avoid.
+     */
+    modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: 'skip', assertionIds: [] });
+    modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
     return finish('d', definition.title, collector, started, context, modes);
   }
-  const expectedCallId = leg1Call.callId as string;
+  /*
+   * The ids the continuation legs must carry.
+   *
+   * The first leg is the only source of truth for them: whatever the fixture's
+   * placeholders say, a continuation has to reference the response and the tool
+   * call this run actually created.
+   */
+  const callId = leg1Call.callId as string;
+  const itemId = typeof leg1Call.itemId === 'string' && leg1Call.itemId.length > 0 ? leg1Call.itemId : undefined;
+  const responseId = terminalResponseId(leg1);
 
   // Style 1: previous_response_id.
   const beforeStateful = collector.all.length;
-  try {
-    const capture = await postStream(context, stateful, 'scenario-d/stateful');
-    collector.tagHttpStatus(beforeStateful, capture.status);
-    const answer = answerText(capture);
-    const ok = is2xx(capture) && answer !== null && answer.trim().length > 0;
-    if (ok) collector.pass('D-STATEFUL-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
-    else collector.fail('D-STATEFUL-CONTINUE', `HTTP ${capture.status ?? 'no response'}; no usable second answer`, evidenceFor(capture));
+  if (responseId === undefined) {
+    // Nothing to continue from. Sending the fixture's placeholder here is what
+    // produced both false readings this scenario used to give: a 400 from a
+    // strict gateway read as "no stateful support", a 200 from a lenient one
+    // read as support. An unlinkable continuation is unverified, not a pass.
+    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT'] as const) {
+      collector.skip(id, 'the first leg returned no response id, so previous_response_id could not be linked to a real response', 'unverified');
+    }
+  } else {
+    try {
+      const capture = await postStream(context, stateful, 'scenario-d/stateful', { callId, itemId, previousResponseId: responseId });
+      collector.tagHttpStatus(beforeStateful, capture.status);
+      const answer = answerText(capture);
+      const ok = is2xx(capture) && answer !== null && answer.trim().length > 0;
+      if (ok) collector.pass('D-STATEFUL-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
+      else collector.fail('D-STATEFUL-CONTINUE', `HTTP ${capture.status ?? 'no response'}; no usable second answer`, evidenceFor(capture));
 
-    const envelope = terminalEnvelope(capture);
-    if (typeof envelope?.previous_response_id === 'string' && envelope.previous_response_id.length > 0) collector.pass('D-STATEFUL-PREVIOUS-ID-ECHOED', `previous_response_id="${envelope.previous_response_id}"`);
-    else collector.warn('D-STATEFUL-PREVIOUS-ID-ECHOED', 'the response does not echo previous_response_id', 'optional, but it is what makes a link bug diagnosable');
+      const envelope = terminalEnvelope(capture);
+      const echoed = typeof envelope?.previous_response_id === 'string' && envelope.previous_response_id.length > 0 ? envelope.previous_response_id : null;
+      if (echoed === responseId) collector.pass('D-STATEFUL-PREVIOUS-ID-ECHOED', `previous_response_id="${echoed}" is the response id this run sent`);
+      else if (echoed !== null) collector.fail('D-STATEFUL-PREVIOUS-ID-ECHOED', `the response echoed previous_response_id="${echoed}" instead of the id sent (${responseId})`, 'the continuation was linked to a different response than the one this run created');
+      else collector.warn('D-STATEFUL-PREVIOUS-ID-ECHOED', 'the response does not echo previous_response_id', 'optional, but it is what makes a link bug diagnosable');
 
-    const consumed = consumedCallIds(capture);
-    if (consumed.includes(expectedCallId)) collector.pass('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects the tool output for ${expectedCallId}`);
-    else if (consumed.length > 0) collector.warn('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects ${consumed.join(', ')} but not the call_id sent (${expectedCallId})`, 'the wrong output was paired with the tool call');
-    else collector.skip('D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'the endpoint signalled no tool-output consumption, so consumption could not be proven; only acceptance was checked');
-  } catch (error) {
-    const reason = describeRunnerError(error);
-    collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason);
+      const consumed = consumedCallIds(capture);
+      if (consumed.includes(callId)) collector.pass('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects the tool output for ${callId}`);
+      else if (consumed.length > 0) collector.warn('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects ${consumed.join(', ')} but not the call_id sent (${callId})`, 'the wrong output was paired with the tool call');
+      else collector.skip('D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'the endpoint signalled no tool-output consumption, so consumption could not be proven; only acceptance was checked', 'unverified');
+    } catch (error) {
+      const reason = describeRunnerError(error);
+      collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason);
+    }
   }
   const statefulRun = slice(collector, beforeStateful);
-  modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: statefulRun.failed ? 'fail' : 'pass', assertionIds: statefulRun.ids });
+  modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: modeStatus(statefulRun), assertionIds: statefulRun.ids });
 
   // Style 2: stateless replay of the full input array.
   const beforeStateless = collector.all.length;
   try {
-    const capture = await postStream(context, stateless, 'scenario-d/stateless');
+    const capture = await postStream(context, stateless, 'scenario-d/stateless', { callId, itemId });
     collector.tagHttpStatus(beforeStateless, capture.status);
     const answer = answerText(capture);
     const ok = is2xx(capture) && answer !== null && answer.trim().length > 0;
@@ -746,15 +788,15 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     else collector.fail('D-STATELESS-CONTINUE', `HTTP ${capture.status ?? 'no response'}; no usable second answer`, evidenceFor(capture), { fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED' });
 
     const consumed = consumedCallIds(capture);
-    if (consumed.includes(expectedCallId)) collector.pass('D-STATELESS-INPUT-ECHO', `the replayed function_call_output was consumed for ${expectedCallId}`);
-    else if (consumed.length > 0) collector.fail('D-STATELESS-INPUT-ECHO', `the replay was answered using ${consumed.join(', ')} instead of the replayed call_id (${expectedCallId})`, 'the linkage between function_call and function_call_output did not survive the replay');
-    else collector.skip('D-STATELESS-INPUT-ECHO', 'the endpoint signalled no consumption of the replayed call_id');
+    if (consumed.includes(callId)) collector.pass('D-STATELESS-INPUT-ECHO', `the replayed function_call_output was consumed for ${callId}`);
+    else if (consumed.length > 0) collector.fail('D-STATELESS-INPUT-ECHO', `the replay was answered using ${consumed.join(', ')} instead of the replayed call_id (${callId})`, 'the linkage between function_call and function_call_output did not survive the replay');
+    else collector.skip('D-STATELESS-INPUT-ECHO', 'the endpoint signalled no consumption of the replayed call_id', 'unverified');
   } catch (error) {
     const reason = describeRunnerError(error);
     collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason);
   }
   const statelessRun = slice(collector, beforeStateless);
-  modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: statelessRun.failed ? 'fail' : 'pass', assertionIds: statelessRun.ids });
+  modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: modeStatus(statelessRun), assertionIds: statelessRun.ids });
 
   const statefulResult = collector.all.find((result) => result.id === 'D-STATEFUL-CONTINUE');
   const statelessResult = collector.all.find((result) => result.id === 'D-STATELESS-CONTINUE');
@@ -894,12 +936,12 @@ async function postJson(context: ScenarioContext, trace: FixtureScenario, label:
   return capture;
 }
 
-async function postStream(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
+async function postStream(context: ScenarioContext, trace: FixtureScenario, label: string, ids?: ContinuationIds): Promise<HttpCapture> {
   const capture = await context.runner.post({
     method: 'POST',
     url: context.endpoint,
     headers: headersFor(context, trace),
-    body: requestBodyFor(context, trace),
+    body: requestBodyFor(context, trace, ids),
     label,
     stream: true,
     includeRawSnippets: context.includeRawSnippets,
@@ -912,18 +954,68 @@ async function postStream(context: ScenarioContext, trace: FixtureScenario, labe
 /**
  * The body actually put on the wire.
  *
- * The model is forced to the run's model so a fixture cannot pin one, and in
- * mock mode the trace name is added as a routing hint. Existing fixture
- * metadata is preserved rather than replaced.
+ * The model is forced to the run's model so a fixture cannot pin one, continuation
+ * legs get the first leg's real ids injected (`ids`), and in mock mode the trace
+ * name is added as a routing hint. Existing fixture metadata is preserved rather
+ * than replaced.
  */
-function requestBodyFor(context: ScenarioContext, trace: FixtureScenario): Record<string, unknown> {
+function requestBodyFor(context: ScenarioContext, trace: FixtureScenario, ids?: ContinuationIds): Record<string, unknown> {
   const body: Record<string, unknown> = { ...trace['request-body'], model: context.model };
+  if (ids) injectRealIds(body, ids);
   if (!context.mock) return body;
   const existing =
     typeof body['metadata'] === 'object' && body['metadata'] !== null
       ? (body['metadata'] as Record<string, unknown>)
       : {};
   return { ...body, metadata: { ...existing, trace: trace.name } };
+}
+
+/**
+ * Ids the first leg really produced, carried into the continuation legs.
+ *
+ * A fixture is a template. Its `resp_fixture_*` / `call_fixture_*` values are
+ * placeholders, and a request that sends them to a real gateway asks it to
+ * continue from a response that never existed: a strict gateway answers 400 —
+ * which this tool used to report as "no stateful continuation" — and a lenient
+ * one answers 200 — which it used to report as support. The linkage evidence
+ * was about the fixture either way, so the real ids are injected at send time and
+ * the files on disk keep their placeholders.
+ */
+interface ContinuationIds {
+  callId: string;
+  /** Item id of the first leg's function_call, when it carried one. */
+  itemId?: string;
+  /** Real `response.id` from the first leg. Stateful continuations need it. */
+  previousResponseId?: string;
+}
+
+/** The `id` of the response the terminal event closed, when it carried one. */
+function terminalResponseId(capture: HttpCapture): string | undefined {
+  const envelope = terminalEnvelope(capture);
+  const id = envelope?.id;
+  return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+/** Replace the fixture's placeholder ids with the real ones, on the copy being sent. */
+function injectRealIds(body: Record<string, unknown>, ids: ContinuationIds): void {
+  if (ids.previousResponseId !== undefined && typeof body['previous_response_id'] === 'string') {
+    body['previous_response_id'] = ids.previousResponseId;
+  }
+  const input = body['input'];
+  if (!Array.isArray(input)) return;
+  // Copied, not written through: the array and its items are shared with the
+  // parsed fixture, so mutating them would leak into the next scenario's request.
+  const cloned: unknown[] = input.map((entry) => (typeof entry === 'object' && entry !== null ? { ...(entry as Record<string, unknown>) } : entry));
+  body['input'] = cloned;
+  for (const entry of cloned) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const item = entry as Record<string, unknown>;
+    if (item['type'] === 'function_call_output') item['call_id'] = ids.callId;
+    else if (item['type'] === 'function_call') {
+      item['call_id'] = ids.callId;
+      if (ids.itemId !== undefined) item['id'] = ids.itemId;
+    }
+  }
 }
 
 function headersFor(context: ScenarioContext, trace: FixtureScenario): Record<string, string> {

@@ -1,5 +1,5 @@
 import { CHECK_REGISTRY, type CheckId } from './registry.js';
-import type { AssertionResult, Level, Status } from '../types.js';
+import type { AssertionResult, Level, SkipKind, Status } from '../types.js';
 
 /**
  * The assertion collector: the only place where a scenario's observations become
@@ -35,6 +35,7 @@ export class AssertionCollector {
     };
     const fixId = override?.fixId ?? def.fixId;
     if (fixId) result.fixId = fixId;
+    if (override?.skipKind) result.skipKind = override.skipKind;
     return result;
   }
 
@@ -50,8 +51,16 @@ export class AssertionCollector {
     this.results.push(this.resolve(id, 'fail', actual, evidence, override));
   }
 
-  skip(id: CheckId, reason: string): void {
-    this.results.push(this.resolve(id, 'skip', 'not applicable', reason));
+  /**
+   * Records an assertion that produced no verdict.
+   *
+   * `kind` separates two situations that used to read identically: a check whose
+   * precondition never occurred (`not-applicable`), and a check that should have
+   * produced a verdict and could not (`unverified`). Only the second is a hole
+   * in coverage — see `types.ts` for why the distinction exists.
+   */
+  skip(id: CheckId, reason: string, kind: SkipKind = 'not-applicable'): void {
+    this.results.push(this.resolve(id, 'skip', kind === 'unverified' ? 'not verified' : 'not applicable', reason, { skipKind: kind }));
   }
 
   /** Conditional helper: expects a boolean, fails with the given evidence. */
