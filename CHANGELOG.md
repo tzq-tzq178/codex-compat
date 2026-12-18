@@ -50,8 +50,10 @@ released version with evidence in the repository.
 - `docs/release-checklist.md`: the placeholder table at the time of writing, the replacement recipe for
   each decision (B1 npm scope, B2 GitHub owner), the commands to run before pushing, the release steps
   that wait for Bob, and the list of claims that must stay unverified until a real run exists.
-- Both READMEs carry a preview block at the top and a **Tested endpoints** table that stays empty until a
-  real report arrives (`README.zh-CN.md`: 预览块 + 已测端点表). The collection path is
+- Both READMEs carry a preview block at the top and a **Tested endpoints** table
+  (`README.zh-CN.md`: 预览块 + 已测端点表). It started empty and now carries the first two real rows from
+  2026-12-18: a public streaming-only gateway → `NOT-READY`, a loopback proxy to a hosted model →
+  `RESPONSES-COMPATIBLE`. The collection path is
   `.github/ISSUE_TEMPLATE/endpoint-report.yml`, which asks for redacted JSON and never for a hostname.
 - `docs/release-checklist.md` records what the published tarball actually contains, measured with
   `npm pack --dry-run`: 29 entries, roughly 456 kB packed / 1.70 MB unpacked at the time of writing —
@@ -144,9 +146,11 @@ released version with evidence in the repository.
   real endpoint is recorded in this repository, so the verdict levels
   CODEX-SMOKE-TESTED and CODEX-READY have not been produced by any run committed
   here.
-- A real-endpoint run with a maintainer-supplied key, published as a redacted
-  report. Every positive verdict currently committed under `examples/` comes from
-  the bundled mock endpoint; none of them is evidence about a real gateway.
+- A passing public-gateway run. The first real-endpoint runs happened on 2026-12-18: a public
+  streaming-only gateway returned HTTP 400 `stream_required` on the non-streaming scenario and was
+  recorded as `NOT-READY`; a loopback proxy to a hosted model reached `RESPONSES-COMPATIBLE` with one
+  warning. The redacted reports stay in the maintainer's local `reports/` folder and are not committed;
+  every positive verdict committed under `examples/` still comes from the bundled mock endpoint.
 - npm publication as `codex-compat-cli` 0.1.0. The package has not been published.
 - The GitHub Release for v0.1.0. No release has been tagged or published.
 

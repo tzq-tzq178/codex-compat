@@ -109,8 +109,9 @@ belongs to Bob's machine, not to the repository.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
-- Push the repository, wait for CI to go green **on GitHub** (the workflow has never run there — see
-  §4), then tag and publish.
+- Push the repository, wait for CI to go green **on GitHub** (the first push on 2026-12-18 ran verify on
+  Node 20 and Node 22, the frozen acceptance paths and the release gate — all green; see §4), then tag and
+  publish.
 - GitHub Release notes come from this CHANGELOG's `[Unreleased]` section, with the `Pending` paragraph
   kept intact.
 
@@ -139,16 +140,19 @@ than trusting it — `files` in `package.json` is the authority.
 These are the sentences that make the project credible, and every one of them is a claim a real run
 would replace. None may be softened into a success:
 
-- The real endpoint run has **not** happened: no assertion has met a real gateway, and the
-  tested-endpoints table in both READMEs is empty on purpose.
+- The real-endpoint run has **happened once** (2026-12-18) and did not pass: a public streaming-only gateway
+  answered the non-streaming scenario with HTTP 400 `stream_required` → `NOT-READY`; a loopback proxy in
+  front of a hosted model → `RESPONSES-COMPATIBLE` with one warning. Both rows are in the tested-endpoints
+  table of both READMEs; the redacted JSON stays local (`reports/` is git-ignored). No public gateway has
+  passed, and none may be described as having passed.
 - The real Codex CLI smoke run has **not** happened: `codex-smoke` is exercised against stub executables
   in tests only.
-- CI has **not** run on GitHub: the workflow is committed and validated locally, and its badge is not
-  evidence of anything yet.
-- The third job and the tarball gate are new: the `release-gate` job and `npm run check:pack` have been run
-  locally only (2026-12-18) — see §3 for the tarball numbers the gate prints. Neither has ever run on GitHub's
-  runners, so a green check there still has to be earned rather than assumed. The gate itself is honest about what
-  it cannot know: it fails with exit `2` when npm returns no file list, instead of passing as if it had checked.
+- CI has **run on GitHub**: the first push (2026-12-18) turned verify (Node 20), verify (Node 22), frozen
+  acceptance paths and release-gate green. The badge is evidence for that commit only.
+- The third job and the tarball gate are new: the `release-gate` job (`check:placeholders` → `build` →
+  `check:pack`) ran on GitHub's runners for that push and passed; `npm run check:pack` was also exercised in
+  reverse locally (a deliberately broken copy exits 1). The gate itself is honest about what it cannot know:
+  it fails with exit `2` when npm returns no file list, instead of passing as if it had checked.
 - `CHANGELOG.md` keeps its `Pending` paragraph until a released version carries evidence.
 - The verdict ceiling (`CODEX-READY` is never printed by a wire-only run) is a design promise, not a
   limitation to relax for a nicer-looking result.

@@ -16,9 +16,11 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版本（0.1.0）—— 尚未测过真实网关。** 下面的一切都是离线产物：内置假端点、测试套件、`examples/` 里的示例报告。
-> 它还没跑过真实网关，真实 Codex CLI 冒烟没做，GitHub 上的 CI 也从没跑过。[已测端点](#已测端点)表是空的，
-> 这是故意的。你要是有一个真实网关，一份脱敏报告就是你能给的最有用的东西。
+> **预览版本（0.1.0）—— 已实测 1 个真实网关，结果是 `NOT-READY`。** 内置假端点、测试套件、`examples/` 里的示例报告
+> 仍是离线产物。首次公网网关实测时，非流式场景收到了 HTTP 400 `stream_required`，所以[已测端点](#已测端点)表不再留空，
+> 而是如实记下结果。真实 Codex CLI 冒烟仍然没做，`CODEX-SMOKE-TESTED` 与 `CODEX-READY` 仍属于"已实现但未演练"；
+> GitHub Actions 上的 CI 已经为本次发布的代码真正跑过。你要是有一个能通过（或失败得不一样）的真实网关，一份脱敏报告
+> 就是你能给的最有用的东西。
 
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
 
@@ -148,8 +150,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 也不涉及：工具实际执行、只有坏服务器才会产生的流形状、单轮以外的状态续接、长上下文/截断/延迟/成本、对别人端点的鉴权与限流、
 以及 Responses 之外的一切（Chat Completions、embeddings、Realtime）。
 
-完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的未验证项也写在里面：**这里没有任何真实端点实测记录，
-`--codex-smoke` 这条路径也从未被驱动过**，所以最上面两档属于"已实现但未演练"。
+完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的未验证项也写在里面：**已实测 1 个公网网关并停在
+`NOT-READY`（见[已测端点](#已测端点)），`--codex-smoke` 这条路径从未被驱动过**，所以最上面两档属于"已实现但未演练"。
 
 ## 与其他工具的区别
 
@@ -163,18 +165,26 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
   `openai:codex-sdk` provider。它的模型是"提示词 + 提供商 + 测试 + 断言"的评测套件，评判回答内容与行为；我在它的
   OpenAI/Codex provider 文档里**没有**找到端点方言一致性判定的功能（此为"未见"，不等于"不存在"）。
 - **命名提醒**：npm 上的非 scoped 名字 `codex-compat` 已于 2026-10-18 被另一个无关项目占用（Codex 多代理请求的本地改写代理，
-  [registry](https://registry.npmjs.org/codex-compat)），因此本包以 scoped 名字发布。它的
+  [registry](https://registry.npmjs.org/codex-compat)），因此本包以非 scoped 名字 `codex-compat-cli` 发布。它的
   [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) 对源码是 MIT，但有一处例外：融合文档
   `config/prompts/deepseek-codex.md` 含第三方文本、不在该授权范围内——所以只写 "MIT" 是不准确的概括。
 
 ## 已测端点
 
-故意留空：还没有任何网关跑过真实端点，所以这里没有任何诚实的东西可写。这张表由
-[端点报告模板](.github/ISSUE_TEMPLATE/endpoint-report.yml) 填起来——只收脱敏 JSON，从不写主机名。
+这张表故意保持很短：只放维护者跑过的脱敏证据，从不写主机名，原始 JSON 留在仓库之外。它由
+[端点报告模板](.github/ISSUE_TEMPLATE/endpoint-report.yml) 填起来——只收脱敏 JSON。
 
 | 端点类型 | 网关 | 网关版本 | codex-compat | 日期 | 判定 |
 | --- | --- | --- | --- | --- | --- |
-| _暂无_ | | | | | |
+| 公网主机 | 其他（仅支持流式的 Responses 网关） | — | 0.1.0 | 2026-12-18 | `NOT-READY` |
+| 本机回环代理 | 回环代理后面的 OpenAI 兼容云网关 | — | 0.1.0 | 2026-12-18 | `RESPONSES-COMPATIBLE` |
+
+- **公网主机行**：该网关只接受 `stream: true`；非流式场景（`a`）收到 HTTP 400 `stream_required`，导致
+  `A-HTTP-STATUS`、`A-JSON-ENVELOPE`、`A-OUTPUT-ITEM-TYPE` 失败。`b`（流式文本）、`d`（工具往返）、`e`（错误形状）
+  通过；`c`（工具调用）也失败，未产出 `function_call` 项；另有 1 条 warning（`D-STATEFUL-CONTINUE`）。这不是通过，
+  也不是认证——只是"只支持流式的网关"在一个同时会发 `stream: false` 的客户端眼里的样子。
+- **本机回环行**：经由托管模型前面的回环代理测得，五个场景全过，判定 `RESPONSES-COMPATIBLE`，带 1 条 warning
+  （`D-STATEFUL-CONTINUE`）。回环端点不是公网网关，列在这里只为完整。
 
 一份真实报告也是 58 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 

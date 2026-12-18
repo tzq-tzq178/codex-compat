@@ -19,11 +19,13 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview release (0.1.0) — no real gateway has been tested yet.** Everything below was produced offline: the
-> bundled fake endpoint, the test suite, and the sample reports in `examples/`. The tool has not met a
-> real gateway, the real Codex CLI smoke run has not happened, and CI has never run on GitHub. The
-> [tested-endpoints table](#tested-endpoints) is empty on purpose. One redacted report from a real
-> gateway is the most useful thing you can send.
+> **Preview release (0.1.0) — one real gateway has been tested, and it came back `NOT-READY`.** The bundled
+> fake endpoint, the test suite and the samples in `examples/` below are still offline artefacts. The first
+> public gateway run answered HTTP 400 `stream_required` to the non-streaming scenario, so the
+> [tested-endpoints table](#tested-endpoints) carries honest rows instead of staying empty. The real Codex
+> CLI smoke run has still not happened, so `CODEX-SMOKE-TESTED` and `CODEX-READY` remain unexercised. CI has
+> run on GitHub Actions for the published tree. One redacted report from a gateway that passes — or fails
+> differently — is the most useful thing you can send.
 
 ![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
 
@@ -266,8 +268,9 @@ establish that the Codex CLI completes a session (that needs `--codex-smoke`), a
 - anything that is not the Responses API: Chat Completions, embeddings and Realtime are out of scope.
 
 The full list, plus the gaps specific to this checkout, is in [docs/limitations.md](docs/limitations.md).
-The short version of the second one: no real endpoint has been tested here, and the `--codex-smoke` path has
-never been driven, so the top two verdict rungs are implemented-but-unexercised until someone runs them.
+The short version of the second one: one public gateway has been tested here and stopped at `NOT-READY` (see
+[Tested endpoints](#tested-endpoints)), and the `--codex-smoke` path has never been driven, so the top two
+verdict rungs are implemented-but-unexercised until someone runs them.
 
 ## How this compares
 
@@ -303,20 +306,31 @@ non-mock target).
 **A naming note.** The unscoped npm name `codex-compat` was taken on 2026-10-18 by an unrelated project — a
 local cross-provider rewrite proxy for Codex multi-agent requests
 ([registry](https://registry.npmjs.org/codex-compat),
-[DefetC/codex-compat](https://github.com/DefetC/codex-compat)) — which is why this package is named with a
-scope. Its [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) is MIT for the source, with one
-carve-out: the fused prompt document `config/prompts/deepseek-codex.md` carries third-party text and is excluded
-from the grant, so "MIT" alone would be the wrong summary of it.
+[DefetC/codex-compat](https://github.com/DefetC/codex-compat)) — which is why this package ships as the
+unscoped name `codex-compat-cli`. Its [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) is MIT
+for the source, with one carve-out: the fused prompt document `config/prompts/deepseek-codex.md` carries
+third-party text and is excluded from the grant, so "MIT" alone would be the wrong summary of it.
 
 ## Tested endpoints
 
-Empty on purpose. No gateway has been run against a real endpoint yet, so there is nothing honest to put
-in this table; it fills in from [endpoint reports](.github/ISSUE_TEMPLATE/endpoint-report.yml) — redacted
-JSON only, and the host is never named.
+The table stays short on purpose: only redacted, maintainer-run evidence goes here, the host is never
+named, and the raw JSON stays outside the repository. It fills in from
+[endpoint reports](.github/ISSUE_TEMPLATE/endpoint-report.yml) — redacted JSON only.
 
 | Endpoint class | Gateway | Gateway version | codex-compat | Date | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| _(none yet)_ | | | | | |
+| public host | other (streaming-only Responses gateway) | — | 0.1.0 | 2026-12-18 | `NOT-READY` |
+| localhost loopback proxy | OpenAI-compatible cloud gateway behind a loopback proxy | — | 0.1.0 | 2026-12-18 | `RESPONSES-COMPATIBLE` |
+
+- **Public host row.** The gateway only accepts `stream: true`; the non-streaming scenario (`a`) was answered
+  with HTTP 400 `stream_required`, failing `A-HTTP-STATUS`, `A-JSON-ENVELOPE` and `A-OUTPUT-ITEM-TYPE`.
+  Scenarios `b` (streaming text), `d` (tool round trip) and `e` (error shapes) passed; `c` (tool call) also
+  failed with no `function_call` item emitted, and one warning (`D-STATEFUL-CONTINUE`) fired. This is not a
+  pass and not a certification — it is what a streaming-only gateway looks like to a client that also sends
+  `stream: false`.
+- **Localhost row.** Measured through a loopback proxy in front of a hosted model: all five scenarios passed
+  with `RESPONSES-COMPATIBLE` and one warning (`D-STATEFUL-CONTINUE`). A loopback endpoint is not a public
+  gateway, so it is listed for completeness only.
 
 A report is also the only way the 58 assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.

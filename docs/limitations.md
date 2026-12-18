@@ -196,9 +196,14 @@ session sets `realCliTested`, but no run of that path is recorded in this reposi
 available to drive, so `CODEX-SMOKE-TESTED` and `CODEX-READY` have never been produced by anything committed
 here. Treat them as implemented-but-unexercised, and treat `--codex-smoke` as the one unverified code path.
 
-**No real endpoint has been tested.** Every result in `examples/` was produced against the bundled mock or the
-loopback test server used by the unit tests. The repository therefore contains no observation of a real
-gateway, and a green mock run is evidence about the checker and the fixture, never about a vendor.
+**Real endpoints have been run once, and the result is not a pass.** Every archived sample under `examples/`
+is still offline: produced against the bundled mock or the loopback test server used by the unit tests, so
+none of them is evidence about a vendor. On 2026-12-18 the tool met its first real gateways and the README
+tested-endpoints table records both runs: a public streaming-only gateway answered the non-streaming scenario
+with HTTP 400 `stream_required` and came back `NOT-READY`; a loopback proxy in front of a hosted model came
+back `RESPONSES-COMPATIBLE` with one warning (`D-STATEFUL-CONTINUE`). The redacted reports stay in the
+maintainer's local `reports/` folder (ignored by git) and are not committed. No public gateway has passed yet,
+and a green run — mock or live — says nothing about model quality.
 
 **The counts in this file describe the bundled fixture.** "38 of 54 assertions passed, 4 warnings, 12 skipped"
 is what the passing mock run produces. A live run has its own counts, because a real endpoint decides which
