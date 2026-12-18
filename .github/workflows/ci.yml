@@ -235,3 +235,34 @@ jobs:
 
       - name: The tarball is the package this repository validated
         run: npm run check:pack
+
+      # A tarball can satisfy every file-level check and still be useless to whoever
+      # installs it. Version 0.1.0 shipped exactly that: the bin's entry-point guard
+      # compared the argv path with Node's resolved module path, npm links the bin as a
+      # symlink, so `npx codex-compat-cli check --mock pass` exited 0 without printing
+      # one character on Linux. No unit test could see it — none of them started the
+      # bin through the link npx uses. So this step packs the tarball, runs it from a
+      # throwaway directory, and refuses an empty answer.
+      - name: npx runs the packaged bin and prints a verdict
+        run: |
+          repo="$PWD"
+          tarball=$(npm pack --silent | tail -n1)
+          echo "tarball: $tarball"
+          work="$(mktemp -d)"
+          cd "$work"
+          code=0
+          out=$(npx --yes --package "$repo/$tarball" codex-compat check --mock pass) || code=$?
+          echo "$out"
+          echo "npx from the tarball => exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the packaged bin must exit 0 on a mock pass, got $code"
+            exit 1
+          fi
+          if [ -z "$(printf '%s' "$out" | tr -d '[:space:]')" ]; then
+            echo "::error::the packaged bin printed nothing — the entry point never ran"
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -q 'RESPONSES-COMPATIBLE'; then
+            echo "::error::the packaged bin printed no verdict"
+            exit 1
+          fi

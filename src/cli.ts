@@ -19,7 +19,7 @@
  */
 
 import { Command } from 'commander';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -893,11 +893,28 @@ async function main(argv: string[]): Promise<number> {
  * would execute a full check run against whatever argv the importer happens to
  * have — and `commander` would then call process.exit on a parse error, killing
  * the host process.
+ *
+ * The comparison has to survive being started through a link. npm installs
+ * `node_modules/.bin/codex-compat` as a **symlink** to this file; the shell hands
+ * the *link* path to Node as argv[1], while Node resolves this module's own URL
+ * through that link. Comparing the two as plain paths therefore says "not the
+ * entry point", main never runs, and `npx codex-compat-cli check --mock pass`
+ * exits 0 printing nothing at all — version 0.1.0 shipped exactly that on Linux.
+ * Comparing realpaths is what makes the `npx` link behave like `node dist/cli.js`.
  */
-const invokedAsEntryPoint =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function invokedAsEntryPoint(entry: string | undefined, moduleUrl: string): boolean {
+  if (entry === undefined) return false;
+  const self = fileURLToPath(moduleUrl);
+  try {
+    return realpathSync(entry) === realpathSync(self);
+  } catch {
+    // A path that cannot be resolved still gets the plain comparison, which is what
+    // this check did before links were considered at all.
+    return resolve(entry) === resolve(self);
+  }
+}
 
-if (invokedAsEntryPoint) {
+if (invokedAsEntryPoint(process.argv[1], import.meta.url)) {
   main(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

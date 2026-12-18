@@ -87,7 +87,7 @@ body:
         so the report can be re-checked with the tool's own schema.
       placeholder: |
         {
-          "tool": { "name": "codex-compat", "version": "0.1.0" },
+          "tool": { "name": "codex-compat", "version": "0.1.1" },
           "verdict": { "level": "RESPONSES-COMPATIBLE", "protocolCeiling": "RESPONSES-COMPATIBLE" },
           "endpoint": { "display": "http://[REDACTED-HOST]/v1/responses", "class": "public" }
         }
@@ -98,8 +98,8 @@ body:
     id: environment
     attributes:
       label: codex-compat version, model, and date
-      description: Optional. Example "codex-compat 0.1.0, model <model-id>, 2026-12-18". Leave empty rather than guessing.
-      placeholder: codex-compat 0.1.0, model gpt-5-codex, 2026-12-18
+      description: Optional. Example "codex-compat 0.1.1, model <model-id>, 2026-12-18". Leave empty rather than guessing.
+      placeholder: codex-compat 0.1.1, model gpt-5-codex, 2026-12-18
     validations:
       required: false
   - type: checkboxes

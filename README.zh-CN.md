@@ -16,11 +16,14 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版本（0.1.0）—— 已实测 1 个真实网关，结果是 `NOT-READY`。** 内置假端点、测试套件、`examples/` 里的示例报告
-> 仍是离线产物。首次公网网关实测时，非流式场景收到了 HTTP 400 `stream_required`，所以[已测端点](#已测端点)表不再留空，
-> 而是如实记下结果。真实 Codex CLI 冒烟仍然没做，`CODEX-SMOKE-TESTED` 与 `CODEX-READY` 仍属于"已实现但未演练"；
-> GitHub Actions 上的 CI 已经为本次发布的代码真正跑过。你要是有一个能通过（或失败得不一样）的真实网关，一份脱敏报告
-> 就是你能给的最有用的东西。
+> **预览版本 —— npm 上是 `0.1.0`，本仓库当前是 `0.1.1` —— 已实测 1 个真实网关，结果是 `NOT-READY`。** `0.1.1` 修的是
+> 已发布的 `0.1.0` 自带的一个缺陷：在 Linux 上 `npx codex-compat-cli` 会静默退出 0、一个字都不打印，因为 bin 的入口判断
+> 拿 npx 启动它时的符号链接路径去比 Node 解析后的模块路径（细节见 CHANGELOG）。修复已提交并通过 CI，等维护者发布后即可
+> 安装；在此之前，装到机器上的 `0.1.0` 在 Linux 上仍有这个 bug，而从 checkout 直接跑 `node dist/cli.js` 没有。
+> 内置假端点、测试套件、`examples/` 里的示例报告仍是离线产物。首次公网网关实测时，非流式场景收到了 HTTP 400
+> `stream_required`，所以[已测端点](#已测端点)表不再留空，而是如实记下结果。真实 Codex CLI 冒烟仍然没做，
+> `CODEX-SMOKE-TESTED` 与 `CODEX-READY` 仍属于"已实现但未演练"；GitHub Actions 上的 CI 已经为本次发布的代码真正跑过。
+> 你要是有一个能通过（或失败得不一样）的真实网关，一份脱敏报告就是你能给的最有用的东西。
 
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
 

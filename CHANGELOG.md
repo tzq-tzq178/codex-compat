@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+**Version in the tree: `0.1.1`** — bumped on 2026-12-18 for the `npx` fix below. It is committed and green in
+CI; it is not on npm yet and no `v0.1.1` tag exists.
+
+### Fixed
+
+- `npx codex-compat-cli …` **printed nothing and exited 0** from a clean directory on Linux. The bin's
+  entry-point guard in `src/cli.ts` compared `resolve(process.argv[1])` with
+  `fileURLToPath(import.meta.url)`, but npm installs `node_modules/.bin/codex-compat` as a **symlink**: the
+  shell hands the link path to Node as `argv[1]` while Node resolves this module's own URL through it, so the
+  two never matched, `main` never ran, and the run exited cleanly without printing a character. `node
+  dist/cli.js` was unaffected, which is why the whole unit suite stayed green while the package npm was
+  actually serving was dead. The guard now compares `realpathSync` on both paths, falling back to the plain
+  comparison when a path cannot be resolved; the module still does not execute itself on import.
+  Regression: `tests/entry.test.ts` starts the entry point through a linked directory (a symlink on POSIX, a
+  junction on Windows) and demands output, a verdict and the exit-code contract. Found on 2026-12-18 against
+  the published `0.1.0`.
+
 ### Added
 
 - `check --baseline <file>`: compares this run against an archived JSON report and reports the direction
@@ -151,8 +168,12 @@ released version with evidence in the repository.
   recorded as `NOT-READY`; a loopback proxy to a hosted model reached `RESPONSES-COMPATIBLE` with one
   warning. The redacted reports stay in the maintainer's local `reports/` folder and are not committed;
   every positive verdict committed under `examples/` still comes from the bundled mock endpoint.
-- npm publication as `codex-compat-cli` 0.1.0. The package has not been published.
-- The GitHub Release for v0.1.0. No release has been tagged or published.
+- npm publication as `codex-compat-cli` 0.1.0 — **done 2026-12-18 05:30:57Z**, recorded in the registry
+  (`https://registry.npmjs.org/codex-compat-cli`, versions `0.0.0-stage` and `0.1.0`).
+- The GitHub Release for v0.1.0 — **done 2026-12-18 05:49:15Z**: tag `v0.1.0` (commit `f6ee160`, also present
+  locally) and the release "codex-compat-cli 0.1.0 (preview)".
+- Publication of `0.1.1` and its tag/release. The version is bumped in this tree and CI-verified; uploading
+  and tagging it wait for the maintainer, exactly as 0.1.0 did.
 
 ## [0.1.0] - 2026-12-18
 

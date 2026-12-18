@@ -9,7 +9,9 @@ calling it a detail.
 These three were the only release-blocking unknowns, and they are settled: the GitHub repository is
 `tzq-tzq178/codex-compat`, the package name is `codex-compat-cli` (the unscoped `codex-compat` is taken on
 npm, and the scope this tree once carried as a placeholder belongs to an unrelated organisation), and the
-first version is `0.1.0`, a preview. Every placeholder is gone from the tree, and one command proves it —
+first version is `0.1.0`, a preview. **That version shipped on 2026-12-18** — npm at 05:30:57Z, tag
+`v0.1.0` on `f6ee160`, GitHub Release at 05:49:15Z — and the tree now carries `0.1.1` for the `npx`
+entry-point fix the CHANGELOG records. Every placeholder is gone from the tree, and one command proves it —
 CI keeps it green:
 
 ```bash
@@ -106,6 +108,12 @@ belongs to Bob's machine, not to the repository.
   against a real gateway yet. `package.json` carries it, the lock follows it, and `src/constants.ts`
   `VERSION` is the single source the report and the archived samples read, so the number cannot drift
   between them.
+- **B7, second step (2026-12-18).** The tree now carries `0.1.1`. `0.1.0` is on npm and shipped the
+  entry-point defect the CHANGELOG's `[Unreleased]` section describes — `npx codex-compat-cli` exited 0
+  printing nothing — so this is the fix, and it is the first version whose tarball is smoke-run through
+  `npx` before anything is uploaded (§4). The same rule holds: `package.json` first, the lock follows,
+  `src/constants.ts` `VERSION` last, and the `npx` demonstration in both READMEs keeps naming `0.1.0`
+  because that is the version it was recorded from.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
@@ -117,7 +125,7 @@ belongs to Bob's machine, not to the repository.
 
 ### What the tarball contains (shape measured 2026-12-18, `npm pack --dry-run`)
 
-30 entries, filename `codex-compat-cli-0.1.0.tgz`, roughly **466 kB packed / 1.73 MB unpacked**. The name
+30 entries, filename `codex-compat-cli-0.1.1.tgz`, roughly **468 kB packed / 1.74 MB unpacked**. The name
 and the version come from `package.json`, so this shape is the state B1 and B7 produce. The exact byte
 counts are deliberately not quoted here: every shipped page moves them, so `npm run check:pack` prints
 the current figures and the table below stays readable.
@@ -147,12 +155,17 @@ would replace. None may be softened into a success:
   passed, and none may be described as having passed.
 - The real Codex CLI smoke run has **not** happened: `codex-smoke` is exercised against stub executables
   in tests only.
-- CI has **run on GitHub**: the first push (2026-12-18) turned verify (Node 20), verify (Node 22), frozen
-  acceptance paths and release-gate green. The badge is evidence for that commit only.
+- CI has **run on GitHub**: two pushes on 2026-12-18 turned verify (Node 20), verify (Node 22), frozen
+  acceptance paths and release-gate green — the second run, id `50283724285`, is the annotation commit
+  `595277c`. The badge is evidence for the commit it sits on, not for anything older.
 - The third job and the tarball gate are new: the `release-gate` job (`check:placeholders` → `build` →
-  `check:pack`) ran on GitHub's runners for that push and passed; `npm run check:pack` was also exercised in
-  reverse locally (a deliberately broken copy exits 1). The gate itself is honest about what it cannot know:
-  it fails with exit `2` when npm returns no file list, instead of passing as if it had checked.
+  `check:pack`) ran on GitHub's runners for those pushes and passed; `npm run check:pack` was also exercised
+  in reverse locally (a deliberately broken copy exits 1). The gate itself is honest about what it cannot
+  know: it fails with exit `2` when npm returns no file list, instead of passing as if it had checked.
+- That job now ends with the step `0.1.0` had no equivalent of: it packs the tarball, runs
+  `npx --package <tarball> codex-compat check --mock pass` from a throwaway directory and refuses an empty
+  answer — a silent exit 0 is exactly how 0.1.0 behaved on Linux. Its first execution on GitHub's runners is
+  the `0.1.1` push; `tests/entry.test.ts` freezes the same shape in the unit suite.
 - `CHANGELOG.md` keeps its `Pending` paragraph until a released version carries evidence.
 - The verdict ceiling (`CODEX-READY` is never printed by a wire-only run) is a design promise, not a
   limitation to relax for a nicer-looking result.

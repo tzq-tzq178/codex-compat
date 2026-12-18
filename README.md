@@ -19,9 +19,14 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview release (0.1.0) — one real gateway has been tested, and it came back `NOT-READY`.** The bundled
-> fake endpoint, the test suite and the samples in `examples/` below are still offline artefacts. The first
-> public gateway run answered HTTP 400 `stream_required` to the non-streaming scenario, so the
+> **Preview release — `0.1.0` is on npm, this tree carries `0.1.1` — one real gateway has been tested, and it
+> came back `NOT-READY`.** `0.1.1` fixes a defect the published `0.1.0` shipped: on Linux, `npx
+> codex-compat-cli` exited 0 printing nothing at all, because the bin's entry-point guard compared the symlink
+> path npx starts it with against Node's resolved module path (the CHANGELOG has the details). It is committed
+> here and CI-verified, and it is uploaded once the maintainer publishes it — until then an installed `0.1.0`
+> still has that bug on Linux, while `node dist/cli.js` from a checkout does not. The bundled fake endpoint,
+> the test suite and the samples in `examples/` below are offline artefacts. The first public gateway run
+> answered HTTP 400 `stream_required` to the non-streaming scenario, so the
 > [tested-endpoints table](#tested-endpoints) carries honest rows instead of staying empty. The real Codex
 > CLI smoke run has still not happened, so `CODEX-SMOKE-TESTED` and `CODEX-READY` remain unexercised. CI has
 > run on GitHub Actions for the published tree. One redacted report from a gateway that passes — or fails

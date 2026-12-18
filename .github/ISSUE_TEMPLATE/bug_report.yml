@@ -42,7 +42,7 @@ body:
     attributes:
       label: codex-compat version
       description: From package.json, from `npm ls codex-compat-cli`, or from the commit SHA you built.
-      placeholder: e.g. 0.1.0 (commit a1b2c3d)
+      placeholder: e.g. 0.1.1 (commit a1b2c3d)
     validations:
       required: true
 
