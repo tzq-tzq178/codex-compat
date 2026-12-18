@@ -60,11 +60,14 @@ describe('the entry point behind a link', () => {
     () => {
       const result = run(linkedPath(), ['check', '--mock', 'pass', '--format', 'terminal']);
 
-      expect(result.stderr).toBe('');
+      // The failing shape was empty output with exit 0, so a non-empty report on stdout is the point.
+      // Progress and notes belong on stderr now (0.1.4 group 4): stdout is the result stream, and
+      // both halves are asserted so a regression that swaps them fails here.
       expect(result.status).toBe(0);
-      // The failing shape was empty output with exit 0, so a non-empty report is the point.
       expect(result.stdout.trim().length).toBeGreaterThan(0);
       expect(result.stdout).toContain('RESPONSES-COMPATIBLE');
+      expect(result.stdout).not.toContain('note:');
+      expect(result.stderr).toContain('note:');
     },
     TIMEOUT,
   );

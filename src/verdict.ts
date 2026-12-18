@@ -298,6 +298,17 @@ export function computeVerdict(input: VerdictInput): Verdict {
    */
   const criticalUnverified = unverifiedSkips.filter((result) => result.level === 'critical').length;
 
+  /**
+   * Critical checks this run never exercised because they did not apply here
+   * (a continuation leg the endpoint cannot build, for example). They are not
+   * failures and they do not block the rung — but "not applicable here" is not
+   * "verified here" either, so BUGHUNT B2 wants the number stated beside the
+   * unverified one instead of left for the reader to add up from skip reasons.
+   */
+  const criticalNotApplicable = collapsed.filter(
+    (result) => result.status === 'skip' && result.skipKind !== 'unverified' && result.level === 'critical',
+  ).length;
+
   /** `--only` measured part of the surface on purpose; it is not a complete pass. */
   const restrictedTo = (input.only?.length ?? 0) > 0;
 
@@ -398,6 +409,12 @@ export function computeVerdict(input: VerdictInput): Verdict {
           : 'all five scenarios executed';
   reasons.push(scenarioNote);
 
+  if (criticalNotApplicable > 0) {
+    reasons.push(
+      `${criticalNotApplicable} critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements`,
+    );
+  }
+
   /**
    * The highest rung the wire-format checks can justify on their own: `NOT-READY`
    * when nothing usable came back, `RESPONSES-COMPATIBLE` otherwise. No amount
@@ -430,6 +447,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
     cliLevel,
     tiers: computeTiers(scenarios, collapsed, realCliTested, source),
     criticalUnverified,
+    criticalNotApplicable,
     duplicateIdRows,
     // `incomplete` and `scenarioNote` were already computed for the reasons list;
     // they are returned as fields as well so that a consumer does not have to

@@ -132,8 +132,11 @@ source map —— 故意保留：一个诊断工具的结论本该可审计）�
 --min-level <level>        判定低于该档位时退出码 1（默认 RESPONSES-COMPATIBLE）
 --baseline <file>          与更早的一份 JSON 报告对比，本次变差则退出码 1
 --format <formats>         terminal（默认）、md、html、json；可重复或用逗号分隔
---out <dir> --out-base <name>   把非终端格式写进目录
+--out <dir> --out-base <name>   把非终端格式写进目录（不给 --out 时终端格式与机读格式都打到 stdout）
 ```
+
+stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 stderr，所以 `check --format json | jq` 拿到的是
+一份完整 JSON 文档。`--quiet` 只压掉终端渲染，不会把你要的 JSON 文档一起吞掉。
 
 其余子命令：`codex-smoke`（探测并驱动一次真实 CLI 会话）、`mock`（手动起假端点）、`fixes`（列出全部修复建议）。
 
@@ -161,6 +164,8 @@ source map —— 故意保留：一个诊断工具的结论本该可审计）�
 `1` 优先于 `2`。一旦确立了 critical 失败，端点就已经被判定过；哪怕之后预算耗尽也仍然退 `1`——报告里会标 `verdict.incomplete: true`，原因写在 `verdict.completenessNote` 里，读者据此知道这次是"跑了一半"。只有"跑了一半、且什么都没确立"的运行才退 `2`。分开是有意的：在流水线里，"端点不兼容"是结论，"工具跑不起来"是基础设施问题。
 
 `--baseline <file>` 可以拿归档的 JSON 报告当基线：报告里会多出 `baseline` 字段，四种格式都会打印变化的断言清单与方向（`regressed` / `improved` / `unchanged` / `mixed`）。"两条修好、三条坏了"会如实写成 `mixed`，不会四舍五入成"没变化"。它只会把退出码往上顶，而且必须是能承载结论的对比：两次运行同档位、本次覆盖完整面、且确实有东西变差，才按已判定的结论退 `1`；拿 `--codex-smoke` 的基线去比纯协议运行会被标成 *不可比*，退出码不受影响。基线缺失、不是 JSON、不是本工具的报告、或 schema 版本不同，都会以退出码 `2` 中止并说明是哪一种。
+
+对比本身还有四条规矩，都是为了说清"到底在比什么"：原本 pass、现在变成 skip 的断言算**变差**（skip 在本工具里就等于"未验证"）；注册表里消失的 id 既不算改善也不算变差；mock 基线与真实运行**根本不可比**（一个描述假端点、一个描述真网关）；两次运行不可比时不再打方向词——变化清单照旧列出，但把"regressed"和"not comparable"摆在一起，读者只会得出错的结论。
 
 ## 安全姿态
 

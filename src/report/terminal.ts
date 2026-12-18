@@ -246,6 +246,9 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   if (envelope.verdict.criticalUnverified > 0) {
     verdictLines.push(`${envelope.verdict.criticalUnverified} critical check(s) this run was meant to grade were not graded`);
   }
+  if (envelope.verdict.criticalNotApplicable > 0) {
+    verdictLines.push(`${envelope.verdict.criticalNotApplicable} critical check(s) did not apply here and are unverified, not satisfied`);
+  }
   for (const line of verdictLines) {
     for (const [index, piece] of wrap(line, width - 10, 0).entries()) {
       lines.push(`${GUTTER}${index === 0 ? '  scope' : '       '} ${piece}`);

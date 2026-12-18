@@ -178,4 +178,24 @@ describe('verdict counts are taken over ids', () => {
     expect(verdict.duplicateIdRows).toBe(0);
     expect(verdict.criticalFailures).toEqual([]);
   });
+
+  it('states how many critical checks did not apply instead of leaving them to be added up (BUGHUNT B2)', () => {
+    const verdict = computeVerdict({
+      scenarios: running(),
+      assertions: [
+        assertion('C-FUNCTION-CALL-ITEM', 'c', 'pass'),
+        assertion('C-TERMINAL-STATE', 'c', 'skip', 'critical', { skipKind: 'not-applicable', actual: 'the stream could not be forced' }),
+        assertion('B-TRUNCATED-STREAM', 'b', 'skip', 'critical', { skipKind: 'not-applicable', actual: 'the trace did not truncate' }),
+        assertion('C-ARGUMENTS-JSON', 'c', 'skip', 'critical', { skipKind: 'unverified', actual: 'the tool call never arrived' }),
+      ],
+      mock: true,
+    });
+
+    // Two critical checks did not apply here and one was meant to be graded and was not. The two
+    // counts have to stay apart: only the second is a hole in the run's own plan, but neither is
+    // evidence that the endpoint satisfies the check.
+    expect(verdict.criticalNotApplicable).toBe(2);
+    expect(verdict.criticalUnverified).toBe(1);
+    expect(verdict.reasons.join(' ')).toContain('2 critical check(s) did not apply to this run');
+  });
 });

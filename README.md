@@ -187,7 +187,7 @@ is documented in [docs/how-it-works.md](docs/how-it-works.md).
 --codex-smoke             also drive one real Codex CLI session and fold it into the verdict
 --dry-run                 print what would be sent, then stop
 --verbose                 print every assertion, not just failures and warnings
---quiet                   print one summary line instead of the full report
+--quiet                   print one summary line instead of the full report (onto stderr in JSON mode)
 ```
 
 Other commands: `codex-smoke` (detect the CLI and drive one real session), `mock` (serve the fake endpoint
@@ -213,7 +213,11 @@ directory's basename.
 
 ## Report formats and exit codes
 
-`--format terminal` (default) prints to stdout; `md`, `html` and `json` are written into `--out <dir>`.
+`--format terminal` (default) prints to stdout, and the machine-readable formats (`md`, `html`, `json`) are
+written into `--out <dir>` when that is given and printed to stdout when it is not. stdout carries the report
+and nothing else: scenario progress, `note:` lines and the `--quiet` summary go to stderr, so
+`check --format json | jq` parses one document. (With `--quiet`, only the terminal rendering is suppressed —
+a requested JSON document is still printed.)
 The JSON document is the complete report and the other renderers work *from* it, so an archived JSON report can
 be re-rendered later without rerunning anything.
 

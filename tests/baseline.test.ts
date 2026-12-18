@@ -28,6 +28,7 @@ function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict
     cliLevel: null,
     tiers: [],
     criticalUnverified: 0,
+    criticalNotApplicable: 0,
     duplicateIdRows: 0,
     incomplete: false,
     completenessNote: 'every scenario completed',
@@ -186,7 +187,10 @@ describe('comparing a run against a baseline', () => {
     expect(comparison.comparable).toBe(false);
     expect(comparison.note).toContain('different rungs');
     expect(comparison.summary).toContain('not comparable');
-    expect(comparison.direction).toBe('regressed');
+    // The level did drop, but a protocol-only run and a smoke-tested run measured different things,
+    // so no direction word is claimed (BUGHUNT B7): the diff below still lists the real changes.
+    expect(comparison.direction).toBe('unchanged');
+    expect(comparison.changed).toEqual([]);
   });
 
   it('says a partial run is partial instead of reading it as a worse endpoint', () => {
@@ -246,5 +250,42 @@ describe('the CLI and --baseline', () => {
 
   it('refuses to run against a baseline it cannot use', async () => {
     await expect(runCli(['check', '--mock', 'pass', '--quiet', '--baseline', join(workDir, 'nope.json')])).rejects.toThrow(BaselineError);
+  });
+});
+
+describe('BUGHUNT B7: a diff has to describe the same experiment', () => {
+  it('counts a check that used to pass and is skipped now as lost coverage, not as neutral', () => {
+    const baseline = readBaseline(writeFile('b7-skip-before.json', renderJson(report('RESPONSES-COMPATIBLE', [['C-TERMINAL-STATE', 'pass']]))));
+    const comparison = compareToBaseline(baseline, report('RESPONSES-COMPATIBLE', [['C-TERMINAL-STATE', 'skip']]));
+
+    expect(comparison.changed).toEqual([
+      { id: 'C-TERMINAL-STATE', name: 'C-TERMINAL-STATE', level: 'critical', from: 'pass', to: 'skip', kind: 'regression' },
+    ]);
+    expect(comparison.summary).toContain('1 worse, 0 better');
+  });
+
+  it('does not turn a vanished id into good news, not even when it was failing before', () => {
+    const baseline = readBaseline(writeFile('b7-vanish-before.json', renderJson(report('NOT-READY', [['A-JSON-ENVELOPE', 'fail'], ['B-CONTENT-TYPE', 'pass']]))));
+    const comparison = compareToBaseline(baseline, report('NOT-READY', [['B-CONTENT-TYPE', 'pass']]));
+
+    const change = comparison.changed.find((entry) => entry.id === 'A-JSON-ENVELOPE');
+    expect(change?.to).toBe('absent');
+    expect(change?.kind).toBe('neutral');
+    expect(comparison.summary).toContain('0 worse, 0 better');
+  });
+
+  it('refuses to claim a direction across a mock baseline and a live run', () => {
+    const baseline = readBaseline(writeFile('b7-mode-before.json', renderJson(report('RESPONSES-COMPATIBLE', [['A-JSON-ENVELOPE', 'pass']]))));
+    const comparison = compareToBaseline(baseline, report('NOT-READY', [['A-JSON-ENVELOPE', 'fail']], { mode: 'live' }));
+
+    expect(comparison.modeComparable).toBe(false);
+    expect(comparison.comparable).toBe(false);
+    // The per-assertion diff is still listed — the facts do not disappear — but the direction word
+    // does, because "regressed" beside "not comparable" is a contradiction.
+    expect(comparison.changed).toHaveLength(1);
+    expect(comparison.changed[0]?.kind).toBe('regression');
+    expect(comparison.direction).toBe('unchanged');
+    expect(comparison.summary).toContain('not comparable');
+    expect(comparison.summary).toContain('built-in fake endpoint');
   });
 });

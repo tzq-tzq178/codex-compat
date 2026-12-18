@@ -122,15 +122,26 @@ export function readBaseline(path: string): BaselineReport {
 
 /** How one assertion moved between the two runs. */
 function classify(from: Status | 'absent', to: Status | 'absent'): 'regression' | 'improvement' | 'neutral' {
+  // Absence is decided first, because "was failing, is gone now" would otherwise match the
+  // fail → not-fail rule below and be reported as an improvement. A vanishing id is a statement
+  // about the registry, not about the endpoint: the check was dropped, not fixed.
+  if (to === 'absent') return 'neutral';
   // A missing assertion is not the same as a passing one: it means the run did not evaluate it at all,
   // so a newly appearing pass is an improvement and a newly appearing failure is a regression.
+  if (from === 'absent') return to === 'pass' || to === 'warn' ? 'improvement' : 'neutral';
   if (to === 'fail' && from !== 'fail') return 'regression';
   if (from === 'fail' && to !== 'fail') return 'improvement';
   if (from === 'pass' && to === 'warn') return 'regression';
   if (from === 'warn' && to === 'pass') return 'improvement';
-  if (to === 'absent') return from === 'fail' ? 'improvement' : 'neutral';
-  if (from === 'absent') return to === 'pass' || to === 'warn' ? 'improvement' : 'neutral';
+  // A check that passed and is skipped now is lost coverage, not a neutral fact: the endpoint is no
+  // longer verified where it was verified before. This tool counts a skip as unverified everywhere
+  // else, so it has to count as worse here too.
+  if (from === 'pass' && to === 'skip') return 'regression';
   return 'neutral';
+}
+
+function describeMode(mode: 'mock' | 'live'): string {
+  return mode === 'mock' ? 'against the built-in fake endpoint (mock)' : 'against a live endpoint';
 }
 
 /**
@@ -142,13 +153,21 @@ function classify(from: Status | 'absent', to: Status | 'absent'): 'regression' 
  */
 export function compareToBaseline(
   baseline: BaselineReport,
-  current: Pick<ReportEnvelope, 'assertions' | 'verdict'>,
+  current: Pick<ReportEnvelope, 'assertions' | 'verdict' | 'mode'>,
 ): BaselineComparison {
   const baselineVerdict: Pick<Verdict, 'level' | 'realCliTested'> = {
     level: baseline.verdict.level,
     realCliTested: baseline.verdict.realCliTested,
   };
-  const { comparable, note } = compareVerdicts(baselineVerdict, current.verdict);
+  const rungs = compareVerdicts(baselineVerdict, current.verdict);
+  // A mock baseline describes the built-in fake endpoint and a live run describes a real gateway. The
+  // assertion ids are the same but the thing being measured is not, so a diff across that line compares
+  // two different experiments; saying so is cheaper than a reader trusting it.
+  const modeComparable = baseline.mode === current.mode;
+  const comparable = rungs.comparable && modeComparable;
+  const note = modeComparable
+    ? rungs.note
+    : `the baseline was recorded ${describeMode(baseline.mode)} and this run ${describeMode(current.mode)}, so the two describe different endpoints`;
 
   const before = new Map(baseline.assertions.map((assertion) => [assertion.id, assertion]));
   const after = new Map(current.assertions.map((assertion) => [assertion.id, assertion]));
@@ -171,7 +190,11 @@ export function compareToBaseline(
   const rankTo = verdictRank(current.verdict.level);
 
   let direction: BaselineComparison['direction'];
-  if (rankTo < rankFrom) direction = 'regressed';
+  if (!comparable) {
+    // No direction word when the two runs do not describe the same thing. "regressed" printed next to
+    // "not comparable" is a contradiction the reader has to resolve, and they resolve it the wrong way.
+    direction = 'unchanged';
+  } else if (rankTo < rankFrom) direction = 'regressed';
   else if (rankTo > rankFrom) direction = 'improved';
   else if (regressions > 0 && improvements === 0) direction = 'regressed';
   else if (improvements > 0 && regressions === 0) direction = 'improved';
@@ -182,7 +205,7 @@ export function compareToBaseline(
   const counts = `${regressions} worse, ${improvements} better`;
   const base = comparable
     ? `${direction}: ${movement}; ${counts}`
-    : `${direction} (${movement}; ${counts}) — ${note}`;
+    : `not comparable: ${movement}; ${counts} — ${note}`;
   // A partial run is not evidence about the endpoint: when scenarios did not execute, part of the diff
   // describes coverage rather than behaviour, and saying so here keeps the reader from reading a
   // smaller run as a worse endpoint.
@@ -195,6 +218,9 @@ export function compareToBaseline(
     baselineToolVersion: baseline.tool.version,
     baselineLevel: baseline.verdict.level,
     currentLevel: current.verdict.level,
+    baselineMode: baseline.mode,
+    currentMode: current.mode,
+    modeComparable,
     comparable,
     note,
     direction,

@@ -215,7 +215,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
     <ul class="reasons">${reasons}</ul>
   </div>
   ${envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}
-  <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}</div>
+  <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}${envelope.verdict.criticalNotApplicable > 0 ? ` · <span class="mono">${envelope.verdict.criticalNotApplicable}</span> critical check(s) not applicable here (unverified)` : ''}</div>
   <table>
     <thead><tr><th>Capability</th><th>Status</th><th>Scenarios</th><th>What it means</th></tr></thead>
     <tbody>${envelope.verdict.tiers

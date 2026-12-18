@@ -206,7 +206,7 @@ different one — "is it worse than the report I archived last month?" — and a
 diffing two lists of assertions. `check --baseline <file>` does that diff:
 `src/report/baseline.ts` reads an earlier JSON report, matches the two assertion sets by id, and returns
 `regressed`, `improved`, `unchanged` or `mixed` together with the per-assertion changes
-(`src/report/baseline.ts:55-186`). Every renderer prints the same block, and the JSON report carries it as
+(`src/report/baseline.ts:124-215`). Every renderer prints the same block, and the JSON report carries it as
 a `baseline` object (`src/report/json.ts`).
 
 Three properties are deliberate. It only raises the exit code, never lowers it, and only when the
@@ -215,3 +215,11 @@ actually be worse. A `mixed` result is never rounded to "no change", because "tw
 one got worse" is not a clean bill of health. And an unusable baseline — missing, not JSON, not one of
 this tool's reports, or written by another schema version — stops the run at exit 2 with the reason
 instead of comparing nothing (`src/cli.ts`, the `--baseline` branch of `commandCheck`).
+
+Four more rules keep the diff honest about what it is comparing (BUGHUNT B7). A check that passed and is
+`skip` now counts as a regression, because a skip means "unverified" everywhere else in this tool and the
+endpoint is no longer verified where it was. An id that vanished from the registry counts as neither better
+nor worse: the check was dropped, not fixed — including the case that used to read as good news, a failing
+id that is simply gone. A mock baseline is never comparable to a live run: the ids match but the endpoint
+does not. And an incomparable pair prints no direction word: the per-assertion diff is still listed, but
+"regressed" beside "not comparable" is a contradiction the reader resolves the wrong way.

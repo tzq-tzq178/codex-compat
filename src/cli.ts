@@ -90,8 +90,12 @@ function warn(message: string): void {
   process.stderr.write(`warning: ${message}\n`);
 }
 
+/**
+ * Notes are progress, not product: they go to stderr so that `--format json` can leave stdout carrying
+ * nothing but the JSON document (see the jsonOnly rule below).
+ */
 function info(message: string): void {
-  process.stdout.write(`note: ${message}\n`);
+  process.stderr.write(`note: ${message}\n`);
 }
 
 function fail(message: string): void {
@@ -290,10 +294,12 @@ async function commandCheck(options: CheckOptions): Promise<number> {
 
   try {
     for (const id of order) {
-      if (!config.quiet) process.stdout.write(`  ${id}  ${scenarioDefinition(id).title} … `);
+      // Progress goes to stderr: stdout is reserved for the report itself, so a pipeline that asks for
+      // JSON can parse the whole stream without stripping a scenario banner out of it first.
+      if (!config.quiet) process.stderr.write(`  ${id}  ${scenarioDefinition(id).title} … `);
       const result = await runScenario(id, store.load(id).traces, context);
       results.push(result);
-      if (!config.quiet) process.stdout.write(`${result.status} (${result.requests} request(s))\n`);
+      if (!config.quiet) process.stderr.write(`${result.status} (${result.requests} request(s))\n`);
     }
 
     if (options.codexSmoke) {
@@ -337,7 +343,13 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    */
   let baselineComparison: BaselineComparison | undefined;
   if (options.baseline) {
-    baselineComparison = compareToBaseline(readBaseline(resolve(options.baseline)), { assertions, verdict });
+    baselineComparison = compareToBaseline(readBaseline(resolve(options.baseline)), {
+      assertions,
+      verdict,
+      // The mode travels with the comparison: a mock baseline and a live run describe different
+      // endpoints, and BUGHUNT B7 asks for that line to be checked rather than assumed.
+      mode: mockMode ? 'mock' : 'live',
+    });
   }
 
   const collected: ReportEnvelope = {
@@ -374,6 +386,9 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   const envelope = redactEnvelope(collected, redactor);
 
   const formats: OutputFormat[] = config.formats.length > 0 ? config.formats : ['terminal'];
+  // JSON mode means what it says on stdout: when `json` is the only requested format, stdout carries
+  // exactly that document, and the quiet summary below moves to stderr instead of trailing the JSON.
+  const jsonOnly = formats.length === 1 && formats[0] === 'json';
   const terminalOptions = { width: process.stdout.columns, color: shouldUseColor(), verbose: Boolean(options.verbose) };
   let wrote = 0;
   for (const format of formats) {
@@ -389,14 +404,21 @@ async function commandCheck(options: CheckOptions): Promise<number> {
       writeFileSync(target, content, 'utf8');
       wrote += 1;
       info(`wrote ${target}`);
-    } else if (!config.quiet) {
+    } else {
+      // The report *is* the result: `--quiet` silences progress lines, not the document that was asked
+      // for. The terminal rendering was handled above and is the only one `--quiet` suppresses —
+      // dropping a requested JSON document because the run was quiet turned "give me the JSON" into no
+      // output at all. (The branch is only reached for the machine-readable formats.)
       process.stdout.write(`\n${content}`);
     }
   }
 
   if (config.quiet) {
     const passed = assertions.filter((assertion) => assertion.status === 'pass').length;
-    process.stdout.write(
+    // In JSON mode this line is a diagnostic, not the result: it goes to stderr so that stdout stays
+    // parseable as one document. CI reads the exit code, not this sentence.
+    const sink = jsonOnly ? process.stderr : process.stdout;
+    sink.write(
       `${TOOL_NAME}: ${verdict.level} (${passed}/${assertions.length} assertions, ` +
         `${runner.stats.requests}/${config.limits.maxRequests} requests${wrote > 0 ? `, ${wrote} report file(s)` : ''}` +
         `${baselineComparison ? `, baseline: ${baselineComparison.direction}` : ''})\n`,

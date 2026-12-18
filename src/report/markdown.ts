@@ -102,7 +102,10 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     `Protocol: \`${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}\` · ` +
       `CLI: \`${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}\` · ` +
       `Evidence: \`${envelope.verdict.source}\`` +
-      (envelope.verdict.criticalUnverified > 0 ? ` · \`${envelope.verdict.criticalUnverified}\` critical check(s) not graded` : ''),
+      (envelope.verdict.criticalUnverified > 0 ? ` · \`${envelope.verdict.criticalUnverified}\` critical check(s) not graded` : '') +
+      (envelope.verdict.criticalNotApplicable > 0
+        ? ` · \`${envelope.verdict.criticalNotApplicable}\` critical check(s) not applicable here (unverified)`
+        : ''),
   );
   lines.push('');
   lines.push('| Capability | Status | Scenarios | What it means |', '| --- | --- | --- | --- |');

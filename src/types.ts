@@ -265,6 +265,13 @@ export interface Verdict {
    */
   criticalUnverified: number;
   /**
+   * Critical checks this run never exercised because they did not apply to it
+   * (BUGHUNT B2). Not applicable is not verified: these are gaps in what the run
+   * established, stated as a number rather than left to be added up from the
+   * skip reasons.
+   */
+  criticalNotApplicable: number;
+  /**
    * Rows that shared an assertion id with another row and were collapsed by the
    * worst-status rule. Counts in this verdict are taken over ids, so a consumer
    * keyed by id can never read a pass while a warn for the same id sits beside
@@ -338,12 +345,17 @@ export interface BaselineComparison {
   baselineToolVersion: string;
   baselineLevel: VerdictLevel;
   currentLevel: VerdictLevel;
+  /** The mode each run was recorded in: a mock baseline and a live run describe different endpoints. */
+  baselineMode: 'mock' | 'live';
+  currentMode: 'mock' | 'live';
+  modeComparable: boolean;
   /** Whether the two runs are even on the same rung (see `compareVerdicts`). */
   comparable: boolean;
   note: string;
   /**
    * `mixed` means something got worse and something got better at the same verdict level; it is never
-   * rounded to `unchanged`.
+   * rounded to `unchanged`. An incomparable pair reports `unchanged`: the diff is still listed, but no
+   * direction word is claimed for two runs that measured different things.
    */
   direction: 'regressed' | 'improved' | 'unchanged' | 'mixed';
   summary: string;
