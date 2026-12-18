@@ -49,7 +49,7 @@ rank two runs on different rungs for the same reason (`src/verdict.ts:252-265`).
 
 The tool never reports a combined percentage instead of a verdict. The level is one of four words, and
 the counts next to it are counts: `N/M assertions`, requests spent against the budget, warnings raised,
-assertions that could not be evaluated. A "38 of 54 assertions passed" line is a coverage statement, not
+assertions that could not be evaluated. A "46 of 62 assertions passed" line is a coverage statement, not
 a grade, and it cannot be converted into one: `critical` and `warning` assertions do not trade off
 against each other, and a skipped assertion is not a passed one.
 
@@ -93,7 +93,7 @@ event-light or silent about tokens must not be killed by this tool
 
 ## Skips are gaps, not evidence
 
-In the bundled passing run, 12 of 54 assertions could not be evaluated. Some are structurally
+In the bundled passing run, 12 of 62 assertions could not be evaluated. Some are structurally
 unevaluable against a self-contained run: an endpoint the tool does not control cannot be asked to
 return 401 or 429 on demand, so the auth and rate-limit classifiers are skipped with that stated reason
 rather than reported as passes (`src/scenarios.ts:807-813`). The report lists every skip with its
@@ -212,7 +212,7 @@ came back `RESPONSES-COMPATIBLE` with one warning (`D-STATEFUL-CONTINUE`); and a
 maintainer's local `reports/` folder (ignored by git) and are not committed. No public gateway has passed yet,
 and a green run — mock or live — says nothing about model quality.
 
-**The counts in this file describe the bundled fixture.** "38 of 54 assertions passed, 4 warnings, 12 skipped"
+**The counts in this file describe the bundled fixture.** "46 of 62 assertions passed, 4 warnings, 12 skipped"
 is what the passing mock run produces. A live run has its own counts, because a real endpoint decides which
 checks are even reachable.
 

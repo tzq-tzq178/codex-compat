@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 58 ids: 30 `critical` and 28 `warning`. The two tables at the end of
+aspirational. The registry holds 60 ids: 32 `critical` and 28 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -209,7 +209,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 ## Registry
 
-`critical` (30):
+`critical` (32):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -236,8 +236,10 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `C-MISSING-CALL-ID` | detected as protocol failure | `F-CALL-ID-LOST` |
 | `C-INVALID-JSON-ARGS` | JSON parse error surfaced | `F-ARGUMENTS-NOT-ASSEMBLED` |
 | `C-MISSING-TOOL-NAME` | detected as protocol failure | `F-TOOL-PARSER-DISABLED` |
+| `C-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
 | `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
+| `D-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
 | `B-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `C-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
@@ -264,10 +266,10 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `B-SEQ-INDEX-MONOTONIC` | monotonic `sequence_number` |
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |
-| `D-STATEFUL-CONTINUE` | 2xx and a second assistant answer |
+| `D-STATEFUL-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | the request echoes the tool output and the response answers it |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | `previous_response_id` reflected in the response |
-| `D-STATELESS-CONTINUE` | 2xx and a second assistant answer |
+| `D-STATELESS-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |
 | `D-STATELESS-INPUT-ECHO` | `call_id` preserved end to end |
 | `E-BAD-REQUEST-STATUS` | `HTTP 400-499` |
 | `E-BAD-REQUEST-JSON-ERROR` | JSON content-type and a parseable body |

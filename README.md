@@ -74,26 +74,28 @@ Four rungs, and the report always says why it stopped where it stopped.
 | `CODEX-READY` | The above, against a real endpoint rather than the bundled mock. | a real-endpoint run that also drives the CLI |
 
 A protocol-only run can never print the top two rungs, and it says so in its own report (`protocolCeiling`).
-There is no percentage and no score: `38 of 54 assertions passed` is a coverage statement, not a grade —
+There is no percentage and no score: `46 of 62 assertions passed` is a coverage statement, not a grade —
 `critical` and `warning` assertions do not trade off against each other, and a skipped assertion is not a
 passed one. A verdict is scoped to the model, endpoint and date printed in the report.
 
 ## What it checks
 
-The registry defines **58 assertion ids** (30 `critical`, 28 `warning`); a healthy run reports **54 of them**
-(26 `critical`, 28 `warning`). The other four — `B-`, `C-`, `D-` and `E-HTTP-STATUS` — are synthetic
-transport-failure checks that appear only when that scenario gets no response at all. So the passing mock
-run reads **38 of 54 assertions passed** (38 pass / 4 warn / 12 skip). Levels are per assertion, not per
+The registry defines **60 assertion ids** (32 `critical`, 28 `warning`); a healthy run reports **59 of them**
+(31 `critical`, 28 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
+duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
+arrives at all. So the passing mock
+run reads **46 of 62 assertions passed** (46 pass / 4 warn / 12 skip). Levels are per assertion, not per
 scenario: a `critical` failure breaks a CLI session, a `warning` is a real difference that does not.
 
 | # | Scenario | What it exercises | Assertions (normal run) | Mock `pass` result (p/w/f/s) |
 | --- | --- | --- | --- | --- |
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
-| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 19 (11 critical, 8 warning) | 14/1/0/4 |
-| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 10 (8 critical, 2 warning) | 5/1/0/4 |
-| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 7 (2 critical, 5 warning) | 7/0/0/0 |
+| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 20 (12 critical, 8 warning) | 15/1/0/4 |
+| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 12 (10 critical, 2 warning) | 7/1/0/4 |
+| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 12 (7 critical, 5 warning) | 12/0/0/0 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **54 reported (26 critical, 28 warning)** | **38/4/0/12**, 7 of 8 requests |
+| | **total** | | **62 reported (34 critical, 28 warning)** | **46/4/0/12**, 7 of 8 requests |
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
 The 12 skips in a passing run are mostly structurally
@@ -410,7 +412,7 @@ node dist/cli.js check \
   0.1.3 on. The lesson rests on the shape of the failure, not on that one id: a broken second round trip is
   invisible to a single `curl`.
 
-A report is also the only way the 58 assertion levels stop being calibrated against the fixtures and
+A report is also the only way the 60 assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.
 
 ## Repository layout

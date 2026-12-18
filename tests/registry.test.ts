@@ -67,11 +67,11 @@ function emittedIds(): Set<string> {
 describe('assertion registry', () => {
     it('keeps every entry self-describing and the documented critical split', () => {
         const entries = Object.entries(CHECK_REGISTRY);
-        expect(entries).toHaveLength(58);
+        expect(entries).toHaveLength(60);
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
         // published policy no longer describes the tool.
-        expect(critical).toHaveLength(30);
+        expect(critical).toHaveLength(32);
         expect(entries.length - critical.length).toBe(28);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);

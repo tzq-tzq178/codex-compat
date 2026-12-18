@@ -54,12 +54,14 @@ export type CheckId =
   | 'C-INVALID-JSON-ARGS'
   | 'C-MISSING-TOOL-NAME'
   | 'C-PROTOCOL-VS-EXECUTION'
+  | 'C-TERMINAL-STATE'
   // --- scenario d: tool round trip ---
   | 'D-STATEFUL-CONTINUE'
   | 'D-STATEFUL-CONSUMES-TOOL-OUTPUT'
   | 'D-STATEFUL-PREVIOUS-ID-ECHOED'
   | 'D-STATELESS-CONTINUE'
   | 'D-STATELESS-INPUT-ECHO'
+  | 'D-TERMINAL-STATE'
   | 'D-AT-LEAST-ONE-CONTINUATION'
   | 'D-NO-FALSE-GLOBAL-FAILURE'
   // --- scenario e: error shapes ---
@@ -392,6 +394,14 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     statement: 'A well-formed tool call is a protocol PASS even though the tool itself was never executed.',
     expected: 'report states that tool execution was not performed',
   },
+  'C-TERMINAL-STATE': {
+    id: 'C-TERMINAL-STATE',
+    name: 'successful terminal event',
+    level: 'critical',
+    statement: 'The forced-tool-call stream ended in a successful terminal event, not in response.failed, response.incomplete or an error event.',
+    expected: 'the stream ends in response.completed',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
+  },
 
   /*
    * The two continuation styles are alternatives, not requirements: a gateway
@@ -406,8 +416,8 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     id: 'D-STATEFUL-CONTINUE',
     name: 'previous_response_id',
     level: 'warning',
-    statement: 'Sending function_call_output with `previous_response_id` is accepted.',
-    expected: '2xx and a second assistant answer',
+    statement: 'Sending function_call_output with `previous_response_id` is accepted and the turn ends in a successful terminal event.',
+    expected: '2xx, a second assistant answer, and a successful terminal event',
     fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
   },
   'D-STATEFUL-CONSUMES-TOOL-OUTPUT': {
@@ -429,9 +439,17 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     id: 'D-STATELESS-CONTINUE',
     name: 'stateless input array',
     level: 'warning',
-    statement: 'Replaying the full input array (function_call + function_call_output) works without stored state.',
-    expected: '2xx and a second assistant answer',
+    statement: 'Replaying the full input array (function_call + function_call_output) works without stored state, and the turn ends in a successful terminal event.',
+    expected: '2xx, a second assistant answer, and a successful terminal event',
     fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
+  },
+  'D-TERMINAL-STATE': {
+    id: 'D-TERMINAL-STATE',
+    name: 'successful terminal event',
+    level: 'critical',
+    statement: 'Every continuation leg of the tool round trip ended in a successful terminal event, not in response.failed, response.incomplete or an error event.',
+    expected: 'the stream ends in response.completed',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
   },
   'D-STATELESS-INPUT-ECHO': {
     id: 'D-STATELESS-INPUT-ECHO',
@@ -527,29 +545,36 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
    * cannot invent an id the catalogue does not list — which is how four of them
    * (`B-`, `C-`, `D-` and `E-HTTP-STATUS`) went missing from real reports while
    * every mock run stayed clean.
+   *
+   * Since 0.1.3 the same ids also carry each scenario's real precondition
+   * (scenario `a` already had a 2xx check of its own; `e` keeps its own
+   * expectation-based semantics because it is the scenario that requests error
+   * answers). The two uses agree on what the id means — the request came back
+   * with a status the scenario can read — so a non-2xx answer fails the id and
+   * the content assertions behind it are not entered at all.
    */
   'B-HTTP-STATUS': {
     id: 'B-HTTP-STATUS',
-    name: 'transport reachable',
+    name: 'streaming HTTP 2xx',
     level: 'critical',
-    statement: 'The streaming scenario managed to send its request and received a response to inspect.',
-    expected: 'the scenario can send its request',
+    statement: 'Every streaming transcript in scenario b was answered with a 2xx status, the only answer its content assertions can read.',
+    expected: 'HTTP 200 for each transcript',
     fixId: 'F-ENDPOINT-BASE-URL',
   },
   'C-HTTP-STATUS': {
     id: 'C-HTTP-STATUS',
-    name: 'transport reachable',
+    name: 'tool-call HTTP 2xx',
     level: 'critical',
-    statement: 'The forced-tool-call scenario managed to send its request and received a response to inspect.',
-    expected: 'the scenario can send its request',
+    statement: 'Every forced-tool-call request was answered with a 2xx status, the only answer its content assertions can read.',
+    expected: 'HTTP 200 for each request',
     fixId: 'F-ENDPOINT-BASE-URL',
   },
   'D-HTTP-STATUS': {
     id: 'D-HTTP-STATUS',
-    name: 'transport reachable',
+    name: 'round-trip HTTP 2xx',
     level: 'critical',
-    statement: 'The tool-round-trip scenario managed to send its request and received a response to inspect.',
-    expected: 'the scenario can send its request',
+    statement: 'Every request of the tool round trip was answered with a 2xx status, the only answer its content assertions can read.',
+    expected: 'HTTP 200 for each leg',
     fixId: 'F-ENDPOINT-BASE-URL',
   },
   'E-HTTP-STATUS': {

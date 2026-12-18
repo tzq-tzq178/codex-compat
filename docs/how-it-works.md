@@ -126,7 +126,7 @@ exercised exactly as it would be against a live stream.
 
 `src/validators/schemas.ts` parses the non-streaming envelope and the stream event payloads;
 `src/validators/state.ts` is the event state machine (delta assembly, output items, replacement
-characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 58
+characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 60
 assertion ids with their level, statement, expected value and optional fix id; and
 `src/validators/assert.ts` collects outcomes per scenario.
 
