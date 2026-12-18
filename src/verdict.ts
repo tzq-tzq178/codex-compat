@@ -217,9 +217,34 @@ export function computeTiers(
   });
 }
 
+/**
+ * Worst status seen for each assertion id.
+ *
+ * One id legitimately appears more than once in a run — `D-HTTP-STATUS` is
+ * recorded per continuation leg, `D-TERMINAL-STATE` per leg, the capability
+ * checks once per trace — and a consumer keyed by id (a CI gate, a baseline
+ * diff) could read a `pass` row and miss the `warn` row next to it (BUGHUNT B6).
+ * Counting is therefore done over ids with the worst status winning; the rows
+ * themselves stay in the report, and the difference is published as
+ * `duplicateIdRows` so the collapse is visible rather than silent.
+ */
+const STATUS_SEVERITY: Record<AssertionResult['status'], number> = { pass: 0, skip: 1, warn: 2, fail: 3 };
+
+function worstStatusPerId(assertions: AssertionResult[]): AssertionResult[] {
+  const byId = new Map<string, AssertionResult>();
+  for (const result of assertions) {
+    const current = byId.get(result.id);
+    if (current === undefined || STATUS_SEVERITY[result.status] > STATUS_SEVERITY[current.status]) {
+      byId.set(result.id, result);
+    }
+  }
+  return [...byId.values()];
+}
+
 export function computeVerdict(input: VerdictInput): Verdict {
   const { scenarios, assertions } = input;
   const realCliTested = input.realCliTested === true;
+  const collapsed = worstStatusPerId(assertions);
 
   /**
    * Critical checks that did not pass.
@@ -230,9 +255,9 @@ export function computeVerdict(input: VerdictInput): Verdict {
    * RESPONSES-COMPATIBLE are claims about every critical check, and "observed
    * but not decision-relevant" is not a state a critical check can be in.
    */
-  const failedCritical = assertions.filter((result) => result.level === 'critical' && (result.status === 'fail' || result.status === 'warn'));
-  const failedWarnings = assertions.filter((result) => result.status === 'fail' && result.level === 'warning');
-  const warnings = assertions.filter(
+  const failedCritical = collapsed.filter((result) => result.level === 'critical' && (result.status === 'fail' || result.status === 'warn'));
+  const failedWarnings = collapsed.filter((result) => result.status === 'fail' && result.level === 'warning');
+  const warnings = collapsed.filter(
     (result) => (result.status === 'warn' && result.level === 'warning') || (result.status === 'fail' && result.level === 'warning'),
   );
 
@@ -259,7 +284,10 @@ export function computeVerdict(input: VerdictInput): Verdict {
    * to exercise and could not is a gap in what this run established, so it
    * blocks the top rung instead of passing quietly.
    */
-  const unverifiedSkips = assertions.filter((result) => result.status === 'skip' && result.skipKind === 'unverified');
+  const unverifiedSkips = collapsed.filter((result) => result.status === 'skip' && result.skipKind === 'unverified');
+
+  /** Rows that shared an id with another row and were collapsed away by the worst-status rule. */
+  const duplicateIdRows = assertions.length - collapsed.length;
 
   /**
    * Critical checks the run was meant to grade and could not, counted over ids
@@ -400,8 +428,9 @@ export function computeVerdict(input: VerdictInput): Verdict {
     source,
     cliVerified: realCliTested,
     cliLevel,
-    tiers: computeTiers(scenarios, assertions, realCliTested, source),
+    tiers: computeTiers(scenarios, collapsed, realCliTested, source),
     criticalUnverified,
+    duplicateIdRows,
     // `incomplete` and `scenarioNote` were already computed for the reasons list;
     // they are returned as fields as well so that a consumer does not have to
     // read the prose to learn that this verdict is a floor.

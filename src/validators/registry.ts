@@ -30,6 +30,8 @@ export type CheckId =
   | 'B-AT-LEAST-ONE-OUTPUT-ITEM'
   | 'B-TERMINAL-SUCCESS'
   | 'B-DELTA-ASSEMBLY'
+  | 'B-OUTPUT-ITEM-DONE'
+  | 'B-TERMINAL-CONFLICT'
   | 'B-DONE-SENTINEL'
   | 'B-MULTI-BYTE-UTF8'
   | 'B-MULTILINE-DATA'
@@ -50,6 +52,7 @@ export type CheckId =
   | 'C-CALL-ID-PRESENT'
   | 'C-ARGUMENTS-JSON'
   | 'C-ARGUMENTS-INCREMENTAL'
+  | 'C-ARGUMENTS-AGREE'
   | 'C-MULTI-TOOL'
   | 'C-MISSING-CALL-ID'
   | 'C-INVALID-JSON-ARGS'
@@ -220,6 +223,22 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     expected: 'delta assembly === final output text',
     fixId: 'F-SSE-BUFFERED',
   },
+  'B-OUTPUT-ITEM-DONE': {
+    id: 'B-OUTPUT-ITEM-DONE',
+    name: 'items closed',
+    level: 'warning',
+    statement: 'Every output item added to the stream is also closed with `response.output_item.done`.',
+    expected: 'item closes === item opens',
+    fixId: 'F-OUTPUT-ITEM-DROPPED',
+  },
+  'B-TERMINAL-CONFLICT': {
+    id: 'B-TERMINAL-CONFLICT',
+    name: 'single terminal event',
+    level: 'warning',
+    statement: 'The stream ends with exactly one terminal event; a second, different terminal event is a conflict.',
+    expected: 'one terminal event: response.completed, response.failed, response.incomplete or error',
+    fixId: 'F-FAILED-TREATED-AS-SUCCESS',
+  },
   'B-DONE-SENTINEL': {
     id: 'B-DONE-SENTINEL',
     name: '[DONE] tolerated',
@@ -363,6 +382,14 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     level: 'critical',
     statement: 'Arguments arriving as deltas are concatenated, not overwritten.',
     expected: 'assembled === concatenation of deltas',
+    fixId: 'F-ARGUMENTS-NOT-ASSEMBLED',
+  },
+  'C-ARGUMENTS-AGREE': {
+    id: 'C-ARGUMENTS-AGREE',
+    name: 'annotated arguments agree',
+    level: 'warning',
+    statement: 'When the gateway both streams argument deltas and annotates `arguments.done`, the two carry the same text.',
+    expected: 'annotated arguments === assembled deltas (differing lengths are reported without quoting the payload)',
     fixId: 'F-ARGUMENTS-NOT-ASSEMBLED',
   },
   'C-MULTI-TOOL': {

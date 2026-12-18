@@ -265,6 +265,13 @@ export interface Verdict {
    */
   criticalUnverified: number;
   /**
+   * Rows that shared an assertion id with another row and were collapsed by the
+   * worst-status rule. Counts in this verdict are taken over ids, so a consumer
+   * keyed by id can never read a pass while a warn for the same id sits beside
+   * it (BUGHUNT B6); this number says how much collapsing that took.
+   */
+  duplicateIdRows: number;
+  /**
    * True when at least one scenario did not execute (skipped for the budget, or
    * aborted). Machine-readable form of "this run does not describe the whole
    * surface", so a CI job can refuse to publish a floor as a finding without

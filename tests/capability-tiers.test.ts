@@ -145,3 +145,37 @@ describe('capability tiers', () => {
     expect(withoutCli.level).toBe('RESPONSES-COMPATIBLE');
   });
 });
+
+/**
+ * 0.1.4 group 3, BUGHUNT B6: one id legitimately appears more than once in a
+ * run — `D-HTTP-STATUS` is recorded per continuation leg — and a consumer keyed
+ * by id (a CI gate, a baseline diff) could read a `pass` row and miss the `warn`
+ * row beside it. Counts are therefore taken over ids with the worst status
+ * winning, and the number of collapsed rows travels with them.
+ */
+describe('verdict counts are taken over ids', () => {
+  it('does not let a pass row hide a warn row with the same id', () => {
+    const verdict = computeVerdict({
+      scenarios: running(),
+      assertions: [
+        assertion('D-HTTP-STATUS', 'd', 'pass'),
+        assertion('D-HTTP-STATUS', 'd', 'warn', 'critical', { actual: 'the stateful leg was answered 400' }),
+      ],
+      mock: true,
+    });
+
+    expect(verdict.duplicateIdRows).toBe(1);
+    expect(verdict.criticalFailures).toEqual(['D-HTTP-STATUS']);
+  });
+
+  it('reports no collapsing when every row has its own id', () => {
+    const verdict = computeVerdict({
+      scenarios: running(),
+      assertions: [assertion('A-JSON-ENVELOPE', 'a', 'pass'), assertion('C-TOOL-NAME', 'c', 'pass')],
+      mock: true,
+    });
+
+    expect(verdict.duplicateIdRows).toBe(0);
+    expect(verdict.criticalFailures).toEqual([]);
+  });
+});

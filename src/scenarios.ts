@@ -620,6 +620,17 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   if (facts.duplicates.length > 0) collector.warn('B-DUPLICATE-EVENTS', `repeated events: ${facts.duplicates.slice(0, 5).join(', ')}`);
   else collector.pass('B-DUPLICATE-EVENTS', 'no repeated events');
 
+  // An item that was announced and never closed used to be invisible: the state
+  // machine counted it and then decided nothing (BUGHUNT B3).
+  if (facts.itemsWithoutDone === 0) collector.pass('B-OUTPUT-ITEM-DONE', `${facts.outputItemAddedCount} item(s) opened and closed`);
+  else collector.warn('B-OUTPUT-ITEM-DONE', `${facts.itemsWithoutDone} of ${facts.outputItemAddedCount} item(s) were never closed with output_item.done`, 'some servers omit the close event; the report says so rather than guessing');
+
+  // A second terminal event used to overwrite the first, so a stream that
+  // reported failure and then success read as a success (BUGHUNT B4).
+  if (facts.terminalEvents.length === 1) collector.pass('B-TERMINAL-CONFLICT', `exactly one terminal event: ${facts.terminalEvents[0] ?? ''}`);
+  else if (facts.terminalEvents.length === 0) collector.warn('B-TERMINAL-CONFLICT', 'the stream carried no terminal event', 'truncation itself is graded by B-TRUNCATED-STREAM');
+  else collector.warn('B-TERMINAL-CONFLICT', `${facts.terminalEvents.length} terminal events arrived: ${facts.terminalEvents.join(', ')}`, 'the stream reported more than one ending');
+
   if (facts.anomalies.length > 0) collector.warn('B-OUT-OF-ORDER-EVENTS', facts.anomalies.slice(0, 3).join('; '));
   else collector.pass('B-OUT-OF-ORDER-EVENTS', 'event order is consistent');
 
@@ -671,6 +682,7 @@ const C_SINGLE_LEG_IDS: readonly CheckId[] = [
   'C-CALL-ID-PRESENT',
   'C-ARGUMENTS-JSON',
   'C-ARGUMENTS-INCREMENTAL',
+  'C-ARGUMENTS-AGREE',
   'C-MISSING-CALL-ID',
   'C-INVALID-JSON-ARGS',
   'C-MISSING-TOOL-NAME',
@@ -733,7 +745,7 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
     collector.fail('C-FUNCTION-CALL-ITEM', 'no function_call item was emitted', evidence, {
       expected: `output item of type function_call for tool "${String(expectedTool)}"`,
     });
-    for (const id of ['C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-MISSING-CALL-ID', 'C-INVALID-JSON-ARGS', 'C-MISSING-TOOL-NAME'] as const) {
+    for (const id of ['C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-ARGUMENTS-AGREE', 'C-MISSING-CALL-ID', 'C-INVALID-JSON-ARGS', 'C-MISSING-TOOL-NAME'] as const) {
       collector.skip(id, 'no function_call item to inspect (see C-FUNCTION-CALL-ITEM)');
     }
     return;
@@ -788,6 +800,24 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
       `deltas=${callItem.deltaCount}; expected=${truncateForEvidence(concatenation ?? '(not derivable)')}; assembled=${truncateForEvidence(assembled)}`,
     );
   }
+
+  // Only "more data than the deltas" used to count as a disagreement between the
+  // annotated arguments and the assembled ones, so an equal-length payload that
+  // differed passed unnoticed (BUGHUNT B5). Lengths only: never the payload.
+  const annotated = callItem.annotatedArgs;
+  if (annotated === undefined) {
+    collector.skip('C-ARGUMENTS-AGREE', 'the gateway sent no arguments.done annotation to compare', 'not-applicable');
+  } else if (callItem.deltaCount === 0) {
+    collector.skip('C-ARGUMENTS-AGREE', 'arguments arrived in a single item, so there is nothing to compare', 'not-applicable');
+  } else if (concatenation !== null && concatenation === annotated) {
+    collector.pass('C-ARGUMENTS-AGREE', `the annotated arguments match the ${callItem.deltaCount} delta(s) (${annotated.length} chars)`);
+  } else {
+    collector.fail(
+      'C-ARGUMENTS-AGREE',
+      'the arguments the gateway annotated differ from the assembled deltas',
+      `annotated=${annotated.length} chars; deltas=${concatenation === null ? '(not derivable)' : `${concatenation.length} chars`}`,
+    );
+  }
 }
 
 function collectCMultiTool(collector: AssertionCollector, capture: HttpCapture): void {
@@ -802,7 +832,7 @@ function collectCMultiTool(collector: AssertionCollector, capture: HttpCapture):
 
   // The remaining single-call assertions describe the first call in this trace
   // too, so they are reported as already covered rather than duplicated.
-  for (const id of ['C-FUNCTION-CALL-ITEM', 'C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-MISSING-CALL-ID', 'C-MISSING-TOOL-NAME', 'C-INVALID-JSON-ARGS'] as const) {
+  for (const id of ['C-FUNCTION-CALL-ITEM', 'C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-ARGUMENTS-AGREE', 'C-MISSING-CALL-ID', 'C-MISSING-TOOL-NAME', 'C-INVALID-JSON-ARGS'] as const) {
     collector.skip(id, 'covered by the single-call trace; this trace is about parallel calls');
   }
 }

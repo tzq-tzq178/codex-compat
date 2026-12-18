@@ -46,6 +46,14 @@ export interface ToolCallAccumulator {
   missingCallId: boolean;
   /** JSON.parse result over the assembled args. */
   parsedArgs?: { ok: true; value: unknown } | { ok: false; error: string };
+  /**
+   * The `arguments` string the gateway annotated in `arguments.done`, when that
+   * event carried one. Kept separate from the assembled value so a caller can
+   * compare the two representations instead of trusting the preferred one.
+   */
+  annotatedArgs?: string;
+  /** Set when the annotated string and the deltas disagree. */
+  argumentsDisagree?: boolean;
 }
 
 export interface TerminalOutcome {
@@ -70,6 +78,13 @@ export interface StreamFacts {
   firstType: string | null;
   outputItemAddedCount: number;
   outputItemTypes: string[];
+  /**
+   * How many items were also closed with `output_item.done`. A gateway that never
+   * sends it used to be unattributable: the count existed but was never published.
+   */
+  outputItemDoneCount: number;
+  /** Items that were added and never closed. */
+  itemsWithoutDone: number;
   textDeltas: string[];
   textDeltaCount: number;
   /** Text reconstructed by concatenating deltas. */
@@ -81,6 +96,12 @@ export interface StreamFacts {
   duplicates: string[];
   /** Terminal event type, null when the stream died before one arrived. */
   terminal: TerminalOutcome | null;
+  /**
+   * Every terminal event type the stream carried, in order. A well-formed stream
+   * has exactly one; two entries mean the gateway reported two different endings
+   * and the last one used to silently win.
+   */
+  terminalEvents: string[];
   /** True only for response.completed. */
   terminalSuccess: boolean;
   terminated: boolean;
@@ -157,6 +178,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   let reasoningItems = 0;
   let lastSequenceNumber: number | null = null;
   let terminalIndex = -1;
+  /** Every terminal event type seen, in order: a stream should carry exactly one. */
+  const terminalEvents: string[] = [];
   let replacementCharacters = 0;
 
   const itemByOutputIndex = new Map<number, ToolCallAccumulator>();
@@ -261,9 +284,19 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
           if (typeof event.payload.arguments === 'string') {
             const finalArgs = event.payload.arguments as string;
             if (acc.deltaCount === 0) acc.initialArgs = finalArgs;
-            else if (finalArgs.length > acc.argsText.length) {
-              anomalies.push('arguments.done carried more data than the deltas assembled');
+            else if (finalArgs !== acc.argsText) {
+              // Only "more data than the deltas" used to count as a disagreement.
+              // An equal-length payload that differs is the same defect and was
+              // silent, so the assembled value won and nothing said so.
+              // Content is never quoted here: the arguments can be caller data.
+              anomalies.push(
+                finalArgs.length > acc.argsText.length
+                  ? 'arguments.done carried more data than the deltas assembled'
+                  : `arguments.done disagreed with the deltas assembled (${finalArgs.length} vs ${acc.argsText.length} characters)`,
+              );
+              acc.argumentsDisagree = true;
             }
+            acc.annotatedArgs = finalArgs;
           }
           if (typeof event.payload.name === 'string' && !acc.name) acc.name = event.payload.name as string;
           if (typeof event.payload.call_id === 'string' && !acc.callId) acc.callId = event.payload.call_id as string;
@@ -274,6 +307,7 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
       case 'response.failed':
       case 'response.incomplete': {
         terminalIndex = event.index;
+        terminalEvents.push(event.type);
         const response = asRecord(event.payload.response);
         reportedText = reportedText ?? (response ? extractOutputText(response) : null);
         terminal = {
@@ -293,6 +327,7 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
       }
       case 'error': {
         terminalIndex = event.index;
+        terminalEvents.push('error');
         const message = typeof event.payload.message === 'string' ? (event.payload.message as string) : undefined;
         const code = typeof event.payload.code === 'string' ? (event.payload.code as string) : undefined;
         terminal = { type: 'error', raw: event.raw };
@@ -327,9 +362,10 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   if (terminalIndex >= 0 && createdIndex >= 0 && terminalIndex < createdIndex) {
     anomalies.push('terminal event arrived before response.created');
   }
-  if (outputItemAddedCount > outputItemDoneCount && terminal?.type === 'response.completed') {
-    // Some servers omit output_item.done; that is common and stays a warning.
-  }
+  // Items that were announced and never closed. Common on some servers, and a
+  // protocol hole on others, so it is published as a fact and graded by scenario b
+  // instead of being decided here with an empty branch.
+  const itemsWithoutDone = Math.max(0, outputItemAddedCount - outputItemDoneCount);
   if (!terminated && !empty) {
     anomalies.push('stream ended without a terminal event');
   }
@@ -343,6 +379,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
     firstType: decoded[0]?.type ?? null,
     outputItemAddedCount,
     outputItemTypes,
+    outputItemDoneCount,
+    itemsWithoutDone,
     textDeltas,
     textDeltaCount: textDeltas.length,
     assembledText,
@@ -351,6 +389,7 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
     unknownEventTypes: [...new Set(unknownEventTypes)],
     duplicates,
     terminal,
+    terminalEvents,
     terminalSuccess: terminal?.type === 'response.completed',
     terminated,
     truncated: !terminated && !empty,

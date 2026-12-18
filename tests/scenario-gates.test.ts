@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runScenario } from '../src/scenarios.js';
-import type { FixtureScenario } from '../src/types.js';
+import type { AssertionResult, FixtureScenario, ScenarioResult } from '../src/types.js';
 import { assertion, closeGateways, contextFor, mode, responseEnvelope, sse, withGateway } from './support/stub-gateway.js';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -298,5 +298,134 @@ describe('continuation legs are reported inside the scenario', () => {
 
     // The terminal state held, so the failure is about the leg, not the stream.
     expect(assertion(result, 'D-TERMINAL-STATE')?.status).toBe('pass');
+  });
+});
+
+/**
+ * Stream deviations the machine used to see and not report (0.1.4 group 3).
+ *
+ * Three bug-hunt findings are pinned here. All three used to pass silently:
+ *
+ *  - B3: an output item that was announced and never closed. The state machine
+ *    counted it and then decided nothing (the branch that noticed it was empty),
+ *    and the count was not published.
+ *  - B4: a stream that carried two different terminal events. The later one
+ *    overwrote the earlier one, so `response.failed` followed by
+ *    `response.completed` read as success.
+ *  - B5: `arguments.done` disagreeing with the deltas it claims to summarise.
+ *    Only "more data than the deltas" was caught, so an equal-length payload
+ *    that differed was invisible and the assembled value silently won.
+ */
+const SEVERITY: Record<AssertionResult['status'], number> = { pass: 0, skip: 1, warn: 2, fail: 3 };
+
+/** The row the verdict would count for this id: the worst status seen. */
+function worstRow(result: ScenarioResult, id: string): AssertionResult | undefined {
+  return result.assertions
+    .filter((row) => row.id === id)
+    .sort((a, b) => SEVERITY[b.status] - SEVERITY[a.status])[0];
+}
+
+/** An answer that completes normally but never closes its output item. */
+function openOnlyStream(): string {
+  const itemId = 'msg_open_1';
+  return [
+    sse('response.created', { type: 'response.created', sequence_number: 0, response: responseEnvelope('resp_open_1', 'in_progress', []) }),
+    sse('response.output_item.added', {
+      type: 'response.output_item.added',
+      sequence_number: 1,
+      output_index: 0,
+      item: { id: itemId, type: 'message', status: 'in_progress', role: 'assistant', content: [] },
+    }),
+    sse('response.output_text.delta', { type: 'response.output_text.delta', sequence_number: 2, item_id: itemId, output_index: 0, content_index: 0, delta: 'pong' }),
+    sse('response.completed', {
+      type: 'response.completed',
+      sequence_number: 3,
+      response: { ...responseEnvelope('resp_open_1', 'completed', [{ id: itemId, type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: 'pong', annotations: [] }] }]), output_text: 'pong', usage: { input_tokens: 41, output_tokens: 12, total_tokens: 53 } },
+    }),
+  ].join('');
+}
+
+/** A stream that reports failure and then success: two endings, one of them wrong. */
+function twoTerminalStream(): string {
+  const itemId = 'msg_two_1';
+  const message = { id: itemId, type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: 'pong', annotations: [] }] };
+  const failed = { ...responseEnvelope('resp_two_1', 'failed', [message]), error: { code: 'server_error', message: 'the model backend failed' } };
+  const completed = { ...responseEnvelope('resp_two_1', 'completed', [message]), output_text: 'pong', usage: { input_tokens: 41, output_tokens: 12, total_tokens: 53 } };
+  return [
+    sse('response.created', { type: 'response.created', sequence_number: 0, response: responseEnvelope('resp_two_1', 'in_progress', []) }),
+    sse('response.output_item.added', {
+      type: 'response.output_item.added',
+      sequence_number: 1,
+      output_index: 0,
+      item: { id: itemId, type: 'message', status: 'in_progress', role: 'assistant', content: [] },
+    }),
+    sse('response.output_text.delta', { type: 'response.output_text.delta', sequence_number: 2, item_id: itemId, output_index: 0, content_index: 0, delta: 'pong' }),
+    sse('response.output_item.done', { type: 'response.output_item.done', sequence_number: 3, output_index: 0, item: message }),
+    sse('response.failed', { type: 'response.failed', sequence_number: 4, response: failed }),
+    sse('response.completed', { type: 'response.completed', sequence_number: 5, response: completed }),
+  ].join('');
+}
+
+/** A forced tool call whose annotated arguments differ from the deltas at equal length. */
+function argumentsDisagreeStream(): string {
+  const itemId = 'fc_disagree_1';
+  const callId = 'call_disagree_1';
+  const streamed = '{"city":"Beijing"}';
+  const annotated = '{"city":"Beijinx"}';
+  const call = { id: itemId, type: 'function_call', status: 'completed', arguments: streamed, name: 'get_weather', call_id: callId };
+  const completed = responseEnvelope('resp_disagree_1', 'completed', [call]);
+  return [
+    sse('response.created', { type: 'response.created', sequence_number: 0, response: responseEnvelope('resp_disagree_1', 'in_progress', []) }),
+    sse('response.output_item.added', {
+      type: 'response.output_item.added',
+      sequence_number: 1,
+      output_index: 0,
+      item: { id: itemId, type: 'function_call', status: 'in_progress', arguments: '' },
+    }),
+    sse('response.function_call_arguments.delta', { type: 'response.function_call_arguments.delta', sequence_number: 2, item_id: itemId, output_index: 0, delta: streamed }),
+    sse('response.function_call_arguments.done', { type: 'response.function_call_arguments.done', sequence_number: 3, item_id: itemId, output_index: 0, arguments: annotated }),
+    sse('response.output_item.done', { type: 'response.output_item.done', sequence_number: 4, output_index: 0, item: call }),
+    sse('response.completed', { type: 'response.completed', sequence_number: 5, response: completed }),
+  ].join('');
+}
+
+describe('stream deviations (BUGHUNT B3/B4/B5)', () => {
+  it('reports an output item that was never closed instead of deciding nothing', async () => {
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: openOnlyStream() }));
+
+    const result = await runScenario('b', tracesOf('scenario-b.json'), contextFor('b', gateway.url));
+
+    const row = worstRow(result, 'B-OUTPUT-ITEM-DONE');
+    expect(row?.status).toBe('warn');
+    expect(row?.actual).toContain('never closed');
+    // An unclosed item is common on some servers, so the scenario stays usable.
+    expect(result.status).toBe('pass');
+  });
+
+  it('reports a stream that carried two terminal events', async () => {
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: twoTerminalStream() }));
+
+    const result = await runScenario('b', tracesOf('scenario-b.json'), contextFor('b', gateway.url));
+
+    const row = worstRow(result, 'B-TERMINAL-CONFLICT');
+    expect(row?.status).toBe('warn');
+    expect(row?.actual).toContain('response.failed');
+    expect(row?.actual).toContain('response.completed');
+    // The later terminal still wins for the classification, so the run continues.
+    expect(assertion(result, 'B-TERMINAL-SUCCESS')?.status).toBe('pass');
+  });
+
+  it('fails when the annotated arguments differ from the deltas at equal length', async () => {
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: argumentsDisagreeStream() }));
+
+    const result = await runScenario('c', tracesOf('scenario-c.json'), contextFor('c', gateway.url));
+
+    const row = worstRow(result, 'C-ARGUMENTS-AGREE');
+    expect(row?.status).toBe('fail');
+    // Lengths only: the payload is caller data and never quoted.
+    expect(row?.evidence).toContain('18');
+    expect(row?.evidence).not.toContain('Beijinx');
+    // The deltas themselves assembled fine; that is a different question.
+    expect(worstRow(result, 'C-ARGUMENTS-INCREMENTAL')?.status).toBe('pass');
   });
 });

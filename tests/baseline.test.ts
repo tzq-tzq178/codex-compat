@@ -28,6 +28,7 @@ function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict
     cliLevel: null,
     tiers: [],
     criticalUnverified: 0,
+    duplicateIdRows: 0,
     incomplete: false,
     completenessNote: 'every scenario completed',
     ...overrides,

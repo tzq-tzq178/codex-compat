@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 61 ids: 32 `critical` and 29 `warning`. The two tables at the end of
+aspirational. The registry holds 64 ids: 32 `critical` and 32 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -256,7 +256,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (29):
+`warning` (32):
 
 | Id | Expected |
 | --- | --- |
@@ -275,8 +275,11 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `B-UNKNOWN-EVENT-TOLERATED` | unknown event types do not break the stream |
 | `B-SEQ-INDEX-MONOTONIC` | monotonic `sequence_number` |
 | `B-EVENT-NAME-FIELD` | every data frame carries an `event:` field |
+| `B-OUTPUT-ITEM-DONE` | every added output item is also closed with `output_item.done` |
+| `B-TERMINAL-CONFLICT` | exactly one terminal event, not two different endings |
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |
+| `C-ARGUMENTS-AGREE` | `arguments.done` matches the assembled deltas (lengths only, never the payload) |
 | `D-STATEFUL-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | the request echoes the tool output and the response answers it |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | `previous_response_id` reflected in the response |

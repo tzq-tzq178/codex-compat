@@ -39,6 +39,9 @@ function ordered(envelope: ReportEnvelope): unknown {
       cliVerified: verdict.cliVerified,
       cliLevel: verdict.cliLevel,
       criticalUnverified: verdict.criticalUnverified,
+      // Counts above are taken over ids, worst status winning, so the number of
+      // rows that collapsed away travels with them (BUGHUNT B6).
+      duplicateIdRows: verdict.duplicateIdRows,
       tiers: verdict.tiers.map((tier) => ({
         tier: tier.tier,
         name: tier.name,

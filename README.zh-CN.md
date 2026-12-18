@@ -71,7 +71,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 | `CODEX-READY` | 前者 + 目标必须不是内置假端点 | 真实端点 + 驱动 CLI 的那次运行 |
 
 只做协议检查的运行**永远**打印不了上面两档，报告里会用 `protocolCeiling` 说明这一点。没有百分比、没有分数：
-`47 of 63 assertions passed` 是覆盖度陈述而不是成绩，critical 与 warning 不互相抵消，跳过的断言也不等于通过。
+`50 of 66 assertions passed` 是覆盖度陈述而不是成绩，critical 与 warning 不互相抵消，跳过的断言也不等于通过。
 
 **「协议」与「CLI」是两个结论，不是同一个档位。** 每份报告都同时给出两者，因为它们靠的是不同的证据：
 `Protocol: RESPONSES-COMPATIBLE · CLI: not verified` 的意思是「线上格式过了、但没人驱动过 Codex 会话」，
@@ -96,16 +96,16 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 
 ## 检查什么
 
-断言注册表共定义 **61 条断言 id**（32 critical / 29 warning）；一次正常跑完的运行会报出其中 **60 条**（31 critical / 29 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **47 of 63 assertions passed**（47 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
+断言注册表共定义 **64 条断言 id**（32 critical / 32 warning）；一次正常跑完的运行会报出其中 **63 条**（32 critical / 32 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **50 of 66 assertions passed**（47 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
 
 | # | 场景 | 检查内容 | 断言数（正常运行） | 内置 `pass` 结果（通过/警告/失败/跳过） |
 | --- | --- | --- | --- | --- |
 | a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
-| b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 21（12 / 9） | 16/1/0/4 |
-| c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 12（10 / 2） | 7/1/0/4 |
+| b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 23（12 / 11） | 18/1/0/4 |
+| c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 13（10 / 3） | 8/1/0/4 |
 | d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 12（7 / 5） | 12/0/0/0 |
 | e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
-| | **合计** | | **报出 63 条（34 critical / 29 warning）** | **47/4/0/12**，用掉 8 次请求里的 7 次 |
+| | **合计** | | **报出 66 条（34 critical / 32 warning）** | **50/4/0/12**，用掉 8 次请求里的 7 次 |
 
 五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
 前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。其中两个模式的真实报告
@@ -245,7 +245,7 @@ node dist/cli.js check \
   发出去造成的，**不能**用来说明这个网关不支持状态续接 —— 案例文档里有完整修正说明，这一行从 0.1.3 起重新测。
   结论仍然立在失败的**形状**上：第二轮断掉，一次 `curl` 看不见。
 
-一份真实报告也是 61 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
+一份真实报告也是 64 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 
 ## 仓库结构
 
