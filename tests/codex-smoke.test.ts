@@ -33,7 +33,7 @@ case "$1" in
       exit 0
     fi
     echo "OPENAI_BASE_URL=\${OPENAI_BASE_URL}"
-    echo "pong"
+    echo "\${SMOKE_STUB_ANSWER:-pong}"
     ;;
   *) exit 1 ;;
 esac
@@ -50,7 +50,8 @@ if "%~1"=="exec" (
     exit /b 0
   )
   echo OPENAI_BASE_URL=%OPENAI_BASE_URL%
-  echo pong
+  if "%SMOKE_STUB_ANSWER%"=="" echo pong
+  if not "%SMOKE_STUB_ANSWER%"=="" echo %SMOKE_STUB_ANSWER%
   exit /b 0
 )
 exit /b 1
@@ -135,5 +136,30 @@ describe('codex smoke: the URL handed to the CLI', () => {
     expect(result.ok).toBe(true);
     expect(stdoutLines(result.stdout)).toContain('OPENAI_BASE_URL=http://127.0.0.1:9/v1');
     expect(readSmokeConfig(result.configDir ?? '')).toContain('base_url = "http://127.0.0.1:9/v1"');
+  });
+});
+
+describe('codex smoke: the answer has to be the answer', () => {
+  it('does not accept a reply that merely contains the expected word', async () => {
+    // The old check used `includes('pong')`, so "not pong" and "pongpong" passed
+    // as a working session. The stub answers whatever this variable says.
+    process.env.SMOKE_STUB_ANSWER = 'not pong';
+
+    try {
+      const result = await runCodexSmoke({
+        model: 'codex-golden',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        apiKey: 'smoke-test-key',
+        redactor: new Redactor(),
+        keepLogs: true,
+      });
+
+      expect(result.attempted).toBe(true);
+      expect(result.ok).toBe(false);
+      expect(result.stdout ?? '').toContain('not pong');
+      expect(result.notes.join('\n')).toContain('pong');
+    } finally {
+      delete process.env.SMOKE_STUB_ANSWER;
+    }
   });
 });

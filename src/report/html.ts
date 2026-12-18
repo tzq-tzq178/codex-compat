@@ -137,7 +137,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
         .map(
           (mode) =>
             `<tr><td class="mono">${esc(mode.id)}</td><td>${esc(mode.title)}</td>` +
-            `<td>${mode.status === 'pass' ? '<span class="pill ok">PASS</span>' : mode.status === 'fail' ? '<span class="pill bad">FAIL</span>' : '<span class="pill skip">SKIP</span>'}</td>` +
+            `<td>${pill(mode.status)}</td>` +
             `<td class="mono">${mode.assertionIds.map((id) => esc(id)).join(', ') || '—'}</td></tr>`,
         )
         .join('\n');

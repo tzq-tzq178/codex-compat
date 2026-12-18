@@ -383,10 +383,26 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
     );
   }
 
-  const text = (result.stdout ?? '').toLowerCase();
-  const ok = result.status === 0 && text.includes(SMOKE_EXPECTED);
+  /**
+   * The prompt asks for exactly one word, so the answer is compared as a whole
+   * word. `includes('pong')` used to accept "not pong" and "pongpong", which
+   * turned a wrong answer into a passing smoke test. Case is folded because a
+   * model may capitalise the word; nothing else is excused.
+   *
+   * The answer is the last non-empty line of stdout, not the whole of it: a real
+   * session prints provider warnings ("Model metadata ... not found") before the
+   * answer, and grading those as part of the answer would fail every endpoint
+   * that warns about anything.
+   */
+  const answer = (result.stdout ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .at(-1)
+    ?.toLowerCase() ?? '';
+  const ok = result.status === 0 && answer === SMOKE_EXPECTED;
   if (result.status === 0 && !ok) {
-    notes.push(`the CLI exited cleanly but its output did not contain "${SMOKE_EXPECTED}"; the session did not complete as asked`);
+    notes.push(`the CLI exited cleanly but its answer (the last non-empty line of stdout) was not exactly "${SMOKE_EXPECTED}" after trimming (case-insensitive); the session did not complete as asked`);
   }
 
   return {

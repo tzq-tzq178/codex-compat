@@ -174,7 +174,7 @@ function scenarioDetail(
     const rows = scenario.modes.map((mode) => [
       mode.id,
       truncate(mode.title, 40),
-      mode.status === 'pass' ? 'PASS' : mode.status === 'fail' ? 'FAIL' : 'SKIP',
+      mode.status === 'pass' ? 'PASS' : mode.status === 'fail' ? 'FAIL' : mode.status === 'warn' ? 'WARN' : 'SKIP',
     ]);
     lines.push(...table(['continuation', 'covers', 'result'], rows, ['left', 'left', 'left']));
   }

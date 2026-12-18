@@ -244,7 +244,7 @@ describe('the verdict ladder', () => {
       assertion('C-FUNCTION-CALL-ITEM', 'fail', 'critical'),
       assertion('C-STATELESS-INPUT-ECHO', 'skip', 'critical'),
     ]);
-    expect(coverage).toEqual({ total: 4, passed: 1, warned: 1, failed: 1, skipped: 1 });
+    expect(coverage).toEqual({ total: 4, passed: 1, warned: 1, failed: 1, skipped: 1, skippedUnverified: 0 });
   });
 
   it('refuses to compare verdicts taken on different rungs', () => {
@@ -337,5 +337,45 @@ describe('the tool round-trip legs', () => {
     expect(verdict.criticalFailures).toContain('D-AT-LEAST-ONE-CONTINUATION');
     expect(verdict.criticalFailures).toHaveLength(1);
     expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
+  });
+});
+
+describe('the top rung is a claim about what was graded', () => {
+  it('keeps a real CLI session one rung down when a check could not be graded', () => {
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: [
+        answered('A-JSON-ENVELOPE'),
+        assertion('D-STATEFUL-CONTINUE', 'skip', 'warning', {
+          httpStatus: 200,
+          skipKind: 'unverified',
+          actual: 'the continuation leg was never sent',
+        }),
+      ],
+      mock: false,
+      realCliTested: true,
+    });
+
+    expect(verdict.realCliTested).toBe(true);
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.reasons.join('\n')).toContain('D-STATEFUL-CONTINUE');
+    expect(verdict.reasons.join('\n')).toContain('could not be');
+  });
+
+  it('still reaches the top rung when every skip was a condition that never came up', () => {
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: [
+        answered('A-JSON-ENVELOPE'),
+        assertion('D-STATELESS-INPUT-ECHO', 'skip', 'warning', {
+          skipKind: 'not-applicable',
+          actual: 'the endpoint never produced the situation this check describes',
+        }),
+      ],
+      mock: false,
+      realCliTested: true,
+    });
+
+    expect(verdict.level).toBe('CODEX-READY');
   });
 });

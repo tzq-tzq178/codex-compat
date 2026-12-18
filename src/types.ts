@@ -215,7 +215,7 @@ export interface ScenarioResult {
 export interface ScenarioModeResult {
   id: string;
   title: string;
-  status: 'pass' | 'fail' | 'skip';
+  status: 'pass' | 'fail' | 'warn' | 'skip';
   assertionIds: string[];
 }
 

@@ -201,8 +201,9 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   const order: ScenarioId[] = onlyId ? [onlyId] : [...SCENARIOS];
 
   if (config.dryRun) {
-    printPlan(order, store, config, fixtureNotes);
-    return EXIT_OK;
+    // The status comes from the plan: a plan that cannot fit the request budget
+    // is a refusal, not a successful dry run.
+    return printPlan(order, store, config, fixtureNotes);
   }
 
   const warnings: string[] = [];
@@ -537,7 +538,7 @@ function printPlan(
   store: FixtureStore,
   config: { model: string; mock: string; limits: { maxRequests: number; timeoutMs: number } },
   notes: string[],
-): void {
+): number {
   const lines: string[] = [];
   let planned = 0;
   for (const id of order) {
@@ -559,9 +560,13 @@ function printPlan(
   for (const note of notes) warn(note);
   if (planned > config.limits.maxRequests) {
     fail(
-      `the plan needs ${planned} requests but --max-requests is ${config.limits.maxRequests}; raise it or narrow the run with --only`,
+      `the plan needs ${planned} request(s) but --max-requests is ${config.limits.maxRequests}: short by ${planned - config.limits.maxRequests}; raise the budget or narrow the run with --only`,
     );
+    // Exit 2, not 0: a dry run whose plan does not fit must not read as a
+    // successful check in CI.
+    return EXIT_UNUSABLE;
   }
+  return EXIT_OK;
 }
 
 /* ------------------------------------------------------------------ */

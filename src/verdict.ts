@@ -59,6 +59,8 @@ export interface Coverage {
   warned: number;
   failed: number;
   skipped: number;
+  /** Of those, the ones that should have been graded and were not. */
+  skippedUnverified: number;
 }
 
 /**
@@ -125,6 +127,15 @@ export function computeVerdict(input: VerdictInput): Verdict {
    */
   const unregisteredIds = [...new Set(assertions.map((result) => result.id).filter((id) => !(id in CHECK_REGISTRY)))].sort();
 
+  /**
+   * Skips that mean "this should have been measured and was not". A conditional
+   * check whose condition never occurred is a design fact — a healthy run always
+   * skips the failed/incomplete-terminal shapes — but a check the run was meant
+   * to exercise and could not is a gap in what this run established, so it
+   * blocks the top rung instead of passing quietly.
+   */
+  const unverifiedSkips = assertions.filter((result) => result.status === 'skip' && result.skipKind === 'unverified');
+
   const reasons: string[] = [];
   const incomplete = executedScenarios.length < scenarios.length || unregisteredIds.length > 0;
   let level: VerdictLevel;
@@ -175,12 +186,15 @@ export function computeVerdict(input: VerdictInput): Verdict {
     reasons.push(`the core protocol held for the ${executedScenarios.length} scenario(s) that ran, but ${scenarios.length - executedScenarios.length} did not run, so this verdict is not final`);
     for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`);
   } else {
-    // Protocol complete. The rung above requires a real CLI session, which this
-    // run did not drive.
-    level = realCliTested ? 'CODEX-READY' : 'RESPONSES-COMPATIBLE';
+    // Protocol complete. The rung above requires a real CLI session *and* a run
+    // that measured everything it set out to measure.
+    level = realCliTested && unverifiedSkips.length === 0 ? 'CODEX-READY' : 'RESPONSES-COMPATIBLE';
     reasons.push('every scenario completed and no critical check failed');
     if (!realCliTested) {
       reasons.push('the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED');
+    } else if (unverifiedSkips.length > 0) {
+      reasons.push(`a real Codex CLI session was driven, but ${unverifiedSkips.length} assertion(s) that should have been graded could not be, so the run stops at RESPONSES-COMPATIBLE:`);
+      reasons.push(...unverifiedSkips.map((result) => `${result.id}: ${result.actual}`));
     } else {
       reasons.push('a real Codex CLI session was driven against this endpoint and completed');
       if (warnings.length > 0) reasons.push(`${warnings.length} warning(s) were raised and are listed below; none of them decide the verdict`);
@@ -196,7 +210,12 @@ export function computeVerdict(input: VerdictInput): Verdict {
 
   const coverage = computeCoverage(scenarios, assertions);
   if (coverage.skipped > 0) {
-    reasons.push(`${coverage.skipped} assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped`);
+    const notApplicable = coverage.skipped - coverage.skippedUnverified;
+    reasons.push(
+      `${coverage.skipped} assertion(s) could not be evaluated in this run: ${notApplicable} conditional check(s) whose condition never occurred, ${coverage.skippedUnverified} that should have been graded but were not` +
+        (coverage.skippedUnverified > 0 ? ' — the second group blocks CODEX-READY' : '') +
+        '; each is marked with the reason it was skipped',
+    );
   }
   const scenarioNote =
     unregisteredIds.length > 0
@@ -244,6 +263,7 @@ export function computeCoverage(scenarios: ScenarioResult[], assertions: Asserti
     warned: assertions.filter((result) => result.status === 'warn').length,
     failed: assertions.filter((result) => result.status === 'fail').length,
     skipped: assertions.filter((result) => result.status === 'skip').length,
+    skippedUnverified: assertions.filter((result) => result.status === 'skip' && result.skipKind === 'unverified').length,
   };
 }
 
