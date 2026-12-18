@@ -145,7 +145,10 @@ modules are covered by other means — never by the number. The rationale is rec
 
 `examples/verdicts/**` is produced by `npm run examples` from the fake endpoint, and two
 fields are normalised afterwards so regenerating is byte-identical: `generatedAt` and every
-measured duration. A sample therefore shows the *shape* of a report, not this machine's
+measured duration. Two of the five mock modes are archived — a healthy run and `fail-no-tools` —
+because the other three cost ~130 kB of the published tarball for facts `examples/README.md`
+already states; `npm run examples` prunes any directory an older revision left behind.
+A sample therefore shows the *shape* of a report, not this machine's
 timings; `examples/README.md` says so next to the command. CI regenerates them and fails on
 any diff.
 

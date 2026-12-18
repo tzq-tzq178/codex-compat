@@ -101,8 +101,9 @@ event-light must not be killed by a diagnostic.
 | `fail-bad-stream` | the Responses envelope (`A-JSON-ENVELOPE`) and the terminal event | `NOT-READY` | 1 |
 | `fail-http` | the request itself (404 on the first call) | `NOT-READY` | 1 |
 
-Every mode's real report is checked in under [`examples/verdicts/`](examples/verdicts/) — see
-[examples/README.md](examples/README.md) for the per-mode failing assertions and suggested fixes. Those reports
+Two of the five modes' real reports are checked in under [`examples/verdicts/`](examples/verdicts/) — a
+healthy run and `fail-no-tools`. See [examples/README.md](examples/README.md) for the failing assertion and
+the suggested fix; the other three run with the same command and CI asserts their exit codes. All of these
 come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
 
 ## Options

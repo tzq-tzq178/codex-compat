@@ -55,6 +55,11 @@ released version with evidence in the repository.
 
 ### Changed
 
+- The checked-in sample reports now cover two mock modes (a healthy run and `fail-no-tools`) instead of
+  all five. The other three modes stay runnable and CI still asserts their exit codes; their reports are
+  no longer archived, which removes about 130 kB from the published tarball for information
+  `examples/README.md` already carries. `npm run examples` prunes any directory an older revision left
+  behind, so the archive cannot keep a mode the generator no longer builds.
 - The address classifier reads IPv6, not just the IPv4 spellings: IPv4-mapped addresses in both
   notations (`::ffff:10.0.0.1` as typed, `::ffff:a00:1` as the URL parser serialises it), `fc00::/7`,
   `fe80::/10`, multicast, the unspecified address, and 6to4/Teredo — whose effective destination

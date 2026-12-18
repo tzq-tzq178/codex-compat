@@ -30,10 +30,14 @@ evidence about any real server.
 | Mode | Verdict | Exit | Failing scenarios | Critical assertions that failed | Files |
 | --- | --- | --- | --- | --- | --- |
 | `pass` | `RESPONSES-COMPATIBLE` | 0 | none (a–e all PASS) | none — 0 critical failures | [report.md](verdicts/pass/report.md), [report.json](verdicts/pass/report.json) |
-| `fail-missing-events` | `NOT-READY` | 1 | b, c | `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-missing-events/report.md), [report.json](verdicts/fail-missing-events/report.json) |
 | `fail-no-tools` | `NOT-READY` | 1 | c | `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-no-tools/report.md), [report.json](verdicts/fail-no-tools/report.json) |
-| `fail-bad-stream` | `NOT-READY` | 1 | a, b, c | `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-TERMINAL-SUCCESS`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-bad-stream/report.md), [report.json](verdicts/fail-bad-stream/report.json) |
-| `fail-http` | `NOT-READY` | 1 | a, b, c | `A-HTTP-STATUS`, `A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `C-FUNCTION-CALL-ITEM` | [report.md](verdicts/fail-http/report.md), [report.json](verdicts/fail-http/report.json) |
+
+Two modes are archived: a healthy report, and the failure that matters most for Codex — a gateway that
+never emits a `function_call` item, so no tool can ever run. The other three mock modes
+(`fail-missing-events`, `fail-bad-stream`, `fail-http`) are one command away and CI asserts their exit
+codes (`.github/workflows/ci.yml`), but their reports are not checked in: five near-identical pairs cost
+about 130 kB of the published tarball for facts this page already states. `npm run examples` rebuilds the
+two that are, and removes any directory an older revision left behind.
 
 A scenario is `fail` only when a *critical* assertion inside it failed. A warning-level failure inside a
 scenario does not make it fail: it stays on the assertion, and the per-mode rows under scenario d show
@@ -45,10 +49,7 @@ a fix, the first one listed is:
 
 | Mode | First suggested fix |
 | --- | --- |
-| `fail-missing-events` | `F-SSE-BUFFERED` — the stream is buffered or reassembled before it is forwarded (`confidence: likely`) |
 | `fail-no-tools` | `F-CALL-ID-LOST` — `call_id` is dropped, so tool results cannot be linked (`confidence: verified`) |
-| `fail-bad-stream` | `F-CHAT-COMPLETIONS-ONLY` — the endpoint speaks Chat Completions, not Responses (`confidence: verified`) |
-| `fail-http` | `F-CHAT-COMPLETIONS-ONLY` — the endpoint speaks Chat Completions, not Responses (`confidence: verified`) |
 
 ## How to read them
 
@@ -58,23 +59,23 @@ note that it still carries four warning-level findings (`B-DONE-SENTINEL`,
 `C-PROTOCOL-VS-EXECUTION`, `E-ERROR-OBJECT-SHAPE`, `E-ERROR-MESSAGE-PRESENT`) and twelve skipped
 assertions. Warnings and skips do not move the verdict; critical failures do.
 
-The four `fail-*` modes each knock out a different layer, and all four land on `NOT-READY`:
+`fail-no-tools` knocks out the tool protocol while leaving the text paths intact: no `function_call` item
+is ever emitted (`C-FUNCTION-CALL-ITEM`), so the round trip has no `call_id` to link and carries
+`D-STATELESS-INPUT-ECHO` at warning level. Only scenario c fails, and the suggested fix is
+`F-CALL-ID-LOST` — the draft describes the one thing the endpoint would have to start sending.
 
-- **`fail-missing-events`** — the endpoint answers with JSON instead of an SSE body. The
-  streaming layer is gone (`B-CONTENT-TYPE`, `B-EMPTY-STREAM`), and because no tool call ever
-  arrives, scenario c falls with it. Scenario d only loses a warning-level finding — its stateless
-  leg has nothing to link (`D-STATELESS-INPUT-ECHO`) — so it is not reported as a failed scenario.
-  Suggested fix: `F-SSE-BUFFERED`.
-- **`fail-no-tools`** — the text paths are fine, but no `function_call` item is ever emitted
-  (`C-FUNCTION-CALL-ITEM`), so the round trip has no `call_id` to link and carries
-  `D-STATELESS-INPUT-ECHO` at warning level. Only scenario c fails. Suggested fix: `F-CALL-ID-LOST`.
-- **`fail-bad-stream`** — the endpoint returns a Chat-Completions envelope to the basic
-  non-streaming request (`A-JSON-ENVELOPE`, `A-OUTPUT-ITEM-TYPE`), and the stream dies without a
-  terminal event (`B-TERMINAL-SUCCESS`). Scenarios a–c fail. Suggested fix:
-  `F-CHAT-COMPLETIONS-ONLY`.
-- **`fail-http`** — the request itself never lands: HTTP 404 on the non-streaming call
-  (`A-HTTP-STATUS`), which drags the JSON envelope, the SSE checks and everything downstream
-  with it. Six critical assertions fail. Suggested fix: `F-CHAT-COMPLETIONS-ONLY`.
+The three modes that are not archived each knock out a different layer, land on `NOT-READY` and exit 1,
+and are one command each:
+
+```bash
+npx --no-install tsx src/cli.ts check --mock fail-missing-events --format terminal
+npx --no-install tsx src/cli.ts check --mock fail-bad-stream --format terminal
+npx --no-install tsx src/cli.ts check --mock fail-http --format terminal
+```
+
+- `fail-missing-events` answers with JSON instead of an SSE body, so the streaming layer is gone.
+- `fail-bad-stream` returns a Chat-Completions envelope to the basic request and dies without a terminal event.
+- `fail-http` never lets the request land at all (HTTP 404 on the first call).
 
 The semantics that ties them together: **any failing critical assertion is enough to drop the
 verdict to `NOT-READY`.** The reports say so in their own words — "a critical check decides the

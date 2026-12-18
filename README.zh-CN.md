@@ -72,8 +72,9 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 | | **合计** | | **54（26 critical / 28 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
 
 五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
-前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。每个模式的真实报告都签进了
-[`examples/verdicts/`](examples/verdicts/)，判定与失败断言见 [examples/README.md](examples/README.md)。
+前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。其中两个模式的真实报告
+签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
+[examples/README.md](examples/README.md)；另外三个跑同一条命令即可，退出码由 CI 断言。
 
 ## 常用参数
 

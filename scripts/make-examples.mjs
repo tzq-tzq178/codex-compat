@@ -16,7 +16,7 @@
  * Requires a build: `npm run build && npm run examples`.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,11 +32,27 @@ const DURATION = '1ms';
 
 const MODES = [
   { mode: 'pass', exit: 0 },
-  { mode: 'fail-missing-events', exit: 1 },
   { mode: 'fail-no-tools', exit: 1 },
-  { mode: 'fail-bad-stream', exit: 1 },
-  { mode: 'fail-http', exit: 1 },
 ];
+
+/*
+ * Two archived modes are the sample: a healthy report, and the failure that
+ * matters most for Codex (no `function_call` item, so no tool can ever run). The
+ * other three mock modes stay runnable — CI asserts their exit codes — but
+ * archiving five near-identical pairs cost ~130 kB of the published tarball for
+ * facts examples/README.md already states. Anything an older revision left
+ * behind is removed here, so the archive cannot quietly keep a mode this list no
+ * longer builds.
+ */
+const ARCHIVE = join(ROOT, 'examples', 'verdicts');
+if (existsSync(ARCHIVE)) {
+  for (const entry of readdirSync(ARCHIVE, { withFileTypes: true })) {
+    if (entry.isDirectory() && !MODES.some(({ mode }) => mode === entry.name)) {
+      rmSync(join(ARCHIVE, entry.name), { recursive: true, force: true });
+      console.log(`${entry.name}: removed (not in MODES)`);
+    }
+  }
+}
 
 const ISO_INSTANT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
 /** `471 bytes in 14ms`, `timed out after 1500 ms` — measured, not promised. */
