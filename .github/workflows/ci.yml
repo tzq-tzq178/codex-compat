@@ -178,3 +178,28 @@ jobs:
             echo "::error::the no-arg demo must exit 0, got $code"
             exit 1
           fi
+
+      # --baseline is the only flag that can raise the exit code on its own, so both
+      # directions are frozen here: a run compared against its own report stays at 0,
+      # and a baseline that cannot be used stops the run at 2 instead of comparing
+      # nothing.
+      - name: --baseline round trip
+        run: |
+          npx --no-install tsx src/cli.ts check --mock pass --format json \
+            --out "$RUNNER_TEMP/base" --out-base report --quiet
+          code=0
+          npx --no-install tsx src/cli.ts check --mock pass \
+            --baseline "$RUNNER_TEMP/base/report.json" --quiet || code=$?
+          echo "same run against its own baseline => exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::an unchanged run must stay at exit 0, got $code"
+            exit 1
+          fi
+          code=0
+          npx --no-install tsx src/cli.ts check --mock pass \
+            --baseline "$RUNNER_TEMP/base/absent.json" --quiet || code=$?
+          echo "unusable baseline => exit $code"
+          if [ "$code" -ne 2 ]; then
+            echo "::error::an unusable baseline must exit 2, got $code"
+            exit 1
+          fi

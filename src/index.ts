@@ -40,6 +40,8 @@ export { allFixes, fixesForFailures } from './fixes.js';
 export { MockEndpoint, buildQueues, sliceBytes } from './mock/server.js';
 export type { MockServerOptions, ScenarioQueue } from './mock/server.js';
 export { redactEnvelope, renderHtml, renderJson, renderMarkdown, renderReport, renderTerminal, reportFileName } from './report/index.js';
+export { BaselineError, baselineHeadline, compareToBaseline, readBaseline } from './report/index.js';
+export type { BaselineReport } from './report/index.js';
 export type { TerminalOptions } from './report/index.js';
 export { Runner, RunnerError } from './runner.js';
 export { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces } from './scenarios.js';
@@ -77,6 +79,9 @@ export type { CodexProbe } from './codex-smoke/index.js';
 export type {
   AppliesTo,
   AssertionResult,
+  BaselineAssertionChange,
+  BaselineChangeKind,
+  BaselineComparison,
   Confidence,
   FixRecommendation,
   FixtureFile,

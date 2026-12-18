@@ -185,6 +185,13 @@ Choose the level deliberately: a failing `critical` assertion ends the run at `N
 `warning` assertion never moves the verdict (`CONTRIBUTING.md:121-124`); mark negative-path assertions
 with `negative: true`, as `C-MISSING-CALL-ID` does.
 
+## Baseline diffs need nothing from you
+
+`--baseline` compares two finished reports, not two runs: `compareToBaseline` (`src/report/baseline.ts`)
+matches the assertion sets by id after `computeVerdict` has decided each rung. A new scenario's ids
+therefore appear in a baseline diff for free — as long as they are declared in `CHECK_REGISTRY`. That is
+one more reason the registry, and not the scenario, owns the ids.
+
 ## Checklist
 
 1. Edit `scripts/make-fixtures.mjs` (or the fixture file), regenerate, and declare any new file in the manifest.

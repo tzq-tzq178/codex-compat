@@ -198,3 +198,20 @@ rejects a request carrying the CLI's own key (`src/mock/server.ts:17-25`, `165-1
 `src/codex-smoke/index.ts` is the only path to the two upper rungs: `--codex-smoke` probes for a Codex
 CLI, refuses to guess flags when it does not expose the expected subcommand shape, and sets
 `realCliTested` only when a session actually succeeded (`src/cli.ts:261-264`, `409-433`).
+
+## 10. Comparing two runs: `--baseline`
+
+A report answers "does this endpoint speak the dialect today?". After a gateway upgrade the question is a
+different one — "is it worse than the report I archived last month?" — and answering it by eye means
+diffing two lists of 54 assertions. `check --baseline <file>` does that diff:
+`src/report/baseline.ts` reads an earlier JSON report, matches the two assertion sets by id, and returns
+`regressed`, `improved`, `unchanged` or `mixed` together with the per-assertion changes
+(`src/report/baseline.ts:55-186`). Every renderer prints the same block, and the JSON report carries it as
+a `baseline` object (`src/report/json.ts`).
+
+Three properties are deliberate. It only raises the exit code, never lowers it, and only when the
+comparison can carry the claim: the two runs must be at the same rung, both complete, and something must
+actually be worse. A `mixed` result is never rounded to "no change", because "two things got better and
+one got worse" is not a clean bill of health. And an unusable baseline — missing, not JSON, not one of
+this tool's reports, or written by another schema version — stops the run at exit 2 with the reason
+instead of comparing nothing (`src/cli.ts`, the `--baseline` branch of `commandCheck`).
