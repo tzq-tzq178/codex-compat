@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { fixIndex } from '../src/fixes.js';
 import type { Level } from '../src/types.js';
-import { CHECK_REGISTRY } from '../src/validators/registry.js';
+import { CHECK_REGISTRY, transportFailureId } from '../src/validators/registry.js';
 
 const doc = readFileSync(new URL('../docs/assertion-policy.md', import.meta.url), 'utf8');
 
@@ -104,5 +104,28 @@ describe('docs/assertion-policy.md keeps its promises', () => {
     expect(baseline).toContain('B-TRUNCATED-STREAM');
     expect(baseline).toContain('B-UNKNOWN-EVENT-TOLERATED');
     expect(baseline).toContain('No assertion has been calibrated against a real gateway yet');
+  });
+});
+
+/**
+ * The registry declares ids a healthy run cannot emit, so "declared" and "reported" are two
+ * different numbers that live in three places: the registry itself, `README.md`, and
+ * `README.zh-CN.md`. BUGHUNT R1 found both READMEs contradicting the measurement (one summed
+ * to 64), because the count was restated in prose and nothing recomputed it. The split is
+ * recomputed here, so a level change or a new conditional id fails the suite instead of
+ * quietly ageing the two pages.
+ */
+describe('the declared/reported split in the two READMEs', () => {
+  const emitted = Object.entries(CHECK_REGISTRY).filter(([id]) => id !== transportFailureId('e'));
+  const critical = emitted.filter(([, entry]) => entry.level === 'critical').length;
+  const warning = emitted.length - critical;
+
+  it('states the same split the registry produces, in both languages', () => {
+    const en = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const zh = readFileSync(new URL('../README.zh-CN.md', import.meta.url), 'utf8');
+    expect(en).toContain(`**${emitted.length} of them**`);
+    expect(en).toContain(`(${critical} \`critical\`, ${warning} \`warning\`)`);
+    expect(zh).toContain(`**${emitted.length} 条**`);
+    expect(zh).toContain(`（${critical} critical / ${warning} warning）`);
   });
 });

@@ -26,6 +26,8 @@
     "criticalUnverified": 0,
     "criticalNotApplicable": 7,
     "duplicateIdRows": 3,
+    "unrecordedIds": [],
+    "criticalUnrecorded": 0,
     "tiers": [
       {
         "tier": "basic",

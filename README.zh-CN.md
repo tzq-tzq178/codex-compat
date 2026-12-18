@@ -96,9 +96,15 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 **不是**关于任何真实网关的证据。`PARTIAL` 标记这次没测完整个面 —— `--only`、场景被跳过、或本该测的 critical
 检查没测成（`criticalUnverified`）。部分结果仍然有用，只是绝不会被当成完整结论呈现。
 
+**从没跑过的检查不是通过。** `unrecordedIds` 列出声明的断言 id 里本次运行**一条记录都没产生**的那些，
+`criticalUnrecorded` 数出其中 critical 的数量。没执行的检查什么都不写：它既不是失败，也不是 `unverified` 跳过，
+更不是 `not-applicable` 跳过 —— 没有这笔账时，它读起来和"跑过而且通过"一模一样。唯一的声明性例外是场景 e 的
+通用传输 id：跑完的运行按设计不可能发出它（场景 e 直接断言自己需要的具体状态码），而这条例外从
+`TRANSPORT_FAILURE_IDS` 读出，不靠人手维护。
+
 ## 检查什么
 
-断言注册表共定义 **64 条断言 id**（32 critical / 32 warning）；一次正常跑完的运行会报出其中 **63 条**（32 critical / 32 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **50 of 66 assertions passed**（47 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
+断言注册表共定义 **64 条断言 id**（32 critical / 32 warning）；一次正常跑完的运行会报出其中 **63 条**（31 critical / 32 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **50 of 66 assertions passed**（50 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
 
 | # | 场景 | 检查内容 | 断言数（正常运行） | 内置 `pass` 结果（通过/警告/失败/跳过） |
 | --- | --- | --- | --- | --- |

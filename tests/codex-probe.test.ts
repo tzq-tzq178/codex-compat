@@ -11,7 +11,7 @@
  * on whether the real CLI happens to be installed on the machine running them.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -49,13 +49,6 @@ async function runCli(argv: string[]): Promise<CliRun> {
     process.stdout.write = stdoutWrite;
     process.stderr.write = stderrWrite;
   }
-}
-
-/** Basenames of the throwaway homes currently on disk, so a test can prove cleanup. */
-function smokeHomes(): string[] {
-  return readdirSync(tmpdir())
-    .filter((entry) => entry.startsWith(SMOKE_HOME_PREFIX))
-    .sort();
 }
 
 /**
@@ -159,7 +152,7 @@ describe('codex-smoke session', () => {
       process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
       const operatorHome = join(workDir, 'operator-home');
       process.env.CODEX_HOME = operatorHome;
-      const homesBefore = smokeHomes();
+      const out = join(workDir, 'session-out.json');
 
       const { code, stdout } = await runCli([
         'codex-smoke',
@@ -167,6 +160,8 @@ describe('codex-smoke session', () => {
         'http://127.0.0.1:9/v1',
         '--model',
         'gpt-5-codex',
+        '--out',
+        out,
       ]);
 
       expect(code).toBe(EXIT_OK);
@@ -196,8 +191,13 @@ describe('codex-smoke session', () => {
       expect(recorded).not.toContain('CONFIG-MISSING');
       // No key was configured in this test, so none was handed over.
       expect(recorded).toContain('session-key-var: unset');
-      // Cleanup by default, and the operator's own home untouched throughout.
-      expect(smokeHomes()).toEqual(homesBefore);
+      // Cleanup by default: the home this session created is gone, and the operator's own home
+      // was untouched throughout. The directory is named by the run's own report rather than
+      // inferred from a before/after listing of the shared temp directory: a parallel worker
+      // driving the same smoke leaves its own home there, which made that comparison flaky.
+      const session = JSON.parse(readFileSync(out, 'utf8')) as { configDir: string; configDirKept: boolean };
+      expect(session.configDirKept).toBe(false);
+      expect(existsSync(join(tmpdir(), session.configDir))).toBe(false);
       expect(existsSync(operatorHome)).toBe(false);
     },
   );
@@ -211,7 +211,6 @@ describe('codex-smoke session', () => {
       writeFileSync(log, '', 'utf8');
       writeStub(bin, log);
       process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
-      const homesBefore = smokeHomes();
       const out = join(workDir, 'smoke-out.json');
 
       const { code, stdout } = await runCli([
@@ -226,18 +225,15 @@ describe('codex-smoke session', () => {
       expect(code).toBe(EXIT_OK);
       expect(stdout).toContain('(kept)');
 
-      const kept = smokeHomes().filter((entry) => !homesBefore.includes(entry));
-      expect(kept).toHaveLength(1);
-      expect(existsSync(join(tmpdir(), kept[0] as string, 'config.toml'))).toBe(true);
-
-      // The report carries the directory's name, not the operator's home directory path.
+      // The report names the throwaway home it kept; that name — not a before/after listing of
+      // the shared temp directory — is what the assertions below work from.
       const written = JSON.parse(readFileSync(out, 'utf8')) as { configDir: string; configDirKept: boolean };
-      expect(written.configDir).toBe(kept[0]);
       expect(written.configDirKept).toBe(true);
+      expect(existsSync(join(tmpdir(), written.configDir, 'config.toml'))).toBe(true);
       // The kept directory's absolute path is nowhere in the output: only its basename is.
-      expect(stdout).not.toContain(join(tmpdir(), kept[0] as string));
+      expect(stdout).not.toContain(join(tmpdir(), written.configDir));
 
-      for (const entry of kept) rmSync(join(tmpdir(), entry), { recursive: true, force: true });
+      rmSync(join(tmpdir(), written.configDir), { recursive: true, force: true });
     },
   );
 });

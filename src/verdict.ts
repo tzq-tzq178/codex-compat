@@ -45,7 +45,7 @@ import type {
   Verdict,
   VerdictLevel,
 } from './types.js';
-import { CHECK_REGISTRY } from './validators/registry.js';
+import { CHECK_REGISTRY, transportFailureId } from './validators/registry.js';
 
 export interface VerdictInput {
   scenarios: ScenarioResult[];
@@ -309,6 +309,30 @@ export function computeVerdict(input: VerdictInput): Verdict {
     (result) => result.status === 'skip' && result.skipKind !== 'unverified' && result.level === 'critical',
   ).length;
 
+  /**
+   * Declared ids that produced no row at all (BUGHUNT R2).
+   *
+   * `criticalUnverified` and `criticalNotApplicable` both count *rows* the run
+   * managed to write. A check that never ran writes nothing, so it was invisible
+   * in both: one audited run reported `incomplete: false` and a clean grounds
+   * list while a declared critical check had no record anywhere. The registry is
+   * the source of truth, so what it declares is compared against what the run
+   * recorded, and the ids are named rather than merely counted.
+   *
+   * A declared id may be conditional, and then its absence is a fact about the
+   * declaration rather than a gap: scenario `e`'s generic transport id is emitted
+   * only when no response arrives at all, while `e` grades the concrete statuses
+   * it needs by itself (see TRANSPORT_FAILURE_IDS in the registry). That is the
+   * only exemption, it is read from the declaration, and the rest of the declared
+   * ids are expected to appear.
+   */
+  const recordedIds = new Set(collapsed.map((result) => result.id));
+  const unrecordedEntries = Object.entries(CHECK_REGISTRY).filter(
+    ([id]) => !recordedIds.has(id) && id !== transportFailureId('e'),
+  );
+  const unrecordedIds = unrecordedEntries.map(([id]) => id);
+  const criticalUnrecorded = unrecordedEntries.filter(([, entry]) => entry.level === 'critical').length;
+
   /** `--only` measured part of the surface on purpose; it is not a complete pass. */
   const restrictedTo = (input.only?.length ?? 0) > 0;
 
@@ -400,13 +424,16 @@ export function computeVerdict(input: VerdictInput): Verdict {
     );
   }
   const scenarioNote =
-    unregisteredIds.length > 0
+    (unregisteredIds.length > 0
       ? 'the checker emitted assertion ids outside its own registry, so this report is withheld rather than reported as a floor'
       : restrictedTo
         ? `the run was restricted to scenario(s) ${(input.only ?? []).join(', ')}, so it measured part of the surface on purpose and is not a complete pass`
         : incomplete
           ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding`
-          : 'all five scenarios executed';
+          : 'all five scenarios executed') +
+    (unrecordedIds.length > 0
+      ? `, and ${unrecordedIds.length} declared check(s) — ${criticalUnrecorded} of them critical — produced no record at all in this run, so nothing here says whether they hold`
+      : '');
   reasons.push(scenarioNote);
 
   if (criticalNotApplicable > 0) {
@@ -449,6 +476,8 @@ export function computeVerdict(input: VerdictInput): Verdict {
     criticalUnverified,
     criticalNotApplicable,
     duplicateIdRows,
+    unrecordedIds,
+    criticalUnrecorded,
     // `incomplete` and `scenarioNote` were already computed for the reasons list;
     // they are returned as fields as well so that a consumer does not have to
     // read the prose to learn that this verdict is a floor.

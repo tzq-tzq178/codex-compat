@@ -6,6 +6,8 @@
 
 **Verdict: `NOT-READY`**
 
+**UNRECORDED CHECKS** — all five scenarios executed, and 1 declared check(s) — 1 of them critical — produced no record at all in this run, so nothing here says whether they hold
+
 Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `1` critical check(s) not graded · `11` critical check(s) not applicable here (unverified)
 
 | Capability | Status | Scenarios | What it means |
@@ -20,7 +22,7 @@ Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `1` cr
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
 - 22 assertion(s) could not be evaluated in this run: 17 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped
-- all five scenarios executed
+- all five scenarios executed, and 1 declared check(s) — 1 of them critical — produced no record at all in this run, so nothing here says whether they hold
 - 11 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements
 
 | Field | Value |

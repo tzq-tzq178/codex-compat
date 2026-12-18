@@ -92,6 +92,11 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   if (envelope.verdict.incomplete) {
     lines.push(`**PARTIAL** — ${cell(envelope.verdict.completenessNote)}`);
     lines.push('');
+  } else if (envelope.verdict.criticalUnrecorded > 0) {
+    // Not partial — every scenario ran — but a declared critical check left no
+    // record, so the note still has to be read out (BUGHUNT R2).
+    lines.push(`**UNRECORDED CHECKS** — ${cell(envelope.verdict.completenessNote)}`);
+    lines.push('');
   }
   /*
    * Two claims, stated separately: what the wire format supports, and whether a

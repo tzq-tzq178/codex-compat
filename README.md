@@ -109,10 +109,17 @@ that did not measure the whole surface — `--only`, a skipped scenario, or a cr
 grade and could not (`criticalUnverified`). A partial run is still a useful result; it is just never presented
 as a complete one.
 
+**A check that never ran is not a pass.** `unrecordedIds` lists declared ids that produced no row at all in the
+run, and `criticalUnrecorded` counts the critical ones among them. A check that never executes writes nothing:
+it is not a failure, not an `unverified` skip and not a `not-applicable` skip, so without this accounting it read
+exactly like a check that ran and passed. The one declared exception is scenario `e`'s generic transport id, which
+a completed run cannot emit by design (scenario `e` asserts the concrete statuses it needs); the exception is read
+from `TRANSPORT_FAILURE_IDS`, not maintained by hand.
+
 ## What it checks
 
 The registry defines **64 assertion ids** (32 `critical`, 32 `warning`); a healthy run reports **63 of them**
-(31 `critical`, 29 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+(31 `critical`, 32 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
 it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
 duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
 arrives at all. So the passing mock

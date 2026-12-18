@@ -30,6 +30,8 @@ function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict
     criticalUnverified: 0,
     criticalNotApplicable: 0,
     duplicateIdRows: 0,
+    unrecordedIds: [],
+    criticalUnrecorded: 0,
     incomplete: false,
     completenessNote: 'every scenario completed',
     ...overrides,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ScenarioId } from '../src/constants.js';
 import type { AssertionResult, Level, ScenarioResult, Status, Verdict } from '../src/types.js';
-import { CHECK_REGISTRY } from '../src/validators/registry.js';
+import { CHECK_REGISTRY, transportFailureId } from '../src/validators/registry.js';
 import type { CheckId } from '../src/validators/registry.js';
 import {
   PROTOCOL_CEILING_NOTE,
@@ -377,5 +377,52 @@ describe('the top rung is a claim about what was graded', () => {
     });
 
     expect(verdict.level).toBe('CODEX-READY');
+  });
+});
+
+describe('declared checks that produced no record at all (R2)', () => {
+  const declared = Object.keys(CHECK_REGISTRY) as CheckId[];
+  /** Every declared id answers, so only the omissions below can show up. */
+  const recorded = (ids: CheckId[] = declared) => ids.map((id) => answered(id));
+
+  it('names the ids the run never recorded and counts the critical ones', () => {
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: recorded(declared.filter((id) => id !== 'A-JSON-ENVELOPE')),
+      mock: false,
+    });
+    expect(verdict.unrecordedIds).toEqual(['A-JSON-ENVELOPE']);
+    expect(verdict.criticalUnrecorded).toBe(1);
+    expect(verdict.completenessNote).toContain('1 declared check(s)');
+    expect(verdict.completenessNote).toContain('produced no record at all');
+  });
+
+  it('reports no gaps when every declared id was recorded', () => {
+    const verdict = computeVerdict({ scenarios: allRunning(), assertions: recorded(), mock: false });
+    expect(verdict.unrecordedIds).toEqual([]);
+    expect(verdict.criticalUnrecorded).toBe(0);
+    expect(verdict.completenessNote).not.toContain('produced no record');
+  });
+
+  it('counts a missing warning id as a gap but not as a critical one', () => {
+    const warningId = declared.find((id) => CHECK_REGISTRY[id].level === 'warning');
+    expect(warningId, 'the registry declares no warning id').toBeDefined();
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: recorded(declared.filter((id) => id !== warningId)),
+      mock: false,
+    });
+    expect(verdict.unrecordedIds).toEqual([warningId]);
+    expect(verdict.criticalUnrecorded).toBe(0);
+  });
+
+  it('treats scenario e\u2019s synthetic transport id as conditional by declaration, not missing', () => {
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: recorded(declared.filter((id) => id !== transportFailureId('e'))),
+      mock: false,
+    });
+    expect(verdict.unrecordedIds).toEqual([]);
+    expect(verdict.criticalUnrecorded).toBe(0);
   });
 });

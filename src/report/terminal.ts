@@ -249,6 +249,9 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   if (envelope.verdict.criticalNotApplicable > 0) {
     verdictLines.push(`${envelope.verdict.criticalNotApplicable} critical check(s) did not apply here and are unverified, not satisfied`);
   }
+  if (envelope.verdict.criticalUnrecorded > 0) {
+    verdictLines.push(`${envelope.verdict.criticalUnrecorded} critical check(s) are declared by the registry but produced no record at all in this run, so they are neither passed nor graded`);
+  }
   for (const line of verdictLines) {
     for (const [index, piece] of wrap(line, width - 10, 0).entries()) {
       lines.push(`${GUTTER}${index === 0 ? '  scope' : '       '} ${piece}`);

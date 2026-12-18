@@ -83,6 +83,8 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
       criticalUnverified: 0,
       criticalNotApplicable: 0,
       duplicateIdRows: 0,
+      unrecordedIds: [],
+      criticalUnrecorded: 0,
       incomplete: false,
       completenessNote: `the run reached ${canary}`,
     },

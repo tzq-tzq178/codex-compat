@@ -279,6 +279,21 @@ export interface Verdict {
    */
   duplicateIdRows: number;
   /**
+   * Ids the registry declares that produced no row at all in this run (BUGHUNT
+   * R2). A check that never ran used to leave no trace: it was neither a failure
+   * nor an `unverified` skip nor a `not-applicable` skip, so a reader could not
+   * tell "never measured" from "measured and fine".
+   *
+   * Ids are listed rather than counted, so a consumer can name what is missing.
+   * Declaration decides the exceptions, never convenience: scenario `e`'s generic
+   * transport id is emitted only when no response arrives at all and scenario
+   * `e` grades the concrete statuses it needs by itself, so a completed run
+   * cannot produce that id — it is exempt here, by that declaration.
+   */
+  unrecordedIds: string[];
+  /** How many of `unrecordedIds` the registry declares `critical`. */
+  criticalUnrecorded: number;
+  /**
    * True when at least one scenario did not execute (skipped for the budget, or
    * aborted). Machine-readable form of "this run does not describe the whole
    * surface", so a CI job can refuse to publish a floor as a finding without
