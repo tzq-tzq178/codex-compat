@@ -323,6 +323,9 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     mock: mockMode,
     realCliTested,
     budgetExhausted,
+    // A `--only` run measured part of the surface on purpose; the verdict has to
+    // say so rather than read as a complete pass (BUGHUNT B7 / 0.1.4 group 2).
+    only: onlyId === null ? undefined : [onlyId],
   });
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 

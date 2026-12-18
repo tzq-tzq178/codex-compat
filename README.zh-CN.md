@@ -71,7 +71,28 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 | `CODEX-READY` | 前者 + 目标必须不是内置假端点 | 真实端点 + 驱动 CLI 的那次运行 |
 
 只做协议检查的运行**永远**打印不了上面两档，报告里会用 `protocolCeiling` 说明这一点。没有百分比、没有分数：
-`46 of 62 assertions passed` 是覆盖度陈述而不是成绩，critical 与 warning 不互相抵消，跳过的断言也不等于通过。
+`47 of 63 assertions passed` 是覆盖度陈述而不是成绩，critical 与 warning 不互相抵消，跳过的断言也不等于通过。
+
+**「协议」与「CLI」是两个结论，不是同一个档位。** 每份报告都同时给出两者，因为它们靠的是不同的证据：
+`Protocol: RESPONSES-COMPATIBLE · CLI: not verified` 的意思是「线上格式过了、但没人驱动过 Codex 会话」，
+两个半边谁也不能从对方推出来。
+
+**三项能力分组分别点亮**（`Basic` / `Tool` / `Session`），所以「能流式返回文本、但交不出工具调用」的网关会
+直接显示成 `Tool: failed`，而不是藏在某一个档位背后：
+
+| 分组 | 覆盖场景 | 它证明了什么 |
+| --- | --- | --- |
+| `Basic` | a、b | 非流式与流式文本都能按 Responses 方言返回 |
+| `Tool` | c、d | 强制的 `function_call` 带 `call_id` 交付，且工具往返能跑完 |
+| `Session` | d + CLI 冒烟 | 续接能工作，**并且**真的有一次 Codex CLI 会话跑完 |
+
+只有当该分组所有生效的 critical 检查都通过时才是 `verified`；本次本该测却测不了的（或该分组的场景没跑）
+记 `unverified`；critical 检查失败记 `failed`。健康端点上那些「条件没出现」的负向 critical 检查不会让分组灭灯 ——
+它们计入 `notApplicableCritical` 并写进该分组说明。
+
+**证据来源跟着结论一起走。** `source: mock` 表示回答的是内置假端点：它只说明检查器和自己的 fixture 一致，
+**不是**关于任何真实网关的证据。`PARTIAL` 标记这次没测完整个面 —— `--only`、场景被跳过、或本该测的 critical
+检查没测成（`criticalUnverified`）。部分结果仍然有用，只是绝不会被当成完整结论呈现。
 
 ## 检查什么
 

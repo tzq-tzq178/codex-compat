@@ -35,7 +35,16 @@
  * only a CLI session can support.
  */
 
-import type { AssertionResult, ScenarioResult, Status, Verdict, VerdictLevel } from './types.js';
+import type {
+  AssertionResult,
+  CapabilityTier,
+  EvidenceSource,
+  ScenarioResult,
+  Status,
+  TierResult,
+  Verdict,
+  VerdictLevel,
+} from './types.js';
 import { CHECK_REGISTRY } from './validators/registry.js';
 
 export interface VerdictInput {
@@ -51,7 +60,27 @@ export interface VerdictInput {
   realCliTested?: boolean;
   /** Set when the request budget stopped the run before it finished. */
   budgetExhausted?: boolean;
+  /**
+   * Scenario ids the run was restricted to (`--only`). A restricted run
+   * measured part of the surface on purpose, so it must not read as a
+   * complete pass.
+   */
+  only?: string[];
 }
+
+/**
+ * The capability groups, in the order a Codex session needs them.
+ *
+ * Membership is by scenario, deliberately: the scenarios are what exercise a
+ * capability end to end, and an id list would drift from them. `session`
+ * additionally requires a real CLI session, because a continuation leg driven
+ * by this tool is not the same claim as a Codex session that completes.
+ */
+const TIER_DEFINITIONS: { tier: CapabilityTier; name: string; scenarios: string[]; needsCli: boolean }[] = [
+  { tier: 'basic', name: 'Basic', scenarios: ['a', 'b'], needsCli: false },
+  { tier: 'tool', name: 'Tool', scenarios: ['c', 'd'], needsCli: false },
+  { tier: 'session', name: 'Session', scenarios: ['d'], needsCli: true },
+];
 
 export interface Coverage {
   total: number;
@@ -103,6 +132,91 @@ export const PROTOCOL_CEILING_NOTE =
   'This tool speaks the Responses API wire format over HTTP. It does not drive the Codex CLI, so it cannot prove that a CLI session completes. ' +
   'A clean run means the dialect held for these five scenarios. CODEX-SMOKE-TESTED and CODEX-READY are unreachable without a real CLI session, by design.';
 
+/**
+ * Light the three capability groups from the assertions that carry them.
+ *
+ * A group is `verified` only when every critical check that applies to it
+ * passed; `unverified` when the run was meant to grade one and could not, or
+ * when one of its scenarios never ran; `failed` when a critical check failed.
+ * A critical check skipped because its condition never occurred — the
+ * negative-shape checks on a healthy endpoint — does not unlight a group: it is
+ * counted in `notApplicableCritical` and named in the note, because a check that
+ * had no occasion to run is a design fact rather than a hole in the evidence.
+ */
+export function computeTiers(
+  scenarios: ScenarioResult[],
+  assertions: AssertionResult[],
+  realCliTested: boolean,
+  source: EvidenceSource,
+): TierResult[] {
+  return TIER_DEFINITIONS.map((definition) => {
+    const mine = assertions.filter((result) => definition.scenarios.includes(result.scenario));
+    const critical = mine.filter((result) => result.level === 'critical');
+    const failed = critical.filter((result) => result.status === 'fail' || result.status === 'warn');
+    const ungraded = critical.filter((result) => result.status === 'skip' && result.skipKind === 'unverified');
+    const notApplicable = critical.filter((result) => result.status === 'skip' && result.skipKind !== 'unverified');
+    /**
+     * Scenarios of this group that did not contribute evidence: skipped, or
+     * absent from the run entirely (a `--only` run leaves them out). Either way
+     * a group cannot be called verified, which is exactly the "a restricted run
+     * is not a complete pass" rule.
+     */
+    const notRun = definition.scenarios.filter((id) => {
+      const found = scenarios.find((scenario) => scenario.id === id);
+      return found === undefined || found.status === 'skipped';
+    });
+
+    let status: TierResult['status'];
+    const blockingIds: string[] = [];
+    const notes: string[] = [];
+
+    if (failed.length > 0) {
+      status = 'failed';
+      blockingIds.push(...failed.map((result) => result.id));
+      notes.push(`a critical check failed: ${failed.map((result) => result.id).join(', ')}`);
+    } else if (ungraded.length > 0) {
+      status = 'unverified';
+      blockingIds.push(...ungraded.map((result) => result.id));
+      notes.push(`the run could not grade ${ungraded.length} critical check(s): ${ungraded.map((result) => result.id).join(', ')}`);
+    } else if (definition.needsCli && !realCliTested) {
+      status = 'unverified';
+      notes.push('no real Codex CLI session was driven, so this group rests on wire-format evidence alone');
+    } else if (notRun.length > 0) {
+      status = 'unverified';
+      notes.push(
+        ...notRun.map((id) => {
+          const scenario = scenarios.find((candidate) => candidate.id === id);
+          return scenario === undefined
+            ? `scenario ${id} did not run (not part of this run)`
+            : `scenario ${id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`;
+        }),
+      );
+    } else {
+      status = 'verified';
+    }
+
+    if (status === 'verified' && notApplicable.length > 0) {
+      notes.push(`${notApplicable.length} conditional critical check(s) had no occasion to run`);
+    }
+    if (source === 'mock') {
+      notes.push(
+        'the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway',
+      );
+    }
+
+    return {
+      tier: definition.tier,
+      name: definition.name,
+      status,
+      scenarios: [...definition.scenarios],
+      evidence: source,
+      note: notes.join('; '),
+      blockingIds,
+      notApplicableCritical: notApplicable.length,
+    };
+  });
+}
+
 export function computeVerdict(input: VerdictInput): Verdict {
   const { scenarios, assertions } = input;
   const realCliTested = input.realCliTested === true;
@@ -147,8 +261,20 @@ export function computeVerdict(input: VerdictInput): Verdict {
    */
   const unverifiedSkips = assertions.filter((result) => result.status === 'skip' && result.skipKind === 'unverified');
 
+  /**
+   * Critical checks the run was meant to grade and could not, counted over ids
+   * rather than rows so that the number matches `criticalUnverified`. BUGHUNT B2:
+   * eleven of thirty-two critical checks never passed in one audited run while
+   * `criticalFailures` stayed empty, so the count has to be in the verdict, not
+   * buried in the skip reasons.
+   */
+  const criticalUnverified = unverifiedSkips.filter((result) => result.level === 'critical').length;
+
+  /** `--only` measured part of the surface on purpose; it is not a complete pass. */
+  const restrictedTo = (input.only?.length ?? 0) > 0;
+
   const reasons: string[] = [];
-  const incomplete = executedScenarios.length < scenarios.length || unregisteredIds.length > 0;
+  const incomplete = executedScenarios.length < scenarios.length || unregisteredIds.length > 0 || restrictedTo;
   let level: VerdictLevel;
 
   if (unregisteredIds.length > 0) {
@@ -203,6 +329,12 @@ export function computeVerdict(input: VerdictInput): Verdict {
     reasons.push('every scenario completed and no critical check failed');
     if (!realCliTested) {
       reasons.push('the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED');
+      if (criticalUnverified > 0) {
+        reasons.push(
+          `the run also could not grade ${criticalUnverified} critical check(s) it was meant to grade, so this verdict does not cover them:`,
+        );
+        reasons.push(...unverifiedSkips.filter((result) => result.level === 'critical').map((result) => `${result.id}: ${result.actual}`));
+      }
     } else if (unverifiedSkips.length > 0) {
       reasons.push(`a real Codex CLI session was driven, but ${unverifiedSkips.length} assertion(s) that should have been graded could not be, so the run stops at RESPONSES-COMPATIBLE:`);
       reasons.push(...unverifiedSkips.map((result) => `${result.id}: ${result.actual}`));
@@ -231,9 +363,11 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const scenarioNote =
     unregisteredIds.length > 0
       ? 'the checker emitted assertion ids outside its own registry, so this report is withheld rather than reported as a floor'
-      : incomplete
-        ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding`
-        : 'all five scenarios executed';
+      : restrictedTo
+        ? `the run was restricted to scenario(s) ${(input.only ?? []).join(', ')}, so it measured part of the surface on purpose and is not a complete pass`
+        : incomplete
+          ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding`
+          : 'all five scenarios executed';
   reasons.push(scenarioNote);
 
   /**
@@ -247,6 +381,8 @@ export function computeVerdict(input: VerdictInput): Verdict {
    * with it. Invariant: rank(protocolCeiling) <= rank(level).
    */
   const protocolCeiling: VerdictLevel = level === 'NOT-READY' ? 'NOT-READY' : 'RESPONSES-COMPATIBLE';
+  const source: EvidenceSource = input.mock ? 'mock' : 'live';
+  const cliLevel: VerdictLevel | null = realCliTested ? (level === 'CODEX-READY' ? 'CODEX-READY' : 'CODEX-SMOKE-TESTED') : null;
 
   return {
     level,
@@ -258,6 +394,14 @@ export function computeVerdict(input: VerdictInput): Verdict {
     warnings: warnings.length,
     realCliTested,
     protocolCeiling,
+    // The CLI claim and the protocol claim are different claims: a report must
+    // be able to say "the wire format held" without implying that a Codex
+    // session finished, and vice versa.
+    source,
+    cliVerified: realCliTested,
+    cliLevel,
+    tiers: computeTiers(scenarios, assertions, realCliTested, source),
+    criticalUnverified,
     // `incomplete` and `scenarioNote` were already computed for the reasons list;
     // they are returned as fields as well so that a consumer does not have to
     // read the prose to learn that this verdict is a floor.

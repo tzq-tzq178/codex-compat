@@ -239,6 +239,32 @@ export interface Verdict {
   /** Highest level the protocol-only evidence can justify. */
   protocolCeiling: VerdictLevel;
   /**
+   * Where the evidence in this report came from: the bundled fake server or an
+   * endpoint somebody actually pointed the tool at. A `mock` run says the
+   * checker and its own fixture agree; it is never evidence about a real
+   * gateway, and consumers must not read it as if it were.
+   */
+  source: EvidenceSource;
+  /**
+   * The CLI half of the verdict, kept apart from the protocol half.
+   *
+   * `protocolCeiling` answers "what does the wire format support"; this answers
+   * "did a real Codex CLI session finish". They are different claims backed by
+   * different evidence, so they are reported as two numbers rather than folded
+   * into one ladder position.
+   */
+  cliVerified: boolean;
+  /** `CODEX-SMOKE-TESTED`/`CODEX-READY` when the CLI ran, `null` when it did not. */
+  cliLevel: VerdictLevel | null;
+  /** Which capability groups this run actually established (see `CapabilityTier`). */
+  tiers: TierResult[];
+  /**
+   * Critical checks this run was meant to grade and could not (`unverified`
+   * skips). Zero is the only value that supports a claim about the whole
+   * surface; anything else is a hole in what this run established.
+   */
+  criticalUnverified: number;
+  /**
    * True when at least one scenario did not execute (skipped for the budget, or
    * aborted). Machine-readable form of "this run does not describe the whole
    * surface", so a CI job can refuse to publish a floor as a finding without
@@ -247,6 +273,43 @@ export interface Verdict {
   incomplete: boolean;
   /** One sentence saying how much of the surface this run actually covered. */
   completenessNote: string;
+}
+
+/** The bundled fake server versus a real endpoint. */
+export type EvidenceSource = 'mock' | 'live';
+
+/**
+ * The three capability groups a gateway has to support for a Codex session to
+ * work, in the order a session needs them.
+ *
+ * They exist because "RESPONSES-COMPATIBLE" alone hides which half of the
+ * protocol held: a gateway that streams text but cannot hand over a tool call
+ * fails a session, and a summary that only quotes the ladder position cannot
+ * say so.
+ */
+export type CapabilityTier = 'basic' | 'tool' | 'session';
+
+/**
+ * One capability group, lit from the assertions of the scenarios that exercise
+ * it. `verified` means every critical check that applies to this group passed;
+ * `unverified` means the run could not grade one it was meant to grade; `failed`
+ * means a critical check failed.
+ */
+export interface TierResult {
+  tier: CapabilityTier;
+  /** Display name: `Basic`, `Tool`, `Session`. */
+  name: string;
+  status: 'verified' | 'unverified' | 'failed';
+  /** The scenarios that carry this group's checks. */
+  scenarios: string[];
+  /** Where the evidence behind this group came from. */
+  evidence: EvidenceSource;
+  /** What this group does and does not establish, in one sentence. */
+  note: string;
+  /** Ids that keep this group from being `verified`, possibly empty. */
+  blockingIds: string[];
+  /** Critical checks of this group whose condition never occurred. */
+  notApplicableCritical: number;
 }
 
 /** How one assertion moved between a baseline run and the current one. */

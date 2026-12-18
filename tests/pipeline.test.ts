@@ -8,7 +8,7 @@ import { REPORT_SCHEMA_VERSION, SCENARIOS } from '../src/constants.js';
 import { ConfigError } from '../src/config.js';
 import { FixtureError, FixtureStore } from '../src/fixtures.js';
 import { renderHtml, renderJson, renderMarkdown, renderTerminal, reportFileName } from '../src/report/index.js';
-import { displayWidth } from '../src/report/shared.js';
+import { MOCK_BANNER_HEADLINE, displayWidth } from '../src/report/shared.js';
 import type { ReportEnvelope } from '../src/types.js';
 
 /** Drop the SGR escape sequences the palette emits, so a line can be measured as a terminal prints it. */
@@ -136,6 +136,39 @@ describe('a full offline run against the bundled fake endpoint', () => {
         // reports into `[REDACTED-HOST]`, and a loopback address names nobody.
         expect(passEnvelope.endpoint.display).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1\/responses$/);
         expect(passEnvelope.verdict.reasons.join('\n')).toContain('bundled fake server');
+    });
+
+    it('marks a mock run as mock in every format, and carries the evidence source in JSON', () => {
+        const parsed = JSON.parse(renderJson(passEnvelope)) as {
+            verdict: { source: string; cliVerified: boolean; criticalUnverified: number; tiers: { name: string; status: string; evidence: string }[] };
+        };
+        // A consumer that only reads JSON has to be able to tell "the checker and
+        // its own fixture agree" from "a real gateway answered".
+        expect(parsed.verdict.source).toBe('mock');
+        expect(parsed.verdict.cliVerified).toBe(false);
+        expect(parsed.verdict.criticalUnverified).toBe(0);
+        expect(parsed.verdict.tiers.map((tier) => tier.name)).toEqual(['Basic', 'Tool', 'Session']);
+        const [basic, , session] = parsed.verdict.tiers;
+        expect(basic?.status).toBe('verified');
+        expect(basic?.evidence).toBe('mock');
+        expect(session?.status).toBe('unverified');
+
+        // All four renderers have to say it, not just the pretty one.
+        const markdown = renderMarkdown(passEnvelope);
+        expect(markdown).toContain(MOCK_BANNER_HEADLINE);
+        expect(markdown).toContain('| Basic | `verified` |');
+        expect(markdown).toContain('| Session | `unverified` |');
+        expect(markdown).toContain('Evidence: `mock`');
+
+        const html = renderHtml(passEnvelope);
+        expect(html).toContain(MOCK_BANNER_HEADLINE);
+        expect(html).toContain('<td>Basic</td>');
+        expect(html).toMatch(/Evidence: <span class="mono">mock<\/span>/);
+
+        const terminal = renderTerminal(passEnvelope, { color: false });
+        expect(terminal).toContain('OFFLINE DEMO');
+        expect(terminal).toContain('✓ Basic: verified');
+        expect(terminal).toContain('· evidence mock');
     });
 });
 

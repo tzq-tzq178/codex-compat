@@ -82,6 +82,30 @@ There is no percentage and no score: `47 of 63 assertions passed` is a coverage 
 `critical` and `warning` assertions do not trade off against each other, and a skipped assertion is not a
 passed one. A verdict is scoped to the model, endpoint and date printed in the report.
 
+**Protocol and CLI are two claims, not one ladder position.** Every report states both, because they rest on
+different evidence: `Protocol: RESPONSES-COMPATIBLE · CLI: not verified` says the wire format held and that
+nobody drove a Codex session, and neither half may be inferred from the other.
+
+**Three capability groups are lit separately** (`Basic`, `Tool`, `Session`), so a gateway that streams text
+but cannot hand over a tool call is visible as `Tool: failed` instead of hiding behind one rung:
+
+| Group | Scenarios | What it establishes |
+| --- | --- | --- |
+| `Basic` | a, b | plain (non-streaming) and streamed text answers come back in the Responses dialect |
+| `Tool` | c, d | a forced `function_call` arrives with a `call_id`, and a tool round trip completes |
+| `Session` | d + the CLI smoke | a continuation works **and** a real Codex CLI session finished |
+
+A group is `verified` only when every critical check that applies to it passed; `unverified` when the run was
+meant to grade one and could not, or when one of its scenarios did not run; `failed` when a critical check
+failed. A conditional critical check that never came up (the negative-shape checks on a healthy endpoint) does
+not unlight a group — it is counted as `notApplicableCritical` and named in the group's note.
+
+**Evidence source travels with the result.** `source: mock` means the bundled fake endpoint answered: it shows
+that the checker and its own fixture agree, which is not evidence about any real gateway. `PARTIAL` marks a run
+that did not measure the whole surface — `--only`, a skipped scenario, or a critical check the run was meant to
+grade and could not (`criticalUnverified`). A partial run is still a useful result; it is just never presented
+as a complete one.
+
 ## What it checks
 
 The registry defines **61 assertion ids** (32 `critical`, 29 `warning`); a healthy run reports **60 of them**

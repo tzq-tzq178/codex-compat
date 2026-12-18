@@ -89,6 +89,27 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   }
   lines.push(`**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`);
   lines.push('');
+  if (envelope.verdict.incomplete) {
+    lines.push(`**PARTIAL** — ${cell(envelope.verdict.completenessNote)}`);
+    lines.push('');
+  }
+  /*
+   * Two claims, stated separately: what the wire format supports, and whether a
+   * real Codex CLI session finished. Then the capability groups, so a reader can
+   * see which half of a Codex session this endpoint would actually survive.
+   */
+  lines.push(
+    `Protocol: \`${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}\` · ` +
+      `CLI: \`${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}\` · ` +
+      `Evidence: \`${envelope.verdict.source}\`` +
+      (envelope.verdict.criticalUnverified > 0 ? ` · \`${envelope.verdict.criticalUnverified}\` critical check(s) not graded` : ''),
+  );
+  lines.push('');
+  lines.push('| Capability | Status | Scenarios | What it means |', '| --- | --- | --- | --- |');
+  for (const tier of envelope.verdict.tiers) {
+    lines.push(`| ${tier.name} | \`${tier.status}\` | ${tier.scenarios.join(', ')} | ${cell(tier.note === '' ? '—' : tier.note)} |`);
+  }
+  lines.push('');
   for (const reason of envelope.verdict.reasons) lines.push(`- ${reason}`);
   lines.push('');
 

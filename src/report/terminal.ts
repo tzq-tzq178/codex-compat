@@ -226,6 +226,31 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
       `${GUTTER}${palette.dim}protocol-only evidence can justify at most ${VERDICT_WORD[envelope.verdict.protocolCeiling]}${palette.reset}`,
     );
   }
+  /*
+   * The two halves of the claim, then what each capability group actually
+   * established. Without this block "RESPONSES-COMPATIBLE" hides whether the
+   * tool call half held, and a mock run reads exactly like a live one.
+   */
+  const verdictLines: string[] = [];
+  verdictLines.push(
+    `protocol ${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}` +
+      ` · CLI ${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}` +
+      ` · evidence ${envelope.verdict.source}` +
+      (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
+  );
+  for (const tier of envelope.verdict.tiers) {
+    const mark = tier.status === 'verified' ? '✓' : tier.status === 'failed' ? '✗' : '?';
+    const tone = tier.status === 'verified' ? palette.green : tier.status === 'failed' ? palette.red : palette.yellow;
+    verdictLines.push(`${mark} ${tier.name}: ${tone}${tier.status}${palette.reset}${tier.note === '' ? '' : ` — ${tier.note}`}`);
+  }
+  if (envelope.verdict.criticalUnverified > 0) {
+    verdictLines.push(`${envelope.verdict.criticalUnverified} critical check(s) this run was meant to grade were not graded`);
+  }
+  for (const line of verdictLines) {
+    for (const [index, piece] of wrap(line, width - 10, 0).entries()) {
+      lines.push(`${GUTTER}${index === 0 ? '  scope' : '       '} ${piece}`);
+    }
+  }
   lines.push('');
 
   if (envelope.baseline) {

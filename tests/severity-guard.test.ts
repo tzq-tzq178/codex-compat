@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import type { AssertionResult, ScenarioId, ScenarioResult } from '../src/types.js';
+import type { AssertionResult, ScenarioResult } from '../src/types.js';
 import { computeVerdict } from '../src/verdict.js';
 import { AssertionCollector } from '../src/validators/assert.js';
 import { CHECK_REGISTRY, type CheckId } from '../src/validators/registry.js';
@@ -14,11 +14,11 @@ import { CHECK_REGISTRY, type CheckId } from '../src/validators/registry.js';
  * from foreign input (an older build's report, a baseline) as a failure.
  */
 
-function scenario(id: ScenarioId): ScenarioResult {
+function scenario(id: ScenarioResult['id']): ScenarioResult {
   return { id, title: `${id} scenario`, status: 'pass', assertions: [], requests: 1 };
 }
 
-const allRunning = (): ScenarioResult[] => (['a', 'b', 'c', 'd', 'e'] as ScenarioId[]).map(scenario);
+const allRunning = (): ScenarioResult[] => ((['a', 'b', 'c', 'd', 'e'] as ScenarioResult['id'][])).map(scenario);
 
 function criticalWarning(): AssertionResult {
   return {

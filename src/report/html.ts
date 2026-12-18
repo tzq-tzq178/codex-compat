@@ -214,6 +214,17 @@ export function renderHtml(envelope: ReportEnvelope): string {
     <div class="level ${LEVEL_CLASS[envelope.verdict.level]}">${esc(VERDICT_WORD[envelope.verdict.level])}</div>
     <ul class="reasons">${reasons}</ul>
   </div>
+  ${envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}
+  <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}</div>
+  <table>
+    <thead><tr><th>Capability</th><th>Status</th><th>Scenarios</th><th>What it means</th></tr></thead>
+    <tbody>${envelope.verdict.tiers
+      .map(
+        (tier) =>
+          `<tr><td>${esc(tier.name)}</td><td class="mono">${esc(tier.status)}</td><td class="mono">${esc(tier.scenarios.join(', '))}</td><td>${esc(tier.note === '' ? '—' : tier.note)}</td></tr>`,
+      )
+      .join('')}</tbody>
+  </table>
   ${envelope.verdict.protocolCeiling !== envelope.verdict.level ? `<div class="note">Protocol-only evidence can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.protocolCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
   ${endpointNotes}
   ${baselineBlock}

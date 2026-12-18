@@ -32,6 +32,23 @@ function ordered(envelope: ReportEnvelope): unknown {
       level: verdict.level,
       protocolCeiling: verdict.protocolCeiling,
       realCliTested: verdict.realCliTested,
+      // The CLI claim travels apart from the protocol claim, and the evidence
+      // source travels with both: a mock run answers about the checker's own
+      // fixture, not about a real gateway (0.1.4 group 2).
+      source: verdict.source,
+      cliVerified: verdict.cliVerified,
+      cliLevel: verdict.cliLevel,
+      criticalUnverified: verdict.criticalUnverified,
+      tiers: verdict.tiers.map((tier) => ({
+        tier: tier.tier,
+        name: tier.name,
+        status: tier.status,
+        evidence: tier.evidence,
+        scenarios: tier.scenarios,
+        blockingIds: tier.blockingIds,
+        notApplicableCritical: tier.notApplicableCritical,
+        note: tier.note,
+      })),
       warnings: verdict.warnings,
       criticalFailures: verdict.criticalFailures,
       incomplete: verdict.incomplete,
