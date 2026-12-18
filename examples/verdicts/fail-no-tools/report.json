@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "tool": {
     "name": "codex-compat",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "generatedAt": "2026-01-01T00:00:00.000Z",
   "model": "gpt-5-codex",
@@ -32,7 +32,7 @@
       "and 2 warning-level check(s) failed as well",
       "severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken",
       "this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint",
-      "21 assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped",
+      "21 assertion(s) could not be evaluated in this run: 16 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped",
       "all five scenarios executed"
     ]
   },
@@ -54,6 +54,7 @@
           "title": "Stream carrying the full event set (UTF-8 split across chunks)",
           "status": "pass",
           "assertionIds": [
+            "B-HTTP-STATUS",
             "B-CONTENT-TYPE",
             "B-EMPTY-STREAM",
             "B-FIRST-EVENT-CREATED",
@@ -87,6 +88,7 @@
           "title": "Single forced tool call",
           "status": "fail",
           "assertionIds": [
+            "C-HTTP-STATUS",
             "C-FUNCTION-CALL-ITEM",
             "C-TOOL-NAME",
             "C-CALL-ID-PRESENT",
@@ -94,7 +96,8 @@
             "C-ARGUMENTS-INCREMENTAL",
             "C-MISSING-CALL-ID",
             "C-INVALID-JSON-ARGS",
-            "C-MISSING-TOOL-NAME"
+            "C-MISSING-TOOL-NAME",
+            "C-TERMINAL-STATE"
           ]
         }
       ]
@@ -104,7 +107,20 @@
       "title": "Tool round trip",
       "status": "pass",
       "requests": 1,
-      "modes": []
+      "modes": [
+        {
+          "id": "d/stateful",
+          "title": "Continuation with previous_response_id",
+          "status": "skip",
+          "assertionIds": []
+        },
+        {
+          "id": "d/stateless",
+          "title": "Continuation by replaying the full input array",
+          "status": "skip",
+          "assertionIds": []
+        }
+      ]
     },
     {
       "id": "e",
@@ -121,7 +137,7 @@
       "level": "critical",
       "status": "pass",
       "expected": "HTTP 200",
-      "actual": "HTTP 200",
+      "actual": "HTTP 200 for scenario-a/a1-non-stream-text",
       "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-V1-RESPONSES-ROUTE"
@@ -228,6 +244,18 @@
       "actual": "every output item carries an id",
       "evidence": "items=1",
       "httpStatus": 200
+    },
+    {
+      "id": "B-HTTP-STATUS",
+      "scenario": "b",
+      "name": "streaming HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each transcript",
+      "actual": "HTTP 200 for scenario-b/full-events",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1208 bytes in 1ms",
+      "httpStatus": 200,
+      "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
       "id": "B-CONTENT-TYPE",
@@ -449,6 +477,18 @@
       "evidence": "parser treats \":\" lines as comments"
     },
     {
+      "id": "C-HTTP-STATUS",
+      "scenario": "c",
+      "name": "tool-call HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each request",
+      "actual": "HTTP 200 for scenario-c/single",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1208 bytes in 1ms",
+      "httpStatus": 200,
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
       "id": "C-FUNCTION-CALL-ITEM",
       "scenario": "c",
       "name": "function_call item emitted",
@@ -545,6 +585,18 @@
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
+      "id": "C-TERMINAL-STATE",
+      "scenario": "c",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1",
+      "httpStatus": 200,
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
       "id": "C-MULTI-TOOL",
       "scenario": "c",
       "name": "parallel tool calls",
@@ -565,6 +617,17 @@
       "evidence": "a PASS means the protocol is correct, not that tools run end to end"
     },
     {
+      "id": "D-HTTP-STATUS",
+      "scenario": "d",
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/first-leg",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1208 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
       "id": "D-STATELESS-INPUT-ECHO",
       "scenario": "d",
       "name": "stateless linkage intact",
@@ -581,8 +644,8 @@
       "name": "previous_response_id",
       "level": "warning",
       "status": "skip",
-      "expected": "2xx and a second assistant answer",
-      "actual": "not applicable",
+      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
       "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
     },
@@ -592,8 +655,8 @@
       "name": "stateless input array",
       "level": "warning",
       "status": "skip",
-      "expected": "2xx and a second assistant answer",
-      "actual": "not applicable",
+      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
@@ -604,7 +667,7 @@
       "level": "warning",
       "status": "skip",
       "expected": "request echoes the tool output and the response answers it",
-      "actual": "not applicable",
+      "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
@@ -615,7 +678,7 @@
       "level": "warning",
       "status": "skip",
       "expected": "previous_response_id reflected in the response",
-      "actual": "not applicable",
+      "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)"
     },
     {
@@ -625,7 +688,7 @@
       "level": "critical",
       "status": "skip",
       "expected": "stateful OR stateless continuation passes",
-      "actual": "not applicable",
+      "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)"
     },
     {
@@ -645,7 +708,7 @@
       "level": "warning",
       "status": "fail",
       "expected": "HTTP 400-499",
-      "actual": "HTTP 200: the deliberately invalid request was not rejected",
+      "actual": "this fixture expects HTTP 400 (parameter error), but the endpoint answered HTTP 200",
       "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
@@ -717,7 +780,7 @@
       "status": "skip",
       "expected": "401/403 classified as auth",
       "actual": "not applicable",
-      "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised",
+      "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised (statuses seen: 200)",
       "fixId": "F-AUTH-CLASSIFICATION"
     },
     {
@@ -728,7 +791,7 @@
       "status": "skip",
       "expected": "429 classified as rate-limit",
       "actual": "not applicable",
-      "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised",
+      "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised (statuses seen: 200)",
       "fixId": "F-AUTH-CLASSIFICATION"
     }
   ],
@@ -826,9 +889,9 @@
     "endpointType": "local mock/loopback endpoint over plain HTTP",
     "tested": [
       "a — Non-streaming text (10 assertion(s) over 1 request(s))",
-      "b — Streaming text (19 assertion(s) over 1 request(s))",
-      "c — Tool call (10 assertion(s) over 1 request(s))",
-      "d — Tool round trip (7 assertion(s) over 1 request(s))",
+      "b — Streaming text (20 assertion(s) over 1 request(s))",
+      "c — Tool call (12 assertion(s) over 1 request(s))",
+      "d — Tool round trip (8 assertion(s) over 1 request(s))",
       "e — Error shapes (8 assertion(s) over 1 request(s))"
     ],
     "notTested": [

@@ -10,11 +10,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-**Version in the tree: `0.1.2`** — bumped on 2026-12-18 for the `codex-smoke` URL fix below. `0.1.0` and
-`0.1.1` are on npm, tagged `v0.1.0` and `v0.1.1` with Releases; `0.1.2` is committed and green in CI and not
-published yet.
+**Version in the tree: `0.1.3`** — bumped on 2026-12-18 for the round documented under *Fixed and Added in
+`0.1.3`* below. `0.1.0`, `0.1.1` and `0.1.2` are on npm, published on 2026-12-18 and each tagged with a
+GitHub Release; `0.1.2` is the tarball with `dist.shasum 1b6009eabf587bebe380373e907dec76266e807d`. The
+`0.1.3` items below are committed and in the tree, and **not published**.
 
-### Fixed
+### Fixed and Added in `0.1.3` (unreleased)
+
+- **A request that was not 2xx is now a failure, not a reason to keep grading.** Every scenario except `e`
+  asserts its status id before it looks at content, and every content check that depended on a response it
+  never got is reported `skip` with `skipKind: "unverified"` — "could not be checked" is no longer
+  indistinguishable from "checked and fine". `e` is the one scenario that exists to read error answers, so it
+  grades them and never trips the precondition. Regression: `tests/scenario-gates.test.ts`.
+- **A stream that ends in `response.failed` or `response.incomplete` fails the scenario.** `C-TERMINAL-STATE`
+  and `D-TERMINAL-STATE` (both `critical`) were added for it, and the two continuation checks now require a
+  successful terminal event as well as an answer, so a well-formed tool call that ended in a failure can no
+  longer be reported as a working tool call.
+- **`skip` is split into `not-applicable` and `unverified`**, and only the first kind is allowed to sit in a
+  healthy run. A run that needed a real Codex CLI session but could not grade an assertion for it stays one
+  rung below `CODEX-READY`, however clean the rest of the run is, and the verdict names the ids it could not
+  grade (`coverage.skippedUnverified`).
+- **Continuation legs are reported as the scenario's own rows** (`d/stateful`, `d/stateless`) with
+  `pass` / `warn` / `fail` / `skip`, so a warning-level leg failure shows up as a warning on the leg instead of
+  as a silent pass on the scenario.
+- **Scenario `e` grades against the status the fixture asked for.** A 401 answer to a fixture that expects a
+  400 now fails `E-BAD-REQUEST-STATUS` and says both statuses, while the classification legs
+  (`E-AUTH-ERROR-CLASS`, `E-RATE-LIMIT-ERROR-CLASS`) pass on what was actually observed and say so in their
+  evidence.
+- **`codex-smoke` compares the answer as a whole word** — the last non-empty line of stdout, case-folded —
+  instead of `includes("pong")`, which accepted "not pong" and "pongpong". Regression:
+  `tests/codex-smoke.test.ts` drives a stub CLI that answers the wrong word.
+- **`check --dry-run` reports the budget in its exit code.** A plan the given `--max-requests` cannot pay for
+  now exits `2` with the shortfall instead of `0`. Regression: `tests/dry-run.test.ts`.
+- **Every continuation leg carries real ids.** The scenario `d` legs used to replay the literal `resp_fixture_*`
+  / `fc_fixture_*` / `call_fixture_*` placeholders a gateway cannot know, so the stateful leg was reported as
+  "the gateway cannot continue a response" when the request had simply named a response that never existed.
+  `d` now injects the ids the endpoint really returned (with a real call id and its arguments when the tool
+  input echoes the fixture), and both legs only fall back to "no real ids to use" when the first leg itself
+  returned none. That frequency is what produced the `HTTP 400 … Previous response with id 'resp_fixture_0001'
+  not found` finding in the 0.1.2 case library and it is now gone from the tool's own runs.
+
+### Fixed (released in `0.1.0`–`0.1.2`)
 
 - `npx codex-compat-cli …` **printed nothing and exited 0** from a clean directory on Linux. The bin's
   entry-point guard in `src/cli.ts` compared `resolve(process.argv[1])` with
@@ -36,7 +72,7 @@ published yet.
   the config file and the URL the child received. Found on 2026-12-18 by the **first real smoke run** — the
   path had never been exercised against a live gateway, which is why the defect survived a green suite.
 
-### Added
+### Added (released in `0.1.0`–`0.1.2`)
 
 - `docs/cases/l2-self-hosted-gateway.md`: the first case-library entry — a self-hosted gateway that reached
   `CODEX-READY` with a real Codex CLI session, the six warning-level checks it raised, the
@@ -86,7 +122,7 @@ published yet.
   `RESPONSES-COMPATIBLE`. The collection path is
   `.github/ISSUE_TEMPLATE/endpoint-report.yml`, which asks for redacted JSON and never for a hostname.
 - `docs/release-checklist.md` records what the published tarball actually contains, measured with
-  `npm pack --dry-run`: 30 entries, roughly 466 kB packed / 1.73 MB unpacked at the time of writing —
+  `npm pack --dry-run`: 31 entries, roughly 489 kB packed / 1.76 MB unpacked at the time of writing —
   the exact bytes move whenever a shipped document changes, so `npm run check:pack` prints the current
   figures instead of these — source maps included,
   `tests/` `scripts/` `examples/` `.github/` excluded. Both READMEs now state that the archived sample
@@ -105,7 +141,7 @@ published yet.
   push instead of remembered. `prepublishOnly` runs the placeholder gate a second time and rebuilds
   `dist/`, so a forgotten placeholder cannot reach the registry even when CI is skipped.
 
-### Changed
+### Changed (released in `0.1.0`–`0.1.2`)
 
 - The checked-in sample reports now cover two mock modes (a healthy run and `fail-no-tools`) instead of
   all five. The other three modes stay runnable and CI still asserts their exit codes; their reports are

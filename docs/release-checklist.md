@@ -138,6 +138,11 @@ check:pack` printed `31 entries, 477400 bytes packed, 1758018 bytes unpacked; 10
 2026-12-18, after that day's last documentation edit; an independent review of the pre-edit tree measured
 `477341 / 1757847` — same entry count, tens of bytes apart, because every shipped page moves the total). The
 name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
+
+The `0.1.3` tree measures `31 entries, 500240 bytes packed, 1846912 bytes unpacked; 10 docs/*.md pages` with
+the same command (2026-12-18, after that day's 0.1.3 documentation edits), so its tarball is
+`codex-compat-cli-0.1.3.tgz`. Same entry count as `0.1.2`, tens of kilobytes more content; nothing is
+published under it yet.
 The exact byte counts are deliberately not quoted in the pages a user reads: every shipped page moves them,
 so `npm run check:pack` prints the current figures and the table below stays readable. `docs/cases` was added
 to `files` so the case links in both READMEs resolve for a reader on npm, which is what moved the entry count
@@ -201,5 +206,5 @@ checkboxes (no keys, no hostnames, permission to test, public evidence). A repor
 key is closed rather than repaired.
 
 The first real report is what turns the tested-endpoints table from an empty promise into a track
-record, and it is also the only way the 58 assertion levels get calibrated against reality rather than
+record, and it is also the only way the 60 assertion levels get calibrated against reality rather than
 against the fixtures.

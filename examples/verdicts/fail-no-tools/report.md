@@ -11,12 +11,12 @@
 - and 2 warning-level check(s) failed as well
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
-- 21 assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped
+- 21 assertion(s) could not be evaluated in this run: 16 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped
 - all five scenarios executed
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.1.2 |
+| Tool | codex-compat 0.1.3 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |
@@ -35,13 +35,13 @@ Endpoint notes:
 | # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | Non-streaming text | PASS | 7 | 2 | 0 | 1 | 1 |
-| b | Streaming text | PASS | 13 | 2 | 0 | 4 | 1 |
-| c | Tool call | FAIL | 0 | 1 | 1 | 8 | 1 |
-| d | Tool round trip | PASS | 1 | 0 | 1 | 5 | 1 |
+| b | Streaming text | PASS | 14 | 2 | 0 | 4 | 1 |
+| c | Tool call | FAIL | 2 | 1 | 1 | 8 | 1 |
+| d | Tool round trip | PASS | 2 | 0 | 1 | 5 | 1 |
 | e | Error shapes | PASS | 2 | 2 | 1 | 3 | 1 |
-| — | **Total** | — | **23** | **7** | **3** | **21** | **5** |
+| — | **Total** | — | **27** | **7** | **3** | **21** | **5** |
 
-54 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
+58 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
 
 ## Critical failures
 
@@ -96,9 +96,9 @@ Confidence levels: `verified` = reproduced against a real endpoint; `likely` = a
 Tested in this run:
 
 - a — Non-streaming text (10 assertion(s) over 1 request(s))
-- b — Streaming text (19 assertion(s) over 1 request(s))
-- c — Tool call (10 assertion(s) over 1 request(s))
-- d — Tool round trip (7 assertion(s) over 1 request(s))
+- b — Streaming text (20 assertion(s) over 1 request(s))
+- c — Tool call (12 assertion(s) over 1 request(s))
+- d — Tool round trip (8 assertion(s) over 1 request(s))
 - e — Error shapes (8 assertion(s) over 1 request(s))
 
 Not tested in this run:
@@ -120,7 +120,7 @@ Coverage: 7 pass · 2 warn · 0 fail · 1 skip · 1 request(s).
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
-| `A-HTTP-STATUS` | critical | PASS | HTTP 200 | HTTP 200 |
+| `A-HTTP-STATUS` | critical | PASS | HTTP 200 | HTTP 200 for scenario-a/a1-non-stream-text |
 | `A-JSON-ENVELOPE` | critical | PASS | JSON object with id/object/status | object="response" |
 | `A-RESPONSE-FIELDS` | warning | WARN | model and created_at present | model=missing, created_at=missing |
 | `A-OUTPUT-ITEM-TYPE` | critical | PASS | output[0].type is a known Responses item type | output[0].type="message" |
@@ -133,14 +133,15 @@ Coverage: 7 pass · 2 warn · 0 fail · 1 skip · 1 request(s).
 
 ### b — Streaming text (PASS)
 
-Coverage: 13 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 14 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
+| `B-HTTP-STATUS` | critical | PASS | HTTP 200 for each transcript | HTTP 200 for scenario-b/full-events |
 | `B-CONTENT-TYPE` | critical | PASS | content-type: text/event-stream | content-type: text/event-stream; charset=utf-8 |
 | `B-EMPTY-STREAM` | critical | PASS | empty stream classified as failure | 4 frame(s) received |
 | `B-FIRST-EVENT-CREATED` | critical | PASS | first parsed frame is response.created | the first event is response.created |
@@ -163,14 +164,15 @@ Coverage: 13 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
 
 ### c — Tool call (FAIL)
 
-Coverage: 0 pass · 1 warn · 1 fail · 8 skip · 1 request(s).
+Coverage: 2 pass · 1 warn · 1 fail · 8 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Single forced tool call | FAIL | `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-ARGUMENTS-JSON`, `C-ARGUMENTS-INCREMENTAL`, `C-MISSING-CALL-ID`, `C-INVALID-JSON-ARGS`, `C-MISSING-TOOL-NAME` |
+| Single forced tool call | FAIL | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-ARGUMENTS-JSON`, `C-ARGUMENTS-INCREMENTAL`, `C-MISSING-CALL-ID`, `C-INVALID-JSON-ARGS`, `C-MISSING-TOOL-NAME`, `C-TERMINAL-STATE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
+| `C-HTTP-STATUS` | critical | PASS | HTTP 200 for each request | HTTP 200 for scenario-c/single |
 | `C-FUNCTION-CALL-ITEM` | critical | FAIL | output item of type function_call for tool "get_weather" | no function_call item was emitted |
 | `C-TOOL-NAME` | critical | SKIP | name === the tool forced by the fixture | not applicable |
 | `C-CALL-ID-PRESENT` | critical | SKIP | non-empty call_id string | not applicable |
@@ -179,6 +181,7 @@ Coverage: 0 pass · 1 warn · 1 fail · 8 skip · 1 request(s).
 | `C-MISSING-CALL-ID` | critical | SKIP | detected as protocol failure | not applicable |
 | `C-INVALID-JSON-ARGS` | critical | SKIP | JSON parse error surfaced | not applicable |
 | `C-MISSING-TOOL-NAME` | critical | SKIP | detected as protocol failure | not applicable |
+| `C-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
 | `C-MULTI-TOOL` | warning | SKIP | two function_call items with distinct call_ids | not applicable |
 | `C-PROTOCOL-VS-EXECUTION` | warning | WARN | report states that tool execution was not performed | the tool-call wire format was exercised; no tool was executed by a model |
 
@@ -188,16 +191,22 @@ Evidence for failures:
 
 ### d — Tool round trip (PASS)
 
-Coverage: 1 pass · 0 warn · 1 fail · 5 skip · 1 request(s).
+Coverage: 2 pass · 0 warn · 1 fail · 5 skip · 1 request(s).
+
+| Mode | Result | Assertions |
+| --- | --- | --- |
+| Continuation with previous_response_id | SKIP | — |
+| Continuation by replaying the full input array | SKIP | — |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
+| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/first-leg |
 | `D-STATELESS-INPUT-ECHO` | warning | FAIL | call_id preserved end to end | the first leg produced no call_id, so no continuation can be linked |
-| `D-STATEFUL-CONTINUE` | warning | SKIP | 2xx and a second assistant answer | not applicable |
-| `D-STATELESS-CONTINUE` | warning | SKIP | 2xx and a second assistant answer | not applicable |
-| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | SKIP | request echoes the tool output and the response answers it | not applicable |
-| `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | SKIP | previous_response_id reflected in the response | not applicable |
-| `D-AT-LEAST-ONE-CONTINUATION` | critical | SKIP | stateful OR stateless continuation passes | not applicable |
+| `D-STATEFUL-CONTINUE` | warning | SKIP | 2xx, a second assistant answer, and a successful terminal event | not verified |
+| `D-STATELESS-CONTINUE` | warning | SKIP | 2xx, a second assistant answer, and a successful terminal event | not verified |
+| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | SKIP | request echoes the tool output and the response answers it | not verified |
+| `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | SKIP | previous_response_id reflected in the response | not verified |
+| `D-AT-LEAST-ONE-CONTINUATION` | critical | SKIP | stateful OR stateless continuation passes | not verified |
 | `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | continuation styles were reported separately |
 
 Evidence for failures:
@@ -210,7 +219,7 @@ Coverage: 2 pass · 2 warn · 1 fail · 3 skip · 1 request(s).
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
-| `E-BAD-REQUEST-STATUS` | warning | FAIL | HTTP 400-499 | HTTP 200: the deliberately invalid request was not rejected |
+| `E-BAD-REQUEST-STATUS` | warning | FAIL | HTTP 400-499 | this fixture expects HTTP 400 (parameter error), but the endpoint answered HTTP 200 |
 | `E-BAD-REQUEST-JSON-ERROR` | warning | PASS | content-type json and a parseable body | content-type: application/json; charset=utf-8 |
 | `E-ERROR-OBJECT-SHAPE` | warning | WARN | {"error":{"message":...,"type":...}} | no nested error object; only a top-level message |
 | `E-ERROR-MESSAGE-PRESENT` | warning | WARN | non-empty error.message | no human-readable error message |

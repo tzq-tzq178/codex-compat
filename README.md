@@ -21,13 +21,17 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview release — `0.1.0` and `0.1.1` are on npm; this tree carries `0.1.2`, not published yet.** `0.1.1`
-> fixed a defect `0.1.0` shipped: on Linux, `npx codex-compat-cli` exited 0 printing nothing at all, because
+> **Preview release — `0.1.0`, `0.1.1` and `0.1.2` are on npm; this tree carries `0.1.3`, not published yet.**
+> `0.1.1` fixed a defect `0.1.0` shipped: on Linux, `npx codex-compat-cli` exited 0 printing nothing at all, because
 > the bin's entry-point guard compared the symlink path npx starts it with against Node's resolved module
-> path (the CHANGELOG has the details). `0.1.2`, committed here and CI-verified, fixes a second defect that
-> only a real session could expose: the `--codex-smoke` config handed the Codex CLI an endpoint URL that
-> already ended in `/responses`, which the CLI appends itself, so the session posted to
-> `/v1/responses/responses` and died before its first token (the gateway answered `405 Method Not Allowed`).
+> path. `0.1.2` fixed a second defect that only a real session could expose: the `--codex-smoke` config handed
+> the Codex CLI an endpoint URL that already ended in `/responses`, which the CLI appends itself, so the session
+> posted to `/v1/responses/responses` and died before its first token (`405 Method Not Allowed`). `0.1.3`
+> (this tree, CI-verified) tightens four things the first real runs exposed: a non-2xx answer now fails the
+> scenario instead of being graded as content, a stream that ends in `response.failed` /
+> `response.incomplete` fails the tool-call checks, a `skip` is split into "the condition never occurred" and
+> "this should have been graded and was not" — with only the second kind blocking `CODEX-READY` — and the
+> scenario `d` legs carry the ids the endpoint really returned instead of replaying fixture placeholders.
 > The bundled fake endpoint, the test suite and the samples in `examples/` are offline artefacts. Both
 > [tested-endpoints](#tested-endpoints) rows are real runs and the second of them reached the top rung — on
 > a self-hosted gateway, `CODEX-READY` with a real Codex CLI (`0.179.0`) completing a tool round trip; the
@@ -124,9 +128,9 @@ the suggested fix; the other three run with the same command and CI asserts thei
 come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
 
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 30 entries, about 466 kB packed and 1.73 MB unpacked at the time of
+`docs/*.md` and the root documents — 31 entries, about 489 kB packed and 1.76 MB unpacked at the time of
 writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
-figures), source maps included
+figures; as of 2026-12-18 it printed `31 entries, 500240 bytes packed, 1846912 bytes unpacked`), source maps included
 (they are most of that size, and a diagnostic tool's findings should stay auditable). A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
