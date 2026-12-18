@@ -10,12 +10,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-**Version in the tree: `0.1.3`** — bumped on 2026-12-18 for the round documented under *Fixed and Added in
-`0.1.3`* below. `0.1.0`, `0.1.1` and `0.1.2` are on npm, published on 2026-12-18 and each tagged with a
-GitHub Release; `0.1.2` is the tarball with `dist.shasum 1b6009eabf587bebe380373e907dec76266e807d`. The
-`0.1.3` items below are committed and in the tree, and **not published**.
+**Version in the tree: `0.1.4`** — bumped on 2026-12-19 for the round documented under *Fixed and Added in
+`0.1.4`* below. `0.1.0`, `0.1.1`, `0.1.2` and `0.1.3` are on npm, each tagged with a GitHub Release; `0.1.2`
+is the tarball with `dist.shasum 1b6009eabf587bebe380373e907dec76266e807d`. The `0.1.4` items below are
+committed and in the tree, and **not published**.
 
-### Fixed and Added in `0.1.3` (unreleased)
+### Fixed and Added in `0.1.4` (unreleased)
+
+- **A critical assertion can no longer be filed as a warning.** `AssertionCollector.warn()` now refuses a
+  registered `critical` id and raises `warnCritical`, which the verdict counts as a failing critical check
+  instead of as noise, so the `warn()` call sites that were softening ungraded critical checks report `skip`
+  (`skipKind: "unverified"`) and the mislabelled first-event site got its own id. Regression:
+  `tests/severity-guard.test.ts`.
+- **The protocol claim and the CLI claim are separate, and three capability tiers light independently**
+  (`Basic`, `Tool`, `Session`): a wire-only run can no longer be read as a working Codex session. Mock runs
+  carry a `MOCK / OFFLINE` banner in every format, the JSON report exposes `evidence.source`, and an
+  `incomplete` run, a single-scenario run or a required `skip` cannot pass — the CLI exits non-zero or states
+  its partial result. Regression: `tests/capability-tiers.test.ts`, `tests/verdict.test.ts`.
+- **What the stream machine saw is published instead of counted and dropped**: an `output_item.added` that
+  never got its `response.output_item.done` warns (`B-OUTPUT-ITEM-DONE`), a second terminal event after
+  `response.completed` warns (`B-TERMINAL-CONFLICT`), and incremental `arguments` that disagree with the
+  `function_call_arguments.done` text warn (`C-ARGUMENTS-AGREE`). Regression:
+  `tests/scenario-gates.test.ts`.
+- **Duplicate rows for one check id are merged worst-first** (`worstStatusPerId`, with `duplicateIdRows`
+  recording what was merged), so a CI that keys on the id can no longer read a `pass` row and miss the `warn`
+  beside it.
+- **The baseline diff and the stdout contract describe what they claim.** `pass → skip` counts as a
+  regression, a mock baseline and a live run are compared only when their modes match, differing
+  `realCliTested` runs print no direction word, ids that disappeared are not improvements, `critical`
+  not-applicable skips are stated as an unverified count, and `--format json` writes JSON to stdout only
+  while progress goes to stderr. Regression: `tests/baseline.test.ts`, `tests/stdout-contract.test.ts`.
+
+### Fixed and Added in `0.1.3` (released 2026-12-18, tag `v0.1.3`, npm `codex-compat-cli@0.1.3`)
 
 - **A request that was not 2xx is now a failure, not a reason to keep grading.** Every scenario except `e`
   asserts its status id before it looks at content, and every content check that depended on a response it

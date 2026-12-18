@@ -6,15 +6,24 @@
 
 **Verdict: `RESPONSES-COMPATIBLE`**
 
+Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · `7` critical check(s) not applicable here (unverified)
+
+| Capability | Status | Scenarios | What it means |
+| --- | --- | --- | --- |
+| Basic | `verified` | a, b | 4 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+| Tool | `verified` | c, d | 3 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+| Session | `unverified` | d | no real Codex CLI session was driven, so this group rests on wire-format evidence alone; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+
 - every scenario completed and no critical check failed
 - the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
 - 12 assertion(s) could not be evaluated in this run: 12 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped
 - all five scenarios executed
+- 7 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.1.3 |
+| Tool | codex-compat 0.1.4 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |
@@ -33,13 +42,13 @@ Endpoint notes:
 | # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | Non-streaming text | PASS | 9 | 0 | 0 | 1 | 1 |
-| b | Streaming text | PASS | 15 | 1 | 0 | 4 | 1 |
-| c | Tool call | PASS | 7 | 1 | 0 | 4 | 1 |
+| b | Streaming text | PASS | 18 | 1 | 0 | 4 | 1 |
+| c | Tool call | PASS | 8 | 1 | 0 | 4 | 1 |
 | d | Tool round trip | PASS | 12 | 0 | 0 | 0 | 3 |
 | e | Error shapes | PASS | 3 | 2 | 0 | 3 | 1 |
-| — | **Total** | — | **46** | **4** | **0** | **12** | **7** |
+| — | **Total** | — | **50** | **4** | **0** | **12** | **7** |
 
-62 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
+66 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
 
 ## Warnings
 
@@ -57,8 +66,8 @@ _No fixes suggested: nothing in this run looked like a gateway defect._
 Tested in this run:
 
 - a — Non-streaming text (10 assertion(s) over 1 request(s))
-- b — Streaming text (20 assertion(s) over 1 request(s))
-- c — Tool call (12 assertion(s) over 1 request(s))
+- b — Streaming text (23 assertion(s) over 1 request(s))
+- c — Tool call (13 assertion(s) over 1 request(s))
 - d — Tool round trip (12 assertion(s) over 3 request(s))
 - e — Error shapes (8 assertion(s) over 1 request(s))
 
@@ -94,11 +103,11 @@ Coverage: 9 pass · 0 warn · 0 fail · 1 skip · 1 request(s).
 
 ### b — Streaming text (PASS)
 
-Coverage: 15 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 18 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -114,9 +123,12 @@ Coverage: 15 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 | `B-DONE-SENTINEL` | warning | WARN | sentinel recognised and not treated as an error | no [DONE] sentinel |
 | `B-UNKNOWN-EVENT-TOLERATED` | warning | PASS | unknown event types do not break the stream | every event type was recognised |
 | `B-DUPLICATE-EVENTS` | warning | PASS | duplicates counted and reported | no repeated events |
+| `B-OUTPUT-ITEM-DONE` | warning | PASS | item closes === item opens | 1 item(s) opened and closed |
+| `B-TERMINAL-CONFLICT` | warning | PASS | one terminal event: response.completed, response.failed, response.incomplete or error | exactly one terminal event: response.completed |
 | `B-OUT-OF-ORDER-EVENTS` | warning | PASS | ordering anomaly reported | event order is consistent |
 | `B-SEQ-INDEX-MONOTONIC` | warning | PASS | monotonic sequence_number | sequence_number is non-decreasing, or absent |
 | `B-MULTILINE-DATA` | warning | PASS | data lines joined with " " | no multi-line data frames in this transcript |
+| `B-EVENT-NAME-FIELD` | warning | PASS | event: field present on every data frame | every data frame carried an event: field |
 | `B-TERMINAL-FAILED-SHAPE` | critical | SKIP | failed terminal detected with an error payload | not applicable |
 | `B-TERMINAL-INCOMPLETE-SHAPE` | critical | SKIP | incomplete terminal detected | not applicable |
 | `B-ERROR-EVENT-SHAPE` | critical | SKIP | error event detected | not applicable |
@@ -125,11 +137,11 @@ Coverage: 15 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 ### c — Tool call (PASS)
 
-Coverage: 7 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 8 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Single forced tool call | PASS | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-MISSING-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-MISSING-CALL-ID`, `C-ARGUMENTS-JSON`, `C-INVALID-JSON-ARGS`, `C-ARGUMENTS-INCREMENTAL`, `C-TERMINAL-STATE` |
+| Single forced tool call | PASS | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-MISSING-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-MISSING-CALL-ID`, `C-ARGUMENTS-JSON`, `C-INVALID-JSON-ARGS`, `C-ARGUMENTS-INCREMENTAL`, `C-ARGUMENTS-AGREE`, `C-TERMINAL-STATE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -142,6 +154,7 @@ Coverage: 7 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 | `C-ARGUMENTS-JSON` | critical | PASS | JSON.parse(arguments) succeeds | arguments parse as JSON (35 chars): {"city":"Beijing","unit":"celsius"} |
 | `C-INVALID-JSON-ARGS` | critical | SKIP | JSON parse error surfaced | not applicable |
 | `C-ARGUMENTS-INCREMENTAL` | critical | PASS | assembled === concatenation of deltas | 2 delta(s) concatenated to 35 chars |
+| `C-ARGUMENTS-AGREE` | warning | PASS | annotated arguments === assembled deltas (differing lengths are reported without quoting the payload) | the annotated arguments match the 2 delta(s) (35 chars) |
 | `C-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
 | `C-MULTI-TOOL` | warning | SKIP | two function_call items with distinct call_ids | not applicable |
 | `C-PROTOCOL-VS-EXECUTION` | warning | WARN | report states that tool execution was not performed | the tool-call wire format was exercised; no tool was executed by a model |

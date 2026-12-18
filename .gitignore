@@ -39,3 +39,4 @@ examples/*.generated.html
 # logs
 *.log
 npm-debug.log*
+*.tgz

@@ -139,10 +139,15 @@ check:pack` printed `31 entries, 477400 bytes packed, 1758018 bytes unpacked; 10
 `477341 / 1757847` — same entry count, tens of bytes apart, because every shipped page moves the total). The
 name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
 
+The `0.1.4` tree measures `31 entries, 530291 bytes packed, 1961975 bytes unpacked; 10 docs/*.md pages` with
+the same command (2026-12-19, after that day's 0.1.4 documentation edits), so its tarball is
+`codex-compat-cli-0.1.4.tgz`. Same entry count as `0.1.3`, tens of kilobytes more content; nothing is
+published under it yet.
+
 The `0.1.3` tree measures `31 entries, 500240 bytes packed, 1846912 bytes unpacked; 10 docs/*.md pages` with
 the same command (2026-12-18, after that day's 0.1.3 documentation edits), so its tarball is
-`codex-compat-cli-0.1.3.tgz`. Same entry count as `0.1.2`, tens of kilobytes more content; nothing is
-published under it yet.
+`codex-compat-cli-0.1.3.tgz`. Same entry count as `0.1.2`, tens of kilobytes more content; it was published
+as `codex-compat-cli@0.1.3` on 2026-12-18 and tagged `v0.1.3`.
 The exact byte counts are deliberately not quoted in the pages a user reads: every shipped page moves them,
 so `npm run check:pack` prints the current figures and the table below stays readable. `docs/cases` was added
 to `files` so the case links in both READMEs resolve for a reader on npm, which is what moved the entry count

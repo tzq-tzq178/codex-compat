@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "tool": {
     "name": "codex-compat",
-    "version": "0.1.3"
+    "version": "0.1.4"
   },
   "generatedAt": "2026-01-01T00:00:00.000Z",
   "model": "gpt-5-codex",
@@ -20,6 +20,52 @@
     "level": "RESPONSES-COMPATIBLE",
     "protocolCeiling": "RESPONSES-COMPATIBLE",
     "realCliTested": false,
+    "source": "mock",
+    "cliVerified": false,
+    "cliLevel": null,
+    "criticalUnverified": 0,
+    "criticalNotApplicable": 7,
+    "duplicateIdRows": 3,
+    "tiers": [
+      {
+        "tier": "basic",
+        "name": "Basic",
+        "status": "verified",
+        "evidence": "mock",
+        "scenarios": [
+          "a",
+          "b"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 4,
+        "note": "4 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      },
+      {
+        "tier": "tool",
+        "name": "Tool",
+        "status": "verified",
+        "evidence": "mock",
+        "scenarios": [
+          "c",
+          "d"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 3,
+        "note": "3 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      },
+      {
+        "tier": "session",
+        "name": "Session",
+        "status": "unverified",
+        "evidence": "mock",
+        "scenarios": [
+          "d"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 0,
+        "note": "no real Codex CLI session was driven, so this group rests on wire-format evidence alone; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      }
+    ],
     "warnings": 4,
     "criticalFailures": [],
     "incomplete": false,
@@ -29,7 +75,8 @@
       "the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED",
       "this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint",
       "12 assertion(s) could not be evaluated in this run: 12 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped",
-      "all five scenarios executed"
+      "all five scenarios executed",
+      "7 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements"
     ]
   },
   "scenarios": [
@@ -62,9 +109,12 @@
             "B-DONE-SENTINEL",
             "B-UNKNOWN-EVENT-TOLERATED",
             "B-DUPLICATE-EVENTS",
+            "B-OUTPUT-ITEM-DONE",
+            "B-TERMINAL-CONFLICT",
             "B-OUT-OF-ORDER-EVENTS",
             "B-SEQ-INDEX-MONOTONIC",
             "B-MULTILINE-DATA",
+            "B-EVENT-NAME-FIELD",
             "B-TERMINAL-FAILED-SHAPE",
             "B-TERMINAL-INCOMPLETE-SHAPE",
             "B-ERROR-EVENT-SHAPE",
@@ -93,6 +143,7 @@
             "C-ARGUMENTS-JSON",
             "C-INVALID-JSON-ARGS",
             "C-ARGUMENTS-INCREMENTAL",
+            "C-ARGUMENTS-AGREE",
             "C-TERMINAL-STATE"
           ]
         }
@@ -193,7 +244,8 @@
       "expected": "refusal detected and surfaced",
       "actual": "not applicable",
       "evidence": "no refusal content in scenario-a/a1-non-stream-text",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "skipKind": "not-applicable"
     },
     {
       "id": "A-TEXT-CONTENT-TYPE",
@@ -393,6 +445,30 @@
       "httpStatus": 200
     },
     {
+      "id": "B-OUTPUT-ITEM-DONE",
+      "scenario": "b",
+      "name": "items closed",
+      "level": "warning",
+      "status": "pass",
+      "expected": "item closes === item opens",
+      "actual": "1 item(s) opened and closed",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-OUTPUT-ITEM-DROPPED"
+    },
+    {
+      "id": "B-TERMINAL-CONFLICT",
+      "scenario": "b",
+      "name": "single terminal event",
+      "level": "warning",
+      "status": "pass",
+      "expected": "one terminal event: response.completed, response.failed, response.incomplete or error",
+      "actual": "exactly one terminal event: response.completed",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
       "id": "B-OUT-OF-ORDER-EVENTS",
       "scenario": "b",
       "name": "out-of-order flagged",
@@ -426,6 +502,18 @@
       "httpStatus": 200
     },
     {
+      "id": "B-EVENT-NAME-FIELD",
+      "scenario": "b",
+      "name": "frames carry event: names",
+      "level": "warning",
+      "status": "pass",
+      "expected": "event: field present on every data frame",
+      "actual": "every data frame carried an event: field",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
       "id": "B-TERMINAL-FAILED-SHAPE",
       "scenario": "b",
       "name": "response.failed shape",
@@ -435,6 +523,7 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry a response.failed event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -447,6 +536,7 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry a response.incomplete event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -459,6 +549,7 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry an error event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -471,6 +562,7 @@
       "actual": "not applicable",
       "evidence": "the stream reached a terminal event, so truncation was not exercised",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
@@ -529,6 +621,7 @@
       "actual": "not applicable",
       "evidence": "the function_call carries a name in trace c1-single-tool-call",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
@@ -553,6 +646,7 @@
       "actual": "not applicable",
       "evidence": "the function_call carries a call_id in trace c1-single-tool-call",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-CALL-ID-LOST"
     },
     {
@@ -577,6 +671,7 @@
       "actual": "not applicable",
       "evidence": "the arguments in trace c1-single-tool-call are valid JSON",
       "httpStatus": 200,
+      "skipKind": "not-applicable",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -587,6 +682,18 @@
       "status": "pass",
       "expected": "assembled === concatenation of deltas",
       "actual": "2 delta(s) concatenated to 35 chars",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
+    },
+    {
+      "id": "C-ARGUMENTS-AGREE",
+      "scenario": "c",
+      "name": "annotated arguments agree",
+      "level": "warning",
+      "status": "pass",
+      "expected": "annotated arguments === assembled deltas (differing lengths are reported without quoting the payload)",
+      "actual": "the annotated arguments match the 2 delta(s) (35 chars)",
       "evidence": "",
       "httpStatus": 200,
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
@@ -611,7 +718,8 @@
       "status": "skip",
       "expected": "two function_call items with distinct call_ids",
       "actual": "not applicable",
-      "evidence": "this run issued a single-call request; the two-call shape is replayed by the extended fixture in the unit tests"
+      "evidence": "this run issued a single-call request; the two-call shape is replayed by the extended fixture in the unit tests",
+      "skipKind": "not-applicable"
     },
     {
       "id": "C-PROTOCOL-VS-EXECUTION",
@@ -809,6 +917,7 @@
       "actual": "not applicable",
       "evidence": "no model-not-found response in scenario-e/e1-bad-request",
       "httpStatus": 400,
+      "skipKind": "not-applicable",
       "fixId": "F-MODEL-ROUTING"
     },
     {
@@ -832,6 +941,7 @@
       "expected": "401/403 classified as auth",
       "actual": "not applicable",
       "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised (statuses seen: 400)",
+      "skipKind": "not-applicable",
       "fixId": "F-AUTH-CLASSIFICATION"
     },
     {
@@ -843,6 +953,7 @@
       "expected": "429 classified as rate-limit",
       "actual": "not applicable",
       "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised (statuses seen: 400)",
+      "skipKind": "not-applicable",
       "fixId": "F-AUTH-CLASSIFICATION"
     }
   ],
@@ -851,8 +962,8 @@
     "endpointType": "local mock/loopback endpoint over plain HTTP",
     "tested": [
       "a — Non-streaming text (10 assertion(s) over 1 request(s))",
-      "b — Streaming text (20 assertion(s) over 1 request(s))",
-      "c — Tool call (12 assertion(s) over 1 request(s))",
+      "b — Streaming text (23 assertion(s) over 1 request(s))",
+      "c — Tool call (13 assertion(s) over 1 request(s))",
       "d — Tool round trip (12 assertion(s) over 3 request(s))",
       "e — Error shapes (8 assertion(s) over 1 request(s))"
     ],

@@ -6,17 +6,26 @@
 
 **Verdict: `NOT-READY`**
 
+Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `1` critical check(s) not graded · `11` critical check(s) not applicable here (unverified)
+
+| Capability | Status | Scenarios | What it means |
+| --- | --- | --- | --- |
+| Basic | `verified` | a, b | 4 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+| Tool | `failed` | c, d | a critical check failed: C-FUNCTION-CALL-ITEM; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+| Session | `unverified` | d | the run could not grade 1 critical check(s): D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+
 - the endpoint answered, but the Responses dialect is not fully met:
 - C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1]
 - and 2 warning-level check(s) failed as well
 - severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
-- 21 assertion(s) could not be evaluated in this run: 16 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped
+- 22 assertion(s) could not be evaluated in this run: 17 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped
 - all five scenarios executed
+- 11 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.1.3 |
+| Tool | codex-compat 0.1.4 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |
@@ -35,13 +44,13 @@ Endpoint notes:
 | # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | Non-streaming text | PASS | 7 | 2 | 0 | 1 | 1 |
-| b | Streaming text | PASS | 14 | 2 | 0 | 4 | 1 |
-| c | Tool call | FAIL | 2 | 1 | 1 | 8 | 1 |
+| b | Streaming text | PASS | 16 | 3 | 0 | 4 | 1 |
+| c | Tool call | FAIL | 2 | 1 | 1 | 9 | 1 |
 | d | Tool round trip | PASS | 2 | 0 | 1 | 5 | 1 |
 | e | Error shapes | PASS | 2 | 2 | 1 | 3 | 1 |
-| — | **Total** | — | **27** | **7** | **3** | **21** | **5** |
+| — | **Total** | — | **29** | **8** | **3** | **22** | **5** |
 
-58 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
+62 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
 
 ## Critical failures
 
@@ -53,6 +62,7 @@ Endpoint notes:
 - `A-USAGE-PRESENT` (a) — no usage block
 - `B-INTERMEDIATE-EVENTS` (b) — no optional intermediate events were emitted
 - `B-DONE-SENTINEL` (b) — no [DONE] sentinel
+- `B-OUTPUT-ITEM-DONE` (b) — 1 of 1 item(s) were never closed with output_item.done
 - `C-PROTOCOL-VS-EXECUTION` (c) — the tool-call wire format was exercised; no tool was executed by a model
 - `E-ERROR-OBJECT-SHAPE` (e) — no nested error object; only a top-level message
 - `E-ERROR-MESSAGE-PRESENT` (e) — no human-readable error message
@@ -96,8 +106,8 @@ Confidence levels: `verified` = reproduced against a real endpoint; `likely` = a
 Tested in this run:
 
 - a — Non-streaming text (10 assertion(s) over 1 request(s))
-- b — Streaming text (20 assertion(s) over 1 request(s))
-- c — Tool call (12 assertion(s) over 1 request(s))
+- b — Streaming text (23 assertion(s) over 1 request(s))
+- c — Tool call (13 assertion(s) over 1 request(s))
 - d — Tool round trip (8 assertion(s) over 1 request(s))
 - e — Error shapes (8 assertion(s) over 1 request(s))
 
@@ -133,11 +143,11 @@ Coverage: 7 pass · 2 warn · 0 fail · 1 skip · 1 request(s).
 
 ### b — Streaming text (PASS)
 
-Coverage: 14 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 16 pass · 3 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -153,9 +163,12 @@ Coverage: 14 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
 | `B-DONE-SENTINEL` | warning | WARN | sentinel recognised and not treated as an error | no [DONE] sentinel |
 | `B-UNKNOWN-EVENT-TOLERATED` | warning | PASS | unknown event types do not break the stream | every event type was recognised |
 | `B-DUPLICATE-EVENTS` | warning | PASS | duplicates counted and reported | no repeated events |
+| `B-OUTPUT-ITEM-DONE` | warning | WARN | item closes === item opens | 1 of 1 item(s) were never closed with output_item.done |
+| `B-TERMINAL-CONFLICT` | warning | PASS | one terminal event: response.completed, response.failed, response.incomplete or error | exactly one terminal event: response.completed |
 | `B-OUT-OF-ORDER-EVENTS` | warning | PASS | ordering anomaly reported | event order is consistent |
 | `B-SEQ-INDEX-MONOTONIC` | warning | PASS | monotonic sequence_number | sequence_number is non-decreasing, or absent |
 | `B-MULTILINE-DATA` | warning | PASS | data lines joined with " " | no multi-line data frames in this transcript |
+| `B-EVENT-NAME-FIELD` | warning | PASS | event: field present on every data frame | every data frame carried an event: field |
 | `B-TERMINAL-FAILED-SHAPE` | critical | SKIP | failed terminal detected with an error payload | not applicable |
 | `B-TERMINAL-INCOMPLETE-SHAPE` | critical | SKIP | incomplete terminal detected | not applicable |
 | `B-ERROR-EVENT-SHAPE` | critical | SKIP | error event detected | not applicable |
@@ -164,11 +177,11 @@ Coverage: 14 pass · 2 warn · 0 fail · 4 skip · 1 request(s).
 
 ### c — Tool call (FAIL)
 
-Coverage: 2 pass · 1 warn · 1 fail · 8 skip · 1 request(s).
+Coverage: 2 pass · 1 warn · 1 fail · 9 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Single forced tool call | FAIL | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-ARGUMENTS-JSON`, `C-ARGUMENTS-INCREMENTAL`, `C-MISSING-CALL-ID`, `C-INVALID-JSON-ARGS`, `C-MISSING-TOOL-NAME`, `C-TERMINAL-STATE` |
+| Single forced tool call | FAIL | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-ARGUMENTS-JSON`, `C-ARGUMENTS-INCREMENTAL`, `C-ARGUMENTS-AGREE`, `C-MISSING-CALL-ID`, `C-INVALID-JSON-ARGS`, `C-MISSING-TOOL-NAME`, `C-TERMINAL-STATE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -178,6 +191,7 @@ Coverage: 2 pass · 1 warn · 1 fail · 8 skip · 1 request(s).
 | `C-CALL-ID-PRESENT` | critical | SKIP | non-empty call_id string | not applicable |
 | `C-ARGUMENTS-JSON` | critical | SKIP | JSON.parse(arguments) succeeds | not applicable |
 | `C-ARGUMENTS-INCREMENTAL` | critical | SKIP | assembled === concatenation of deltas | not applicable |
+| `C-ARGUMENTS-AGREE` | warning | SKIP | annotated arguments === assembled deltas (differing lengths are reported without quoting the payload) | not applicable |
 | `C-MISSING-CALL-ID` | critical | SKIP | detected as protocol failure | not applicable |
 | `C-INVALID-JSON-ARGS` | critical | SKIP | JSON parse error surfaced | not applicable |
 | `C-MISSING-TOOL-NAME` | critical | SKIP | detected as protocol failure | not applicable |
