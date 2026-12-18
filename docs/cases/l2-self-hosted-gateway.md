@@ -15,7 +15,7 @@ a public gateway, which is why this row is listed under its own class and not as
 
 | Component | Version | Note |
 | --- | --- | --- |
-| codex-compat | `0.1.2` (local build from `1f6a656` + the smoke fix) | this repository's tree at the time |
+| codex-compat | `0.1.2` (the tree committed as `c878d44`) | this repository's tree at the time |
 | Gateway | LiteLLM proxy `1.114.0` | started on `127.0.0.1:4123`, `master_key` from the environment |
 | Gateway extra | `a2a-sdk` `1.4.1` | **required**: `litellm[proxy]` alone crashes on start, see below |
 | Codex CLI | `codex-cli 0.179.0` | pinned; installed from npm into a scratch prefix |
@@ -52,6 +52,9 @@ codex-compat 0.1.1 · 2026-12-18T12:29:14.792Z
     why   6 warning(s) were raised and are listed below; none of them decide the verdict
   requests 7/8 · timeouts 0 · skipped scenarios 0
 ```
+
+The capture above was taken on the fixed tree **before** the version bump, which is why its header still prints
+`0.1.1`; the code it exercised is what `c878d44` commits as `0.1.2`.
 
 | Scenario | What it sends | Result |
 | --- | --- | --- |
@@ -152,3 +155,7 @@ which is exactly why the defect was still there.
 - **Privacy.** The endpoint is loopback, the model alias is local, the report carries no key, no host name and
   no raw snippets. The raw reports stay outside the repository (`reports/` is git-ignored), and the case bundle
   under discussion holds `terminal.txt`, `.json`, `.md` and `.html`.
+- **Where the raw bundle lives.** The maintainer's archive of this run is `reports/l2-self-hosted-gateway/`
+  (`.json`, `.md`, `.html`), and the first attempt that hit the defect is
+  `reports/l2-self-hosted-gateway-first-attempt/terminal.txt`. `reports/` is git-ignored, so an independent
+  re-check means asking the maintainer for those files — the timings quoted above were read from them.

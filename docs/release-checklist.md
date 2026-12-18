@@ -134,8 +134,10 @@ belongs to Bob's machine, not to the repository.
 ### What the tarball contains (shape measured 2026-12-18, `npm pack --dry-run`)
 
 31 entries, filename `codex-compat-cli-0.1.2.tgz`, roughly **477 kB packed / 1.76 MB unpacked** (`npm run
-check:pack` printed `31 entries, 477289 bytes packed, 1757710 bytes unpacked; 10 docs/*.md pages` on
-2026-12-18). The name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
+check:pack` printed `31 entries, 477400 bytes packed, 1758018 bytes unpacked; 10 docs/*.md pages` on
+2026-12-18, after that day's last documentation edit; an independent review of the pre-edit tree measured
+`477341 / 1757847` — same entry count, tens of bytes apart, because every shipped page moves the total). The
+name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
 The exact byte counts are deliberately not quoted in the pages a user reads: every shipped page moves them,
 so `npm run check:pack` prints the current figures and the table below stays readable. `docs/cases` was added
 to `files` so the case links in both READMEs resolve for a reader on npm, which is what moved the entry count
