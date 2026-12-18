@@ -1,3 +1,4 @@
+import type { ScenarioId } from '../constants.js';
 import type { Level } from '../types.js';
 
 /**
@@ -69,7 +70,12 @@ export type CheckId =
   | 'E-AUTH-ERROR-CLASS'
   | 'E-RATE-LIMIT-ERROR-CLASS'
   | 'E-MODEL-NOT-FOUND-ERROR-CLASS'
-  | 'E-ERROR-NOT-LEAKING-SECRETS';
+  | 'E-ERROR-NOT-LEAKING-SECRETS'
+  // --- synthetic: one per scenario that can fail before a response exists ---
+  | 'B-HTTP-STATUS'
+  | 'C-HTTP-STATUS'
+  | 'D-HTTP-STATUS'
+  | 'E-HTTP-STATUS';
 
 export interface CheckDefinition {
   id: CheckId;
@@ -513,7 +519,68 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     expected: 'no key material in the error body',
     fixId: 'F-ERROR-LEAKS-KEY',
   },
+  /*
+   * Synthetic transport failures. A scenario that never received a response
+   * cannot run any of its own checks, so it reports exactly one assertion
+   * instead: the request itself never came back. `transportFailureId()` builds
+   * these ids and src/scenarios.ts looks the definition up here, so this path
+   * cannot invent an id the catalogue does not list — which is how four of them
+   * (`B-`, `C-`, `D-` and `E-HTTP-STATUS`) went missing from real reports while
+   * every mock run stayed clean.
+   */
+  'B-HTTP-STATUS': {
+    id: 'B-HTTP-STATUS',
+    name: 'transport reachable',
+    level: 'critical',
+    statement: 'The streaming scenario managed to send its request and received a response to inspect.',
+    expected: 'the scenario can send its request',
+    fixId: 'F-ENDPOINT-BASE-URL',
+  },
+  'C-HTTP-STATUS': {
+    id: 'C-HTTP-STATUS',
+    name: 'transport reachable',
+    level: 'critical',
+    statement: 'The forced-tool-call scenario managed to send its request and received a response to inspect.',
+    expected: 'the scenario can send its request',
+    fixId: 'F-ENDPOINT-BASE-URL',
+  },
+  'D-HTTP-STATUS': {
+    id: 'D-HTTP-STATUS',
+    name: 'transport reachable',
+    level: 'critical',
+    statement: 'The tool-round-trip scenario managed to send its request and received a response to inspect.',
+    expected: 'the scenario can send its request',
+    fixId: 'F-ENDPOINT-BASE-URL',
+  },
+  'E-HTTP-STATUS': {
+    id: 'E-HTTP-STATUS',
+    name: 'transport reachable',
+    level: 'critical',
+    statement: 'The error-shape scenario managed to send its request and received a response to inspect.',
+    expected: 'the scenario can send its request',
+    fixId: 'F-ENDPOINT-BASE-URL',
+  },
 };
+
+/**
+ * The id a scenario reports when it could not get a response at all.
+ *
+ * The mapping lives here rather than in the scenario code so that what the
+ * scenario emits is a value this file declares. Scenario `a` has a real
+ * `A-HTTP-STATUS` check of its own, and the four others get a synthetic one —
+ * the four that used to be built as a template literal nobody had registered.
+ */
+const TRANSPORT_FAILURE_IDS = {
+  a: 'A-HTTP-STATUS',
+  b: 'B-HTTP-STATUS',
+  c: 'C-HTTP-STATUS',
+  d: 'D-HTTP-STATUS',
+  e: 'E-HTTP-STATUS',
+} as const satisfies Record<ScenarioId, CheckId>;
+
+export function transportFailureId(scenario: ScenarioId): CheckId {
+  return TRANSPORT_FAILURE_IDS[scenario];
+}
 
 export const ALL_CHECK_IDS = Object.keys(CHECK_REGISTRY) as CheckId[];
 

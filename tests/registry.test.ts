@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { EXIT_BELOW_FLOOR, EXIT_OK, main } from '../src/cli.js';
+import { SCENARIOS } from '../src/constants.js';
 import { allFixes } from '../src/fixes.js';
 import type { ReportEnvelope } from '../src/types.js';
 import { checkRegistryIntegrity } from '../src/validators/assert.js';
-import { CHECK_REGISTRY } from '../src/validators/registry.js';
+import { CHECK_REGISTRY, transportFailureId } from '../src/validators/registry.js';
 
 /**
  * The registry is the contract behind docs/assertion-policy.md, so it is worth
@@ -53,17 +54,24 @@ function emittedIds(): Set<string> {
         const text = readFileSync(join(REPO, 'src', name), 'utf8');
         for (const match of text.matchAll(ID_TOKEN)) used.add(match[0]);
     }
+    /*
+     * The synthetic transport path emits one id per scenario, derived from the
+     * scenario letter rather than written out, so the scan above cannot see it.
+     * They are added the way src/scenarios.ts produces them; without this the
+     * four registered transport ids would look like declarations nothing emits.
+     */
+    for (const id of SCENARIOS) used.add(transportFailureId(id));
     return used;
 }
 
 describe('assertion registry', () => {
     it('keeps every entry self-describing and the documented critical split', () => {
         const entries = Object.entries(CHECK_REGISTRY);
-        expect(entries).toHaveLength(54);
+        expect(entries).toHaveLength(58);
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
         // published policy no longer describes the tool.
-        expect(critical).toHaveLength(26);
+        expect(critical).toHaveLength(30);
         expect(entries.length - critical.length).toBe(28);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);
@@ -79,6 +87,20 @@ describe('assertion registry', () => {
         const { unknown, unused } = checkRegistryIntegrity([...emittedIds()]);
         expect(unknown).toEqual([]);
         expect(unused).toEqual([]);
+    });
+
+    it('declares the synthetic transport id of every scenario', () => {
+        /*
+         * A scenario that never received a response reports one assertion
+         * instead of its usual set, and those ids are derived from the scenario
+         * letter — the one place a textual scan of the emitters cannot see them,
+         * which is how four unregistered ids survived until a real endpoint
+         * walked the branch.
+         */
+        for (const id of SCENARIOS) {
+            const checkId = transportFailureId(id);
+            expect(CHECK_REGISTRY[checkId], `${id} -> ${checkId}`).toBeDefined();
+        }
     });
 
     it('points every fixId at a fix that exists', () => {

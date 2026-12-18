@@ -309,7 +309,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   const assertions = results.flatMap((result) => result.assertions);
   const registry = checkRegistryIntegrity(assertions.map((assertion) => assertion.id));
   if (registry.unknown.length > 0) {
-    warn(`internal: assertion id(s) emitted outside the registry: ${registry.unknown.join(', ')}`);
+    warn(`internal: assertion id(s) emitted outside the registry: ${registry.unknown.join(', ')} — failing closed`);
   }
   // A budget stop is recognised from the reason a scenario was skipped, not
   // from its status: a scenario can also be skipped for reasons that have
@@ -412,6 +412,16 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    *   to read that as "below the bar" rather than "could not decide". Only a run
    *   with nothing critical established is allowed to report 2.
    */
+  /*
+   * Fail closed first. If this run emitted an assertion id the registry does not
+   * declare, the report describes the checker's own bug rather than the endpoint,
+   * so it must never be read as a decided "below the bar". Exit 2 is the "could
+   * not decide" code, and that is exactly what happened.
+   */
+  if (registry.unknown.length > 0) {
+    fail('internal: this report carries assertion ids the registry does not declare, so no verdict is reported');
+    return EXIT_UNUSABLE;
+  }
   if (verdict.criticalFailures.length > 0) return EXIT_BELOW_FLOOR;
   if (budgetExhausted) return EXIT_UNUSABLE;
 

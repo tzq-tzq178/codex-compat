@@ -95,6 +95,26 @@ describe('the verdict ladder', () => {
     expect(verdict.reasons[0]).toBe('the request never completed at the transport level:');
   });
 
+  it('fails closed when the run emitted an id the registry does not declare', () => {
+    // The assertion passes, so nothing else would stop this run from claiming
+    // RESPONSES-COMPATIBLE: the fail-closed branch is the only thing standing
+    // between a checker bug and a published verdict about somebody's gateway.
+    const verdict = computeVerdict({
+      scenarios: allRunning(),
+      assertions: [answered('A-JSON-ENVELOPE'), assertion('Z-NOT-A-CHECK', 'pass', 'warning')],
+      mock: false,
+    });
+    expect(verdict.level).toBe('NOT-READY');
+    expect(verdict.protocolCeiling).toBe('NOT-READY');
+    expect(verdict.incomplete).toBe(true);
+    expect(verdict.completenessNote).toContain('withheld');
+    expect(verdict.reasons[0]).toBe(
+      'the checker emitted assertion id(s) outside its own registry, so this report is inconsistent and cannot be published as a verdict about this endpoint:',
+    );
+    expect(verdict.reasons.some((reason) => reason.includes('"Z-NOT-A-CHECK"'))).toBe(true);
+    expect(verdict.criticalFailures).toEqual([]);
+  });
+
   it('says so instead of over-claiming when no scenario ever saw a 2xx response', () => {
     const verdict = computeVerdict({ scenarios: allRunning(), assertions: [assertion('A-JSON-ENVELOPE', 'pass')], mock: false });
     expect(verdict.level).toBe('NOT-READY');

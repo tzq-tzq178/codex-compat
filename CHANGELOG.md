@@ -78,6 +78,16 @@ released version with evidence in the repository.
 
 ### Fixed
 
+- Four assertion ids reported when a scenario never received a response — `B-HTTP-STATUS`, `C-HTTP-STATUS`,
+  `D-HTTP-STATUS`, `E-HTTP-STATUS` — were missing from `CHECK_REGISTRY`. They are now declared there and
+  built by `transportFailureId()`, so the synthetic path cannot emit an id the catalogue does not list. The
+  branch only runs against a real endpoint, which is why every mock-based test stayed green while real
+  reports carried the unregistered ids.
+- A run that emitted an assertion id outside `CHECK_REGISTRY` is now fail-closed: the verdict is `NOT-READY`
+  with `incomplete: true` and the process exits `2`, instead of publishing the report with a warning. An id
+  nobody can look up means the checker's bookkeeping broke, so the report describes that bug rather than the
+  endpoint and must not be read as a decided result.
+
 - A successful capture kept no redirect note. The allow-listed headers of the *final* response
   replaced the whole map, so the record of a cross-origin credential strip — and of which host the
   chain moved to — disappeared in exactly the run that worked. Regression:

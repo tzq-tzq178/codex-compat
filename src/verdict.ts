@@ -36,6 +36,7 @@
  */
 
 import type { AssertionResult, ScenarioResult, Status, Verdict, VerdictLevel } from './types.js';
+import { CHECK_REGISTRY } from './validators/registry.js';
 
 export interface VerdictInput {
   scenarios: ScenarioResult[];
@@ -115,12 +116,26 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const selfCheckFailures = failedCritical.filter((result) => SELF_CHECK_IDS.has(result.id));
   const transportFailure = failedCritical.some((result) => result.id.endsWith('-HTTP-STATUS') && /transport|no response/i.test(result.actual));
   const answeredSomewhere = assertions.some((result) => typeof result.httpStatus === 'number' && result.httpStatus >= 200);
+  /**
+   * Ids are the contract between the scenarios and the registry: a report is only
+   * readable because every id in it can be looked up (docs/assertion-policy.md).
+   * An id the registry does not declare means the run's own bookkeeping broke, so
+   * the report describes that bug rather than the endpoint. It is withheld, not
+   * published with a caveat — see the fail-closed branch below.
+   */
+  const unregisteredIds = [...new Set(assertions.map((result) => result.id).filter((id) => !(id in CHECK_REGISTRY)))].sort();
 
   const reasons: string[] = [];
-  const incomplete = executedScenarios.length < scenarios.length;
+  const incomplete = executedScenarios.length < scenarios.length || unregisteredIds.length > 0;
   let level: VerdictLevel;
 
-  if (selfCheckFailures.length > 0) {
+  if (unregisteredIds.length > 0) {
+    // Fail closed. This is the checker's inconsistency, never a protocol gap, so
+    // it must not be printed as a fact about somebody else's endpoint.
+    level = 'NOT-READY';
+    reasons.push('the checker emitted assertion id(s) outside its own registry, so this report is inconsistent and cannot be published as a verdict about this endpoint:');
+    reasons.push(...unregisteredIds.map((id) => `unregistered assertion id "${id}"`));
+  } else if (selfCheckFailures.length > 0) {
     // Fail closed. A bug in this tool must never be printed as a verdict about
     // somebody else's endpoint.
     level = 'NOT-READY';
@@ -150,7 +165,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
         'severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken',
       );
     }
-    if (incomplete) {
+    if (executedScenarios.length < scenarios.length) {
       reasons.push(
         `only ${executedScenarios.length} of ${scenarios.length} scenario(s) executed, so this is a lower bound on what is wrong rather than a complete picture`,
       );
@@ -183,7 +198,12 @@ export function computeVerdict(input: VerdictInput): Verdict {
   if (coverage.skipped > 0) {
     reasons.push(`${coverage.skipped} assertion(s) could not be evaluated in this run; each is marked with the reason it was skipped`);
   }
-  const scenarioNote = incomplete ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding` : 'all five scenarios executed';
+  const scenarioNote =
+    unregisteredIds.length > 0
+      ? 'the checker emitted assertion ids outside its own registry, so this report is withheld rather than reported as a floor'
+      : incomplete
+        ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding`
+        : 'all five scenarios executed';
   reasons.push(scenarioNote);
 
   /**

@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:13-17`). That is what makes this document checkable rather than
-aspirational. The registry holds 54 ids: 26 `critical` and 28 `warning`. The two tables at the end of
+aspirational. The registry holds 58 ids: 30 `critical` and 28 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -148,6 +148,14 @@ cases — only stateful passes, only stateless passes, both fail — to exactly 
 
 ## "We could not even reach the dialect"
 
+A scenario that never received a response at all cannot run any of its own checks, so it reports exactly one
+assertion in place of its usual set: `B-HTTP-STATUS`, `C-HTTP-STATUS`, `D-HTTP-STATUS` or `E-HTTP-STATUS`,
+"the scenario can send its request", level `critical`. Scenario a needs no synthetic id of its own — it has
+the real `A-HTTP-STATUS` check. The mapping from scenario to id lives in `transportFailureId()` in
+`src/validators/registry.ts`, so these ids are values the catalogue declares rather than strings the
+scenario builds for itself; before that was true, four of them reached real reports without appearing in
+this table, and nothing in an all-mock test suite could notice.
+
 Two assertion ids are the only ones that mean the tool could not reach the Responses dialect at all:
 `A-HTTP-STATUS` (a plain non-streaming request that does not return 2xx) and `B-CONTENT-TYPE` (a
 streaming response that does not advertise `text/event-stream`). Both are `critical`, and they are the
@@ -201,7 +209,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 ## Registry
 
-`critical` (26):
+`critical` (30):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -231,6 +239,10 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
+| `B-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
+| `C-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
+| `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
+| `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
 `warning` (28):
 
@@ -269,6 +281,9 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 Add the id to the `CheckId` union and to `CHECK_REGISTRY` in `src/validators/registry.ts`, then use it
 from a scenario. `checkRegistryIntegrity(usedIds)` reports both directions of drift: an id used but not
-declared, and an id declared but never used (`src/validators/assert.ts:91-98`). The CLI warns when a run
-emitted an id outside the registry (`src/cli.ts:273-276`). See
-[adding-a-scenario.md](adding-a-scenario.md) for the registration recipe.
+declared, and an id declared but never used (`src/validators/assert.ts:91-98`). A run that emits an id the
+registry does not declare **fails closed**: the CLI warns that it is doing so, the verdict becomes
+`NOT-READY` with `incomplete: true` and a reason naming the id, and the process exits `2` instead of `1`.
+An unregistered id means the checker's own bookkeeping broke, so the report describes that bug rather than
+the endpoint and is withheld rather than published as a decided result (`src/verdict.ts`, `src/cli.ts`).
+See [adding-a-scenario.md](adding-a-scenario.md) for the registration recipe.

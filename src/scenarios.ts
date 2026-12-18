@@ -1,4 +1,5 @@
 import { AssertionCollector } from './validators/assert.js';
+import { checkDefinition, transportFailureId } from './validators/registry.js';
 import { analyzeStream, classifyTerminal, extractMessageText, extractOutputText, type StreamFacts, type ToolCallAccumulator } from './validators/state.js';
 import { parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
 import { SCENARIOS, type ScenarioId } from './constants.js';
@@ -209,15 +210,24 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
 }
 
 function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
+  /*
+   * Every field comes from the registry. This path used to build the id as
+   * `${id}-HTTP-STATUS` and fill in the level and the wording by hand, which is
+   * exactly how four ids that no catalogue listed reached real reports: the mock
+   * always answers, so nothing in the test suite ever walked this branch.
+   */
+  const checkId = transportFailureId(id);
+  const definition = checkDefinition(checkId);
   return {
-    id: `${id.toUpperCase()}-HTTP-STATUS`,
-    level: 'critical' as const,
+    id: checkId,
+    level: definition.level,
     status: 'fail' as const,
     scenario: id,
-    name: 'transport reachable',
-    expected: 'the scenario can send its request',
+    name: definition.name,
+    expected: definition.expected,
     actual: `${error.kind}: ${error.message}`,
     evidence: error.capture ? `${error.capture.url} (${error.capture.durationMs}ms)` : '',
+    fixId: definition.fixId,
   };
 }
 
