@@ -6,8 +6,10 @@
 
 **One command, one verdict: will the Codex CLI actually work against this endpoint?**
 
-`codex-compat` is for anyone running a self-hosted or third-party OpenAI-compatible gateway who needs to know
-whether it speaks the **Responses API dialect** the Codex CLI depends on — before pointing a client at it.
+`codex-compat` is for **gateway maintainers and the CI pipelines that gate them**: if you run a self-hosted or
+third-party OpenAI-compatible gateway, you need to know whether it speaks the **Responses API dialect** the
+Codex CLI depends on before you point a client at it — and you need that answer on every gateway upgrade, not
+once.
 It answers by replaying hand-crafted Codex-style transcripts (non-streaming, streaming, tool calls, a tool
 round trip, error shapes) and grading what comes back: offline against a bundled fake endpoint, or live against
 your own gateway.
@@ -19,17 +21,19 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview release — `0.1.0` is on npm, this tree carries `0.1.1` — one real gateway has been tested, and it
-> came back `NOT-READY`.** `0.1.1` fixes a defect the published `0.1.0` shipped: on Linux, `npx
-> codex-compat-cli` exited 0 printing nothing at all, because the bin's entry-point guard compared the symlink
-> path npx starts it with against Node's resolved module path (the CHANGELOG has the details). It is committed
-> here and CI-verified, and it is uploaded once the maintainer publishes it — until then an installed `0.1.0`
-> still has that bug on Linux, while `node dist/cli.js` from a checkout does not. The bundled fake endpoint,
-> the test suite and the samples in `examples/` below are offline artefacts. The first public gateway run
-> answered HTTP 400 `stream_required` to the non-streaming scenario, so the
-> [tested-endpoints table](#tested-endpoints) carries honest rows instead of staying empty. The real Codex
-> CLI smoke run has still not happened, so `CODEX-SMOKE-TESTED` and `CODEX-READY` remain unexercised. CI has
-> run on GitHub Actions for the published tree. One redacted report from a gateway that passes — or fails
+> **Preview release — `0.1.0` and `0.1.1` are on npm; this tree carries `0.1.2`, not published yet.** `0.1.1`
+> fixed a defect `0.1.0` shipped: on Linux, `npx codex-compat-cli` exited 0 printing nothing at all, because
+> the bin's entry-point guard compared the symlink path npx starts it with against Node's resolved module
+> path (the CHANGELOG has the details). `0.1.2`, committed here and CI-verified, fixes a second defect that
+> only a real session could expose: the `--codex-smoke` config handed the Codex CLI an endpoint URL that
+> already ended in `/responses`, which the CLI appends itself, so the session posted to
+> `/v1/responses/responses` and died before its first token (the gateway answered `405 Method Not Allowed`).
+> The bundled fake endpoint, the test suite and the samples in `examples/` are offline artefacts. Both
+> [tested-endpoints](#tested-endpoints) rows are real runs and the second of them reached the top rung — on
+> a self-hosted gateway, `CODEX-READY` with a real Codex CLI (`0.179.0`) completing a tool round trip; the
+> [L2 case write-up](docs/cases/l2-self-hosted-gateway.md) records that run and the defect it found in this
+> tool. `CODEX-SMOKE-TESTED` and `CODEX-READY` are therefore exercised now, and the table still fills in
+> from redacted reports rather than from promises. One redacted report from a gateway that passes — or fails
 > differently — is the most useful thing you can send.
 
 ![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
@@ -216,16 +220,43 @@ written by a different schema version stops the run at exit `2` and says which o
 ## In CI
 
 ```yaml
-- name: Codex compatibility
-  run: |
-    npx -y codex-compat-cli check \
-      --base-url "$GATEWAY_URL" \
-      --model gpt-5-codex \
-      --allow-remote \
-      --format json --out reports --out-base codex-compat --quiet
-  env:
-    CODEX_COMPAT_API_KEY: ${{ secrets.GATEWAY_KEY }}
+name: codex gateway compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the gateway speaks the Responses dialect
+        run: |
+          npx -y codex-compat-cli@0.1.1 check \
+            --base-url "$GATEWAY_URL" \
+            --model "$GATEWAY_MODEL" \
+            --allow-remote \
+            --format json,md --out reports --out-base codex-compat --quiet
+        env:
+          GATEWAY_URL: ${{ secrets.CODEX_GATEWAY_URL }}
+          GATEWAY_MODEL: ${{ vars.CODEX_GATEWAY_MODEL }}
+          CODEX_COMPAT_API_KEY: ${{ secrets.CODEX_GATEWAY_KEY }}
+
+      - name: Keep the report for the next incident
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-compat-report
+          path: reports/
 ```
+
+Three things in this snippet are deliberate. The version is **pinned** — a checker that silently moves under
+your gate is worse than no gate, so bump it on purpose. `--allow-remote` is written out rather than implied.
+And the exit codes are left to fail the build: `1` means the endpoint was judged not ready, which is the
+finding you wanted; `2` means the run was refused before it sent anything (an unusable configuration), which
+is usually a workflow mistake rather than a gateway verdict. This repository does not ship a published
+Action — copy this, don't depend on it.
 
 Because `1` and `2` are distinct — and `1` outranks `2`, so an established critical failure is reported even when
 the budget later runs out — a broken deployment fails differently from an incompatible gateway. This
@@ -277,9 +308,11 @@ establish that the Codex CLI completes a session (that needs `--codex-smoke`), a
 - anything that is not the Responses API: Chat Completions, embeddings and Realtime are out of scope.
 
 The full list, plus the gaps specific to this checkout, is in [docs/limitations.md](docs/limitations.md).
-The short version of the second one: one public gateway has been tested here and stopped at `NOT-READY` (see
-[Tested endpoints](#tested-endpoints)), and the `--codex-smoke` path has never been driven, so the top two
-verdict rungs are implemented-but-unexercised until someone runs them.
+The short version of the second one: three real gateways have been tested here — one public host stopped at
+`NOT-READY`, one loopback proxy came back `RESPONSES-COMPATIBLE`, and one self-hosted gateway reached
+`CODEX-READY` with a real Codex CLI session (see [Tested endpoints](#tested-endpoints) and the
+[L2 case](docs/cases/l2-self-hosted-gateway.md)). The `--codex-smoke` path has been driven exactly once
+through that last run: exercised, not battle-tested.
 
 ## How this compares
 
@@ -320,6 +353,10 @@ unscoped name `codex-compat-cli`. Its [LICENSE](https://github.com/DefetC/codex-
 for the source, with one carve-out: the fused prompt document `config/prompts/deepseek-codex.md` carries
 third-party text and is excluded from the grant, so "MIT" alone would be the wrong summary of it.
 
+It is a **request rewriter, not a conformance checker**: it sits in front of a provider and changes Codex
+multi-agent traffic, while this tool sends its own requests, judges what comes back and executes nothing. It
+shares no code with this project, and it is not the package you install — `codex-compat-cli` is.
+
 ## Tested endpoints
 
 The table stays short on purpose: only redacted, maintainer-run evidence goes here, the host is never
@@ -330,6 +367,7 @@ named, and the raw JSON stays outside the repository. It fills in from
 | --- | --- | --- | --- | --- | --- |
 | public host | other (streaming-only Responses gateway) | — | 0.1.0 | 2026-12-18 | `NOT-READY` |
 | localhost loopback proxy | OpenAI-compatible cloud gateway behind a loopback proxy | — | 0.1.0 | 2026-12-18 | `RESPONSES-COMPATIBLE` |
+| self-hosted gateway | LiteLLM proxy, started locally by the maintainer | 1.114.0 | 0.1.2 (this tree) | 2026-12-18 | `CODEX-READY` |
 
 - **Public host row.** The gateway only accepts `stream: true`; the non-streaming scenario (`a`) was answered
   with HTTP 400 `stream_required`, failing `A-HTTP-STATUS`, `A-JSON-ENVELOPE` and `A-OUTPUT-ITEM-TYPE`.
@@ -340,6 +378,32 @@ named, and the raw JSON stays outside the repository. It fills in from
 - **Localhost row.** Measured through a loopback proxy in front of a hosted model: all five scenarios passed
   with `RESPONSES-COMPATIBLE` and one warning (`D-STATEFUL-CONTINUE`). A loopback endpoint is not a public
   gateway, so it is listed for completeness only.
+- **Self-hosted row.** The first run where the top rung is real: five of five scenarios passed, six
+  warning-level checks were listed, and a real Codex CLI (`0.179.0`) completed both a text session and a
+  session that ran a shell command and fed its output back to the model. The full write-up is the
+  [L2 case](docs/cases/l2-self-hosted-gateway.md), and it also records the defect that run exposed in **this**
+  tool: the smoke had been handing the CLI an endpoint URL that already ended in `/responses`, which the CLI
+  appends itself, so the session posted to `/v1/responses/responses` and died before the first token. To
+  reproduce this row locally, start a gateway of your own on loopback, point one model alias at it, then:
+
+```bash
+export CODEX_COMPAT_API_KEY=…                  # your gateway's key; never passed in argv
+node dist/cli.js check \
+  --base-url http://127.0.0.1:4123/v1 --model codex-golden \
+  --api-key-env CODEX_COMPAT_API_KEY --codex-smoke --timeout 60000 \
+  --format json,md --out reports --out-base l2-self-hosted-gateway
+# -> CODEX-READY, 5/5 scenarios, 6 warnings, 7/8 requests, 0 timeouts
+```
+
+  Install the proxy's `[proxy]` extra **and** `a2a-sdk`: on LiteLLM 1.114.0 the extra alone crashes on start
+  (`litellm/a2a_protocol/card_resolver.py:229`). Put `codex` on `PATH` before the smoke — the tool refuses to
+  guess when it cannot confirm the CLI's flags.
+- **Why one `curl` is not enough.** The self-hosted row answers a plain `curl` to `/responses` with HTTP 200,
+  passes every scenario, and still fails `D-STATEFUL-CONTINUE`: a follow-up turn carrying
+  `previous_response_id` is rejected with HTTP 400 (`Previous response with id … not found`, `No fallback was
+  attempted`). A client that hard-requires server-side state breaks on the second round of a tool round trip;
+  one that replays the whole `input` array does not, which is why the verdict stayed `CODEX-READY` — the CLI
+  replayed the input instead of failing. That is the defect class a 200 cannot show you.
 
 A report is also the only way the 58 assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.
@@ -354,11 +418,11 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (15 files)
+├── tests/          the vitest suite (17 files)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples
-├── docs/           eight reference pages, an index, and the images the README embeds
+├── docs/           eight reference pages, an index, the case library, and the images the README embeds
 └── .github/        the CI workflow (three jobs) and the issue templates
 ```
 
@@ -374,7 +438,7 @@ codex-compat/
 | `fixtures/` | The wire transcripts each scenario replays, generated byte-exact (including a UTF-8 split across chunk boundaries) and refused when stale. [`fixtures/README.md`](fixtures/README.md) lists them. | Only `scripts/make-fixtures.mjs` |
 | `examples/` | Two archived runs — `examples/verdicts/pass/report.{json,md}` and `examples/verdicts/fail-no-tools/report.{json,md}` — kept as evidence a visitor can read without a key. | `npm run build && npm run examples` |
 | `scripts/` | The Node scripts behind `npm run inventory`, `check:placeholders`, `check:pack`, `examples` and the fixture generator. [`scripts/README.md`](scripts/README.md) is the index. | Adding tooling |
-| `docs/` | The reference pages and their index, plus the images the README embeds. [`docs/README.md`](docs/README.md) lists every page. | Any behaviour change that a page describes |
+| `docs/` | The eight reference pages, their index and `cases/` — redacted captures of real runs — plus the images the README embeds. [`docs/README.md`](docs/README.md) lists every page. | Any behaviour change that a page describes |
 | `.github/` | `workflows/ci.yml` — the `verify`, `acceptance` and `release-gate` jobs — plus `PULL_REQUEST_TEMPLATE.md` and the four issue templates in `ISSUE_TEMPLATE/`. | Changing CI or the issue forms |
 | `package.json` | Name, version, the `codex-compat` bin, the published `files` list, and every `npm run` script (including `prepublishOnly`). | Adding a script or a published path |
 | `package-lock.json` | The exact dependency tree `npm ci` installs in CI. | `npm install` only |

@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-**Version in the tree: `0.1.1`** — bumped on 2026-12-18 for the `npx` fix below. It is committed and green in
-CI; it is not on npm yet and no `v0.1.1` tag exists.
+**Version in the tree: `0.1.2`** — bumped on 2026-12-18 for the `codex-smoke` URL fix below. `0.1.0` and
+`0.1.1` are on npm, tagged `v0.1.0` and `v0.1.1` with Releases; `0.1.2` is committed and green in CI and not
+published yet.
 
 ### Fixed
 
@@ -26,9 +27,21 @@ CI; it is not on npm yet and no `v0.1.1` tag exists.
   Regression: `tests/entry.test.ts` starts the entry point through a linked directory (a symlink on POSIX, a
   junction on Windows) and demands output, a verdict and the exit-code contract. Found on 2026-12-18 against
   the published `0.1.0`.
+- `codex-smoke` **handed the Codex CLI an endpoint URL that already ended in `/responses`**, which the CLI
+  appends itself for a provider declaring `wire_api = "responses"`. The session therefore posted to
+  `/v1/responses/responses`, was answered `405 Method Not Allowed`, and died before its first token —
+  `attempted: true, ok: false`, exit code 1 with **empty stdout and stderr**. The written `config.toml` and the
+  child's `OPENAI_BASE_URL` now strip that trailing path (`cliProviderBaseUrl()` in `src/codex-smoke/index.ts`).
+  Regression: `tests/codex-smoke.test.ts` drives the real code path with a stub CLI on `PATH` and asserts both
+  the config file and the URL the child received. Found on 2026-12-18 by the **first real smoke run** — the
+  path had never been exercised against a live gateway, which is why the defect survived a green suite.
 
 ### Added
 
+- `docs/cases/l2-self-hosted-gateway.md`: the first case-library entry — a self-hosted gateway that reached
+  `CODEX-READY` with a real Codex CLI session, the six warning-level checks it raised, the
+  `D-STATEFUL-CONTINUE` HTTP 400 that a plain `curl` cannot show you, and the smoke defect that same run
+  exposed in this tool. Redacted: no key, no host name, no raw snippets, and the hosted model left unnamed.
 - `check --baseline <file>`: compares this run against an archived JSON report and reports the direction
   (`regressed` / `improved` / `unchanged` / `mixed`), the per-assertion diff and the ids that moved, in all four
   formats and in the JSON `baseline` object. It only raises the exit code — a comparable, complete run that got

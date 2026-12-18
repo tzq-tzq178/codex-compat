@@ -186,8 +186,11 @@ describe('codex-smoke session', () => {
       expect(recorded).toContain('model = "gpt-5-codex"');
       expect(recorded).toContain('model_provider = "codex-compat"');
       expect(recorded).toContain('[model_providers.codex-compat]');
-      // The endpoint the run gets is the normalized one — /v1/responses, not the bare /v1 passed in.
-      expect(recorded).toContain('base_url = "http://127.0.0.1:9/v1/responses"');
+      // The endpoint the run gets is the base URL — no trailing /responses. The CLI appends that path itself
+      // for a `wire_api = "responses"` provider; handing it the normalized URL made the session POST to
+      // /v1/responses/responses, which the gateway answered 405 before the first token. That is a real defect
+      // the first live smoke run found, and this expectation was corrected with it (see CHANGELOG 0.1.2).
+      expect(recorded).toContain('base_url = "http://127.0.0.1:9/v1"');
       expect(recorded).toContain('env_key = "OPENAI_API_KEY"');
       expect(recorded).toContain('wire_api = "responses"');
       expect(recorded).not.toContain('CONFIG-MISSING');

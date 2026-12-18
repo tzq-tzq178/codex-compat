@@ -32,8 +32,10 @@ directory's basename ever reaches the report, because the absolute path carries 
 (`src/codex-smoke/index.ts:77-106`, `281-320`). Third, this is still not verified end to end here: the
 repository carries no recorded CLI run, no `codex` binary is on `PATH` on the machine this was built on, the
 comment in `src/verdict.ts:47-49` still says "Nothing in this codebase sets it to true yet", and the smoke path
-refuses to guess flags when the installed CLI does not expose the expected subcommand shape. Treat the two upper
-rungs as implemented-but-unexercised in this checkout.
+refuses to guess flags when the installed CLI does not expose the expected subcommand shape. Third, it is now
+verified end to end — against exactly one gateway: on 2026-12-18 a real Codex CLI (`0.179.0`) completed both a
+text session and a tool round trip through this path, so `realCliTested` was set and the run reached
+`CODEX-READY` (`docs/cases/l2-self-hosted-gateway.md`). One gateway is not a track record.
 
 ## A verdict is scoped to what the report names
 
@@ -191,17 +193,22 @@ the endpoint the operator named, plus the loopback mock in mock mode.
 
 Three things a reader should know before treating this repository as finished evidence.
 
-**The Codex smoke path has never been run here.** The wiring exists and a successful probe plus a successful
-session sets `realCliTested`, but no run of that path is recorded in this repository: no `codex` binary was
-available to drive, so `CODEX-SMOKE-TESTED` and `CODEX-READY` have never been produced by anything committed
-here. Treat them as implemented-but-unexercised, and treat `--codex-smoke` as the one unverified code path.
+**The Codex smoke path has been run once, against one gateway.** The wiring exists and a successful probe
+plus a successful session sets `realCliTested` (`src/cli.ts:261-264`, `409-433`). On 2026-12-18 a real Codex
+CLI (`0.179.0`, pinned from npm) was driven against a self-hosted gateway through this path: a text session
+and a shell-command round trip both completed, `realCliTested` was set, and the run reached `CODEX-READY`
+(`docs/cases/l2-self-hosted-gateway.md`). That run also found a defect in this tool — the smoke had been
+handing the CLI an endpoint URL that already ended in `/responses`, which the CLI appends itself — now fixed
+and pinned by `tests/codex-smoke.test.ts`. One run is not a track record: a second CLI version, a CLI without
+the expected subcommand shape, and a gateway that speaks only one continuation style are all still untested.
 
 **Real endpoints have been run once, and the result is not a pass.** Every archived sample under `examples/`
 is still offline: produced against the bundled mock or the loopback test server used by the unit tests, so
 none of them is evidence about a vendor. On 2026-12-18 the tool met its first real gateways and the README
-tested-endpoints table records both runs: a public streaming-only gateway answered the non-streaming scenario
-with HTTP 400 `stream_required` and came back `NOT-READY`; a loopback proxy in front of a hosted model came
-back `RESPONSES-COMPATIBLE` with one warning (`D-STATEFUL-CONTINUE`). The redacted reports stay in the
+tested-endpoints table records all three runs: a public streaming-only gateway answered the non-streaming
+scenario with HTTP 400 `stream_required` and came back `NOT-READY`; a loopback proxy in front of a hosted model
+came back `RESPONSES-COMPATIBLE` with one warning (`D-STATEFUL-CONTINUE`); and a self-hosted gateway reached
+`CODEX-READY` with a real Codex CLI session and six warning-level checks. The redacted reports stay in the
 maintainer's local `reports/` folder (ignored by git) and are not committed. No public gateway has passed yet,
 and a green run — mock or live — says nothing about model quality.
 

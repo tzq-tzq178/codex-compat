@@ -6,8 +6,8 @@
 
 **一条命令，一个判定：这个端点能不能真的让 Codex CLI 跑起来？**
 
-`codex-compat` 面向自建或第三方 OpenAI 兼容网关的运维者：在你把客户端接上去之前，先回答"它说的是不是 Codex CLI
-需要的 **Responses API 方言**"。做法是回放手写的 Codex 风格报文（非流式、流式、工具调用、工具往返、错误形状），给端点的
+`codex-compat` 面向**网关维护者，以及把网关卡在 CI 里的那条流水线**：你跑自建或第三方 OpenAI 兼容网关，就需要在把客户端
+接上去之前知道它说的是不是 Codex CLI 需要的 **Responses API 方言** —— 而且每次网关升级都得重新知道一次，不是知道一次就够。做法是回放手写的 Codex 风格报文（非流式、流式、工具调用、工具往返、错误形状），给端点的
 实际表现打分：默认离线跑在内置假端点上，加 `--base-url` 才是实测你自己的网关。
 
 它是诊断工具，不是评测工具：判的是协议一致性、流帧结构、状态衔接，**不评判模型回答质量**。它从不接受命令行里的密钥，
@@ -16,13 +16,15 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版本 —— npm 上是 `0.1.0`，本仓库当前是 `0.1.1` —— 已实测 1 个真实网关，结果是 `NOT-READY`。** `0.1.1` 修的是
-> 已发布的 `0.1.0` 自带的一个缺陷：在 Linux 上 `npx codex-compat-cli` 会静默退出 0、一个字都不打印，因为 bin 的入口判断
-> 拿 npx 启动它时的符号链接路径去比 Node 解析后的模块路径（细节见 CHANGELOG）。修复已提交并通过 CI，等维护者发布后即可
-> 安装；在此之前，装到机器上的 `0.1.0` 在 Linux 上仍有这个 bug，而从 checkout 直接跑 `node dist/cli.js` 没有。
-> 内置假端点、测试套件、`examples/` 里的示例报告仍是离线产物。首次公网网关实测时，非流式场景收到了 HTTP 400
-> `stream_required`，所以[已测端点](#已测端点)表不再留空，而是如实记下结果。真实 Codex CLI 冒烟仍然没做，
-> `CODEX-SMOKE-TESTED` 与 `CODEX-READY` 仍属于"已实现但未演练"；GitHub Actions 上的 CI 已经为本次发布的代码真正跑过。
+> **预览版本 —— npm 上已有 `0.1.0` 与 `0.1.1`；本仓库当前是 `0.1.2`，尚未发布。** `0.1.1` 修的是已发布的 `0.1.0`
+> 自带的缺陷：在 Linux 上 `npx codex-compat-cli` 会静默退出 0、一个字都不打印，因为 bin 的入口判断拿 npx 启动它时的
+> 符号链接路径去比 Node 解析后的模块路径（细节见 CHANGELOG）。`0.1.2` 已提交并通过 CI，修的是第二个缺陷 —— 只有真实
+> 会话才能暴露它：`--codex-smoke` 写进 CLI 配置的端点地址已经带了 `/responses` 后缀，而 CLI 自己会再加一次，于是会话
+> POST 到 `/v1/responses/responses`，在第一个 token 之前就死了（网关回的是 `405 Method Not Allowed`）。
+> 内置假端点、测试套件、`examples/` 里的示例报告仍是离线产物。[已测端点](#已测端点)表里两行都是真实运行，其中第二行
+> 已经摸到最高档：在自建网关上用真实 Codex CLI（`0.179.0`）跑完了一次工具往返，判定 `CODEX-READY` —— 完整记录见
+> [L2 案例](docs/cases/l2-self-hosted-gateway.md)，那份案例同时记下了这次运行在**本工具**里暴露的缺陷。
+> `CODEX-SMOKE-TESTED` 与 `CODEX-READY` 因此不再属于"已实现但未演练"；这张表仍然靠脱敏报告填，而不是靠承诺。
 > 你要是有一个能通过（或失败得不一样）的真实网关，一份脱敏报告就是你能给的最有用的东西。
 
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
@@ -153,8 +155,10 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 也不涉及：工具实际执行、只有坏服务器才会产生的流形状、单轮以外的状态续接、长上下文/截断/延迟/成本、对别人端点的鉴权与限流、
 以及 Responses 之外的一切（Chat Completions、embeddings、Realtime）。
 
-完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的未验证项也写在里面：**已实测 1 个公网网关并停在
-`NOT-READY`（见[已测端点](#已测端点)），`--codex-smoke` 这条路径从未被驱动过**，所以最上面两档属于"已实现但未演练"。
+完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的验证现状也写在里面：**已实测 1 个公网网关（停在
+`NOT-READY`）、1 个回环代理（`RESPONSES-COMPATIBLE`）与 1 个自建网关（`CODEX-READY`，见[已测端点](#已测端点)），
+`--codex-smoke` 这条路径已经用真实 Codex CLI `0.179.0` 驱动过** —— 文本会话与工具往返各一次，记录见
+[docs/cases/l2-self-hosted-gateway.md](docs/cases/l2-self-hosted-gateway.md)。
 
 ## 与其他工具的区别
 
@@ -171,6 +175,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
   [registry](https://registry.npmjs.org/codex-compat)），因此本包以非 scoped 名字 `codex-compat-cli` 发布。它的
   [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) 对源码是 MIT，但有一处例外：融合文档
   `config/prompts/deepseek-codex.md` 含第三方文本、不在该授权范围内——所以只写 "MIT" 是不准确的概括。
+  它是**请求改写代理，不是一致性检查器**：它夹在客户端与厂商之间改写 Codex 多代理流量；本工具自己发请求、判断返回、
+  不执行任何东西。两者没有共用代码，它也不是你要安装的那个包 —— `codex-compat-cli` 才是。
 
 ## 已测端点
 
@@ -181,6 +187,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 | --- | --- | --- | --- | --- | --- |
 | 公网主机 | 其他（仅支持流式的 Responses 网关） | — | 0.1.0 | 2026-12-18 | `NOT-READY` |
 | 本机回环代理 | 回环代理后面的 OpenAI 兼容云网关 | — | 0.1.0 | 2026-12-18 | `RESPONSES-COMPATIBLE` |
+| 自建网关 | 维护者本机启动的 LiteLLM 代理 | 1.114.0 | 0.1.2（本仓库） | 2026-12-18 | `CODEX-READY` |
 
 - **公网主机行**：该网关只接受 `stream: true`；非流式场景（`a`）收到 HTTP 400 `stream_required`，导致
   `A-HTTP-STATUS`、`A-JSON-ENVELOPE`、`A-OUTPUT-ITEM-TYPE` 失败。`b`（流式文本）、`d`（工具往返）、`e`（错误形状）
@@ -188,6 +195,27 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
   也不是认证——只是"只支持流式的网关"在一个同时会发 `stream: false` 的客户端眼里的样子。
 - **本机回环行**：经由托管模型前面的回环代理测得，五个场景全过，判定 `RESPONSES-COMPATIBLE`，带 1 条 warning
   （`D-STATEFUL-CONTINUE`）。回环端点不是公网网关，列在这里只为完整。
+- **自建网关行**：第一次摸到最高档 —— 五个场景全过，另列 6 条 warning 级检查，并用真实 Codex CLI（`0.179.0`）跑完了一次
+  文本会话和一次"执行 shell 命令、把输出交回模型"的会话。完整记录见
+  [L2 案例](docs/cases/l2-self-hosted-gateway.md)，其中也记下了这次运行在**本工具**里暴露的缺陷（冒烟把已带
+  `/responses` 的地址写进了 CLI 配置，CLI 又加了一次，会话死在第一个 token 之前）。本地复现：自己起一个回环网关、
+  指一个模型别名过去，然后：
+
+```bash
+export CODEX_COMPAT_API_KEY=…        # 你网关的密钥；绝不走 argv
+node dist/cli.js check \
+  --base-url http://127.0.0.1:4123/v1 --model codex-golden \
+  --api-key-env CODEX_COMPAT_API_KEY --codex-smoke --timeout 60000 \
+  --format json,md --out reports --out-base l2-self-hosted-gateway
+# -> CODEX-READY，5/5 场景，6 条 warning，请求 7/8，超时 0
+```
+
+  装代理时 `[proxy]` extra **要再加** `a2a-sdk`：LiteLLM 1.114.0 只装 extra 会在启动时崩在
+  `litellm/a2a_protocol/card_resolver.py:229`。冒烟前把 `codex` 放进 `PATH` —— 确认不了 CLI 的旗标时，工具拒绝猜。
+- **为什么一次 `curl` 不够**：自建网关行对普通 `curl /responses` 回 HTTP 200、五个场景全过，却仍然挂
+  `D-STATEFUL-CONTINUE`：带 `previous_response_id` 的后续回合被 HTTP 400 拒掉（`Previous response with id … not
+  found`、`No fallback was attempted`）。硬依赖服务端状态的客户端会在工具往返的第二轮断掉，愿意重放整个 `input`
+  数组的不会 —— 判定能留在 `CODEX-READY`，正是因为 CLI 重放了输入而不是失败。这类缺陷，200 看不见。
 
 一份真实报告也是 58 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 
@@ -201,11 +229,11 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（15 个文件）
+├── tests/          vitest 全量测试（17 个文件）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次真实运行，离线可读的证据
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本
-├── docs/           9 篇参考页，以及 README 里引用的图
+├── docs/           8 篇参考页、索引与 cases/ 案例（共 10 个文件），以及 README 里引用的图
 └── .github/        CI 工作流（三个 job）与 issue 模板
 ```
 
@@ -221,7 +249,7 @@ codex-compat/
 | `fixtures/` | 各场景重放的线上报文：按字节生成（含故意跨 chunk 边界的 UTF-8 序列），过期即拒绝加载。清单见 [`fixtures/README.md`](fixtures/README.md)。 | 只改 `scripts/make-fixtures.mjs` |
 | `examples/` | 两次归档运行 —— `examples/verdicts/pass/report.{json,md}` 与 `examples/verdicts/fail-no-tools/report.{json,md}` —— 访客无需密钥即可核对。 | `npm run build && npm run examples` |
 | `scripts/` | `npm run inventory`、`check:placeholders`、`check:pack`、`examples` 与 fixtures 生成器背后的脚本；索引见 [`scripts/README.md`](scripts/README.md)。 | 增加工具时 |
-| `docs/` | 9 篇参考页与 README 用的图片；索引见 [`docs/README.md`](docs/README.md)。 | 被页面描述的行为变化时 |
+| `docs/` | 8 篇参考页、索引与 `cases/` 下的真实案例（共 10 个文件）；索引见 [`docs/README.md`](docs/README.md)。 | 被页面描述的行为变化时 |
 | `.github/` | `workflows/ci.yml`（`verify`、`acceptance`、`release-gate` 三个 job）以及 `PULL_REQUEST_TEMPLATE.md` 与 `ISSUE_TEMPLATE/` 下的四个模板。 | 改流水线或 issue 表单时 |
 | `package.json` | 包名、版本、`codex-compat` 命令、发布用的 `files` 清单，以及所有 `npm run` 脚本（含 `prepublishOnly`）。 | 加脚本或改发布路径时 |
 | `package-lock.json` | CI 里 `npm ci` 安装的精确依赖树。 | 只用 `npm install` |

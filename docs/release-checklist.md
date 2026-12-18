@@ -108,12 +108,20 @@ belongs to Bob's machine, not to the repository.
   against a real gateway yet. `package.json` carries it, the lock follows it, and `src/constants.ts`
   `VERSION` is the single source the report and the archived samples read, so the number cannot drift
   between them.
-- **B7, second step (2026-12-18).** The tree now carries `0.1.1`. `0.1.0` is on npm and shipped the
+- **B7, second step (2026-12-18).** The tree carried `0.1.1`. `0.1.0` is on npm and shipped the
   entry-point defect the CHANGELOG's `[Unreleased]` section describes — `npx codex-compat-cli` exited 0
-  printing nothing — so this is the fix, and it is the first version whose tarball is smoke-run through
-  `npx` before anything is uploaded (§4). The same rule holds: `package.json` first, the lock follows,
-  `src/constants.ts` `VERSION` last, and the `npx` demonstration in both READMEs keeps naming `0.1.0`
-  because that is the version it was recorded from.
+  printing nothing — so this was the fix, and it is the first version whose tarball is smoke-run through
+  `npx` before anything is uploaded (§4). `0.1.1` shipped on 2026-12-18 as well: npm at `latest`, tag
+  `v0.1.1` on `9ff5d94`, a Release, and then the acceptance run that was the whole point — from a clean
+  directory, `npx --registry=https://registry.npmjs.org/ codex-compat-cli@0.1.1 check --mock pass` printed
+  a verdict and exited 0. The same rule held: `package.json` first, the lock follows, `src/constants.ts`
+  `VERSION` last, and the `npx` demonstration in both READMEs keeps naming `0.1.0` because that is the
+  version it was recorded from.
+- **B7, third step (2026-12-18).** The tree now carries `0.1.2`: the first real `--codex-smoke` run exposed
+  a defect in this tool (the smoke handed the Codex CLI a base URL that already ended in `/responses`, which
+  the CLI appends itself, so the session posted to `/v1/responses/responses` and was answered `405`), and
+  that is the fix — plus the case library entry the same run produced
+  (`docs/cases/l2-self-hosted-gateway.md`). `0.1.2` is committed and green in CI, and not published yet.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
@@ -125,10 +133,14 @@ belongs to Bob's machine, not to the repository.
 
 ### What the tarball contains (shape measured 2026-12-18, `npm pack --dry-run`)
 
-30 entries, filename `codex-compat-cli-0.1.1.tgz`, roughly **468 kB packed / 1.74 MB unpacked**. The name
-and the version come from `package.json`, so this shape is the state B1 and B7 produce. The exact byte
-counts are deliberately not quoted here: every shipped page moves them, so `npm run check:pack` prints
-the current figures and the table below stays readable.
+31 entries, filename `codex-compat-cli-0.1.2.tgz`, roughly **477 kB packed / 1.76 MB unpacked** (`npm run
+check:pack` printed `31 entries, 477289 bytes packed, 1757710 bytes unpacked; 10 docs/*.md pages` on
+2026-12-18). The name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
+The exact byte counts are deliberately not quoted in the pages a user reads: every shipped page moves them,
+so `npm run check:pack` prints the current figures and the table below stays readable. `docs/cases` was added
+to `files` so the case links in both READMEs resolve for a reader on npm, which is what moved the entry count
+from 30 to 31 and the docs pages from 9 to 10 — it ships no `assets/`, so the images stay a repository
+affair.
 
 | Group | Entries | Notes (sizes as of 2026-12-18, approximate — `check:pack` prints the live figures) |
 | --- | --- | --- |
@@ -148,13 +160,19 @@ than trusting it — `files` in `package.json` is the authority.
 These are the sentences that make the project credible, and every one of them is a claim a real run
 would replace. None may be softened into a success:
 
-- The real-endpoint run has **happened once** (2026-12-18) and did not pass: a public streaming-only gateway
+- The real-endpoint runs have **happened three times** (2026-12-18): a public streaming-only gateway
   answered the non-streaming scenario with HTTP 400 `stream_required` → `NOT-READY`; a loopback proxy in
-  front of a hosted model → `RESPONSES-COMPATIBLE` with one warning. Both rows are in the tested-endpoints
-  table of both READMEs; the redacted JSON stays local (`reports/` is git-ignored). No public gateway has
-  passed, and none may be described as having passed.
-- The real Codex CLI smoke run has **not** happened: `codex-smoke` is exercised against stub executables
-  in tests only.
+  front of a hosted model → `RESPONSES-COMPATIBLE` with one warning; and a self-hosted gateway →
+  `CODEX-READY` with a real CLI session and six warning-level checks, including a `D-STATEFUL-CONTINUE`
+  failure that a plain `curl` cannot show you. All three rows are in the tested-endpoints table of both
+  READMEs; the redacted JSON stays local (`reports/` is git-ignored). No **public** gateway has passed, and
+  none may be described as having passed.
+- The real Codex CLI smoke run has **happened once**: on 2026-12-18 a pinned `codex-cli 0.179.0` completed
+  a text session and a shell-command round trip against the self-hosted gateway through `--codex-smoke`,
+  which is what turned `realCliTested` on and lifted that run to `CODEX-READY`
+  (`docs/cases/l2-self-hosted-gateway.md`). It also found the `0.1.2` defect. One run is a start, not a
+  track record: a second CLI version and a CLI without the expected subcommand shape are still untested,
+  and `tests/codex-smoke.test.ts` pins the URL handling with a stub CLI rather than a real one.
 - CI has **run on GitHub**: two pushes on 2026-12-18 turned verify (Node 20), verify (Node 22), frozen
   acceptance paths and release-gate green — the second run, id `50283724285`, is the annotation commit
   `595277c`. The badge is evidence for the commit it sits on, not for anything older.

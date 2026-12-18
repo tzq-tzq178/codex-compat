@@ -17,7 +17,7 @@ export const DEFAULT_MODEL = 'gpt-5-codex';
 
 export const DEFAULT_RESPONSES_PATH = 'responses';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 
 /** Environment variable lookup order for the API key. */
 export const KEY_ENV_CANDIDATES = ['CODEX_COMPAT_API_KEY', 'OPENAI_API_KEY'] as const;

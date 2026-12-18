@@ -1,12 +1,13 @@
 # `tests/`
 
-The vitest suite: 15 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 17 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
 | --- | --- |
 | `pipeline.test.ts` | The whole pipeline in one process: scenarios -> assertions -> verdict -> the four renderers, driven by the in-process fake endpoint. |
 | `demo.test.ts` | The zero-config path — `codex-compat` with no arguments — because that is the first command in the README and the first thing a visitor runs. |
+| `entry.test.ts` | The bin's entry-point guard as npx starts it: a symlink (POSIX) or a junction (Windows), where `argv[1]` is the link path while Node resolves the module through it — the `0.1.0` defect that made a packaged install print nothing. |
 | `verdict.test.ts` | The ladder itself: any failing critical assertion ends at `NOT-READY`, warnings never move a verdict, skips never fail, and exit 1 outranks exit 2. |
 | `registry.test.ts` | The registry as data: no scenario emits an undeclared id, and no declared id has become unreachable. |
 | `validators.test.ts` | The envelope parsing and the event state machine: what counts as a Responses stream, what is merely SSE, and how a tool call is accumulated. |
@@ -17,6 +18,7 @@ The vitest suite: 15 files, run by `npm test`, gated together with lint, typeche
 | `timeout.test.ts` | Regression for the deadline defect (T1): the overall timer and the idle timer are separate, exercised against a real stalling socket. |
 | `mock-bind.test.ts` | Where the fake endpoint listens: the resolved bind address is reported, and a non-loopback bind is warned about even when it answers. |
 | `codex-probe.test.ts` | `codex-smoke --detect` (by exit status, never by matching shell text) and one real session in a throwaway `CODEX_HOME`, including the `--keep-logs` path. |
+| `codex-smoke.test.ts` | The endpoint URL the smoke writes for the CLI: the trailing `/responses` is stripped, because the CLI appends that path itself — the `0.1.2` defect a real session exposed. Driven through a stub CLI on `PATH`, so no real `codex` is needed. |
 | `baseline.test.ts` | The `--baseline` comparison: reading an earlier report, the per-assertion diff, the direction word, and refusing a report of the wrong shape. |
 | `release.test.ts` | The publishing gates, tested by exit code: a planted placeholder makes `scripts/check-placeholders.mjs` exit non-zero, and the pack gate reports the files it expects. |
 | `docs.test.ts` | The facts `docs/assertion-policy.md` restates: which ids are `critical`, which are `warning`, and each fix's confidence and scope — so the page cannot silently drift from the code. |

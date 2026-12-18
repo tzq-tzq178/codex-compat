@@ -90,6 +90,19 @@ function writeSmokeConfig(configDir: string, model: string, baseUrl: string): vo
 }
 
 /**
+ * The URL the Codex CLI wants for a `wire_api = "responses"` provider.
+ *
+ * The CLI appends `/responses` itself, so handing it this checker's own normalized
+ * endpoint (`…/v1/responses`) sends every session to `…/v1/responses/responses`; the
+ * CLI then fails before the first token, which is exactly how this was found — no run
+ * of the smoke path had ever been driven far enough to notice. Strip that one path
+ * segment back off, and leave any other URL shape untouched.
+ */
+function cliProviderBaseUrl(endpoint: string): string {
+  return endpoint.replace(/\/responses$/i, '');
+}
+
+/**
  * Delete the throwaway home, reporting whether it is gone.
  *
  * A failure here is normal on Windows (a file still mapped by the child), and it is not
@@ -306,6 +319,8 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
     };
   }
 
+  const providerBaseUrl = cliProviderBaseUrl(options.baseUrl);
+
   let configDir: string;
   try {
     configDir = mkdtempSync(join(tmpdir(), 'codex-compat-smoke-'));
@@ -318,7 +333,7 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
   const homeName = basename(configDir);
 
   try {
-    writeSmokeConfig(configDir, options.model, options.baseUrl);
+    writeSmokeConfig(configDir, options.model, providerBaseUrl);
   } catch (cause) {
     discardConfigDir(configDir);
     return {
@@ -335,7 +350,7 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
     CODEX_HOME: configDir,
-    OPENAI_BASE_URL: options.baseUrl,
+    OPENAI_BASE_URL: providerBaseUrl,
   };
   if (options.apiKey) childEnv.OPENAI_API_KEY = options.apiKey;
 
@@ -351,7 +366,7 @@ export async function runCodexSmoke(options: SmokeRunOptions): Promise<SmokeRunR
   const notes = [
     ...probe.notes,
     `ran with an isolated CODEX_HOME (${homeName}, a fresh directory under the system temp dir); the operator's own configuration was not touched`,
-    'that directory held a complete config.toml: a `codex-compat` provider with wire_api = "responses", and the key handed over through OPENAI_API_KEY rather than stored in the file',
+    'that directory held a complete config.toml: a `codex-compat` provider with wire_api = "responses", pointed at the endpoint with the trailing `/responses` path removed (that CLI appends the path itself), and the key handed over through OPENAI_API_KEY rather than stored in the file',
     'OPENAI_BASE_URL and OPENAI_API_KEY were set for the child process only; the key is never printed',
     `exit code ${String(result.status)} after ${durationMs} ms${result.error ? ` (${String(result.error.message)})` : ''}`,
   ];
