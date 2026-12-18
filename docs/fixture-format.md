@@ -10,7 +10,7 @@ transcript is replayed, see [`docs/assertion-policy.md`](assertion-policy.md).
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "$schema": "https://raw.githubusercontent.com/tzq-tzq178/codex-compat/main/docs/fixture-format.md",
   "fixture-version": 1,
   "scenario": "d",
   "fixture-name": "tool round trip",

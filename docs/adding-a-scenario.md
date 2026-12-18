@@ -63,7 +63,7 @@ traces named in `SCENARIO_DEFINITIONS` must keep existing.
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md",
+  "$schema": "https://raw.githubusercontent.com/tzq-tzq178/codex-compat/main/docs/fixture-format.md",
   "fixture-version": 1,
   "scenario": "a",
   "fixture-name": "non-streaming text",

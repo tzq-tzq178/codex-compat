@@ -41,8 +41,8 @@ body:
     id: codex_compat_version
     attributes:
       label: codex-compat version
-      description: From package.json, from `npm ls @bob/codex-compat`, or from the commit SHA you built.
-      placeholder: e.g. 1.0.0 (commit a1b2c3d)
+      description: From package.json, from `npm ls codex-compat-cli`, or from the commit SHA you built.
+      placeholder: e.g. 0.1.0 (commit a1b2c3d)
     validations:
       required: true
 

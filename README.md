@@ -1,6 +1,6 @@
 # codex-compat
 
-[![CI](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml)
+[![CI](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 
@@ -19,7 +19,7 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview release — no real gateway has been tested yet.** Everything below was produced offline: the
+> **Preview release (0.1.0) — no real gateway has been tested yet.** Everything below was produced offline: the
 > bundled fake endpoint, the test suite, and the sample reports in `examples/`. The tool has not met a
 > real gateway, the real Codex CLI smoke run has not happened, and CI has never run on GitHub. The
 > [tested-endpoints table](#tested-endpoints) is empty on purpose. One redacted report from a real
@@ -35,10 +35,10 @@ and [the rendered HTML report](docs/assets/html-report.png), which is the one th
 
 ```bash
 # Zero configuration. Runs against the bundled fake endpoint and never touches the network.
-npx @bob/codex-compat
+npx codex-compat-cli
 
 # Your own gateway, key supplied through the environment (never through argv).
-CODEX_COMPAT_API_KEY=… npx @bob/codex-compat check \
+CODEX_COMPAT_API_KEY=… npx codex-compat-cli check \
   --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
 
 # From a checkout instead:
@@ -205,7 +205,7 @@ written by a different schema version stops the run at exit `2` and says which o
 ```yaml
 - name: Codex compatibility
   run: |
-    npx -y @bob/codex-compat check \
+    npx -y codex-compat-cli check \
       --base-url "$GATEWAY_URL" \
       --model gpt-5-codex \
       --allow-remote \

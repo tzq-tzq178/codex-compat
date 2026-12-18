@@ -1,6 +1,6 @@
 # codex-compat（中文简版）
 
-[![CI](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/codex-compat/actions/workflows/ci.yml)
+[![CI](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 
@@ -16,7 +16,7 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版本 —— 尚未测过真实网关。** 下面的一切都是离线产物：内置假端点、测试套件、`examples/` 里的示例报告。
+> **预览版本（0.1.0）—— 尚未测过真实网关。** 下面的一切都是离线产物：内置假端点、测试套件、`examples/` 里的示例报告。
 > 它还没跑过真实网关，真实 Codex CLI 冒烟没做，GitHub 上的 CI 也从没跑过。[已测端点](#已测端点)表是空的，
 > 这是故意的。你要是有一个真实网关，一份脱敏报告就是你能给的最有用的东西。
 
@@ -32,10 +32,10 @@
 
 ```bash
 # 零配置：跑内置假端点，全程不联网
-npx @bob/codex-compat
+npx codex-compat-cli
 
 # 实测自己的网关；密钥只从环境变量来，绝不走 argv
-CODEX_COMPAT_API_KEY=… npx @bob/codex-compat check \
+CODEX_COMPAT_API_KEY=… npx codex-compat-cli check \
   --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
 
 # 从源码跑：

@@ -1,6 +1,6 @@
 # How codex-compat works
 
-`@bob/codex-compat` 1.0 exists to answer one question: can this LLM endpoint actually run Codex? It
+`codex-compat-cli` exists to answer one question: can this LLM endpoint actually run Codex? It
 answers it by replaying hand-crafted, Codex-style Responses API traces against an endpoint and grading
 what comes back on a four-rung ladder:
 

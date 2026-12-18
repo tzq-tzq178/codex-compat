@@ -4,18 +4,21 @@ This page is the step between "the local build is green" and "the package is pub
 either a command or a decision Bob owns; nothing here is automatic, and nothing here may be skipped by
 calling it a detail.
 
-## 1. The placeholders (B1 and B2)
+## 1. The owner, the name and the first version (B1, B2, B7 — decided 2026-12-18)
 
-Two strings in this tree are deliberately wrong until Bob decides what they should say: `OWNER` (the
-GitHub account) and the `@bob` npm scope. Everything below is checked by one command:
+These three were the only release-blocking unknowns, and they are settled: the GitHub repository is
+`tzq-tzq178/codex-compat`, the package name is `codex-compat-cli` (the unscoped `codex-compat` is taken on
+npm, and the scope this tree once carried as a placeholder belongs to an unrelated organisation), and the
+first version is `0.1.0`, a preview. Every placeholder is gone from the tree, and one command proves it —
+CI keeps it green:
 
 ```bash
 npm run check:placeholders
 ```
 
 It prints every remaining site with a line number and exits non-zero while any is left, so "did we
-remember the placeholders?" is a command rather than a memory. The 28 sites it reported on 2026-12-18 —
-regenerate this table after any edit above it, because line numbers move:
+remember the placeholders?" is a command rather than a memory. For the record, this is what it reported
+before the decision — 28 sites on 2026-12-18, none of which exist any more:
 
 | File | Line | Placeholder | The line |
 | --- | --- | --- | --- |
@@ -53,31 +56,32 @@ Three files quote the placeholders on purpose and are excluded from the gate: th
 (`tests/release.test.ts`, which plants them to prove the gate fails). Every other occurrence is a site to
 fix.
 
-### B2 — the GitHub owner
+### B2 — the GitHub owner (done)
 
-Replace `OWNER` with the real account in the four files that are edited by hand
-(`.github/ISSUE_TEMPLATE/config.yml`, `package.json`, `README.md`, `README.zh-CN.md`), then:
+`OWNER` was replaced with `tzq-tzq178` in the four hand-edited files
+(`.github/ISSUE_TEMPLATE/config.yml`, `package.json`, `README.md`, `README.zh-CN.md`), and then the six
+fixtures and the manifest were regenerated from the single `$schema` constant:
 
 ```bash
 node scripts/make-fixtures.mjs     # rewrites the six fixtures + manifest from one $schema constant
 ```
 
 `docs/adding-a-scenario.md` and `docs/fixture-format.md` carry the same `$schema` string in their
-examples and are edited by hand — they are documentation, and the generator does not own them.
+examples and were edited by hand — they are documentation, and the generator does not own them.
 
-### B1 — the npm scope
+### B1 — the npm name (done)
 
-`@bob/codex-compat` cannot be published: the `@bob` scope belongs to an unrelated organisation, and the
-unscoped name `codex-compat` is taken as well (both checked against the registry on 2026-12-18 — see
-[DECISIONS.md](../DECISIONS.md)). Bob supplies either a scope he owns or a unique package name.
+The tree could not be published: the scope it carried as a placeholder belongs to an unrelated
+organisation, and the unscoped name `codex-compat` is taken as well (both checked against the registry on
+2026-12-18 — see [DECISIONS.md](../DECISIONS.md)). Bob's decision: publish as the unscoped name
+`codex-compat-cli`, and keep the `codex-compat` bin and `TOOL_NAME`, because the bin is what people type
+and the tool name is what the report prints.
 
-Then: `package.json` `name`, `package-lock.json` (regenerate rather than hand-edit), the three `npx`
+Applied: `package.json` `name`, `package-lock.json` (regenerated rather than hand-edited), the three `npx`
 lines in `README.md`, two in `README.zh-CN.md`, one in `docs/how-it-works.md`, one in
 `.github/ISSUE_TEMPLATE/bug_report.yml`, plus the two prose mentions in `CHANGELOG.md` and
-`DECISIONS.md` that record the collision.
-
-Finish with `npm run check:placeholders` exiting 0. Until it does, the package is not publishable, and
-`tests/release.test.ts` keeps proving that the gate still fails when it should.
+`DECISIONS.md` that record the collision. `npm run check:placeholders` now exits 0, and
+`tests/release.test.ts` still proves that the gate fails again the moment a site comes back.
 
 ## 2. Before pushing the repository
 
@@ -93,9 +97,10 @@ belongs to Bob's machine, not to the repository.
 
 ## 3. Then the release itself (B5)
 
-- **B7 — the first version.** Recommended: `0.1.0`, a preview, because no assertion has been calibrated
-  against a real gateway yet. Set `version` in `package.json` (and refresh the lock), and make the
-  READMEs' preview block match. Deciding this late is cheap; deciding it twice is not.
+- **B7 — the first version (decided).** `0.1.0`, a preview, because no assertion has been calibrated
+  against a real gateway yet. `package.json` carries it, the lock follows it, and `src/constants.ts`
+  `VERSION` is the single source the report and the archived samples read, so the number cannot drift
+  between them.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
@@ -104,15 +109,16 @@ belongs to Bob's machine, not to the repository.
 - GitHub Release notes come from this CHANGELOG's `[Unreleased]` section, with the `Pending` paragraph
   kept intact.
 
-### What the tarball contains (measured 2026-08-18, `npm pack --dry-run`)
+### What the tarball contains (measured 2026-12-18, `npm pack --dry-run`)
 
-29 entries, **455,552 bytes packed / 1,700,298 bytes unpacked**, filename `bob-codex-compat-1.0.0.tgz`.
-The name and the version come from `package.json`, so this table changes meaning at B1 and B7.
+29 entries, **456,879 bytes packed / 1,703,749 bytes unpacked**, filename
+`codex-compat-cli-0.1.0.tgz`. The name and the version come from `package.json`, so this measurement is
+the state B1 and B7 produce — re-run the command rather than trusting the numbers if either changes.
 
 | Group | Entries | Notes |
 | --- | --- | --- |
 | `dist/` | 5 | `cli.js` 242 kB, `index.js` 219 kB, `index.d.ts` 60 kB, plus two source maps (486 + 434 kB) |
-| `fixtures/` | 6 | the five scenario fixtures + `manifest.json` + `README.txt` |
+| `fixtures/` | 6 | the five scenario fixtures + `manifest.json` |
 | `docs/*.md` | 8 | every page under `docs/`; the glob is what ships, so a non-`.md` page would not |
 | root documents | 9 | README (en + zh), CHANGELOG, DECISIONS, ROADMAP, CONTRIBUTING, CODE_OF_CONDUCT, LICENSE, package.json |
 
@@ -136,8 +142,9 @@ would replace. None may be softened into a success:
 - `CHANGELOG.md` keeps its `Pending` paragraph until a released version carries evidence.
 - The verdict ceiling (`CODEX-READY` is never printed by a wire-only run) is a design promise, not a
   limitation to relax for a nicer-looking result.
-- The placeholder gate is deliberately red today. `npm run verify` is green and this is not, and that is
-  the correct state of an unpublished package with two open decisions.
+- The placeholder gate is green since the rename and was red for as long as the package was unpublished
+  with two open decisions. A green gate means the tree points at a real account and a real name; it says
+  nothing about whether the tool works.
 
 ## 5. Collecting real reports
 

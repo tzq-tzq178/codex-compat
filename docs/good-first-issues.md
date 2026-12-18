@@ -3,7 +3,7 @@
 Five ready-to-file issue drafts. Each one is small, checkable from the
 repository alone, and does not require access to a real gateway or an API key.
 
-Every draft was checked against the code as it stands at v1.0.0. Where an idea
+Every draft was checked against the code as it stands at v0.1.0. Where an idea
 did not hold up against the code, the draft was rewritten rather than filed as
 stated; the notes say which ones and why.
 

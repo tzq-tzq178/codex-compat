@@ -42,10 +42,11 @@ released version with evidence in the repository.
   unknown event is never fatal on its own) and a **Remediation library** section that lists all 18
   fixes with their `confidence` and `appliesTo` scope. Both are pinned by `tests/docs.test.ts`: a level
   change or a changed confidence that is not carried into the page fails the suite.
-- `scripts/check-placeholders.mjs` (`npm run check:placeholders`): prints every `OWNER` / `@bob` site
-  with a line number and exits non-zero while one is left, so the two decisions that block publication
-  cannot be forgotten. `tests/release.test.ts` proves both paths — a clean tree passes, a tree with one
-  leftover site fails and names it.
+- `scripts/check-placeholders.mjs` (`npm run check:placeholders`): prints every placeholder site — the
+  GitHub owner and the npm package scope — with a line number and exits non-zero while one is left, so the
+  release-blocking decisions cannot be forgotten. `tests/release.test.ts` proves both paths — a clean tree
+  passes, a tree with one leftover site fails and names it. Every site it reported has since been
+  replaced, and CI keeps the gate green.
 - `docs/release-checklist.md`: the placeholder table at the time of writing, the replacement recipe for
   each decision (B1 npm scope, B2 GitHub owner), the commands to run before pushing, the release steps
   that wait for Bob, and the list of claims that must stay unverified until a real run exists.
@@ -131,10 +132,10 @@ released version with evidence in the repository.
 - A real-endpoint run with a maintainer-supplied key, published as a redacted
   report. Every positive verdict currently committed under `examples/` comes from
   the bundled mock endpoint; none of them is evidence about a real gateway.
-- npm publication as `@bob/codex-compat`. The package has not been published.
-- The GitHub Release for v1.0.0. No release has been tagged or published.
+- npm publication as `codex-compat-cli` 0.1.0. The package has not been published.
+- The GitHub Release for v0.1.0. No release has been tagged or published.
 
-## [1.0.0] - 2026-12-18
+## [0.1.0] - 2026-12-18
 
 First release. This is a third-party diagnostic tool and is not affiliated with,
 endorsed by, or sponsored by OpenAI.

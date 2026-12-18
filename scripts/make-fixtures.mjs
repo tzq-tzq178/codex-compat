@@ -20,7 +20,7 @@ const fixturesDir = join(here, '..', 'fixtures');
 mkdirSync(fixturesDir, { recursive: true });
 
 const FIXTURE_VERSION = 1;
-const SCHEMA = 'https://raw.githubusercontent.com/OWNER/codex-compat/main/docs/fixture-format.md';
+const SCHEMA = 'https://raw.githubusercontent.com/tzq-tzq178/codex-compat/main/docs/fixture-format.md';
 
 const RESPONSE_ID = 'resp_fixture_0001';
 const SECOND_RESPONSE_ID = 'resp_fixture_0002';

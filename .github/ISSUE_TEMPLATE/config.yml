@@ -3,5 +3,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions, ideas and open-ended discussion
-    url: https://github.com/OWNER/codex-compat/discussions
+    url: https://github.com/tzq-tzq178/codex-compat/discussions
     about: For "is this endpoint compatible", "how do I read this report", or any question that is not a reproducible bug or a concrete proposal. The issue tracker is reserved for the two templates above.

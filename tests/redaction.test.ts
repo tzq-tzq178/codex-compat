@@ -59,7 +59,7 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
   };
   return {
     schemaVersion: '1.0',
-    tool: { name: 'codex-compat', version: '1.0.0' },
+    tool: { name: 'codex-compat', version: '0.1.0' },
     generatedAt: new Date(0).toISOString(),
     model: 'gpt-5-codex',
     endpoint: {
