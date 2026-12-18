@@ -52,9 +52,11 @@
     "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run build",
     "inventory": "node scripts/inventory.mjs",
     "check:placeholders": "node scripts/check-placeholders.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
     "examples": "node scripts/make-examples.mjs",
     "demo": "tsx src/cli.ts check --mock pass --format terminal",
-    "demo:fail": "tsx src/cli.ts check --mock fail-missing-events --format terminal"
+    "demo:fail": "tsx src/cli.ts check --mock fail-missing-events --format terminal",
+    "prepublishOnly": "npm run check:placeholders && npm run build"
   },
   "dependencies": {
     "commander": "^12.1.0",

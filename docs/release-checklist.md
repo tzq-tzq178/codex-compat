@@ -83,11 +83,16 @@ lines in `README.md`, two in `README.zh-CN.md`, one in `docs/how-it-works.md`, o
 `DECISIONS.md` that record the collision. `npm run check:placeholders` now exits 0, and
 `tests/release.test.ts` still proves that the gate fails again the moment a site comes back.
 
+Since 2026-12-18 the gate also runs where it matters instead of only when somebody remembers it: CI's third job
+(`release-gate` in `.github/workflows/ci.yml`) runs `npm run check:placeholders`, and `npm publish` runs it a
+second time through `prepublishOnly` before anything is uploaded.
+
 ## 2. Before pushing the repository
 
 ```bash
 npm run verify                 # typecheck, lint, tests with coverage, build
 npm run check:placeholders     # must reach 0 sites
+npm run check:pack             # what npm would upload: required files, no local evidence, bin present
 npm run inventory              # the numbers the docs quote
 git diff --exit-code examples/ # the sample reports still match the build
 ```
@@ -139,6 +144,10 @@ would replace. None may be softened into a success:
   in tests only.
 - CI has **not** run on GitHub: the workflow is committed and validated locally, and its badge is not
   evidence of anything yet.
+- The third job and the tarball gate are new: the `release-gate` job and `npm run check:pack` have been run
+  locally only (2026-12-18) — see §3 for the tarball numbers the gate prints. Neither has ever run on GitHub's
+  runners, so a green check there still has to be earned rather than assumed. The gate itself is honest about what
+  it cannot know: it fails with exit `2` when npm returns no file list, instead of passing as if it had checked.
 - `CHANGELOG.md` keeps its `Pending` paragraph until a released version carries evidence.
 - The verdict ceiling (`CODEX-READY` is never printed by a wire-only run) is a design promise, not a
   limitation to relax for a nicer-looking result.

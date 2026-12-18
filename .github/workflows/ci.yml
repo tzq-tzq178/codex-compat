@@ -203,3 +203,35 @@ jobs:
             echo "::error::an unusable baseline must exit 2, got $code"
             exit 1
           fi
+
+  # The third job answers the two questions a green unit suite cannot. Has a
+  # publishing placeholder survived? A placeholder is not a code defect, it is a
+  # decision nobody has made yet, so no test can fail on it. And is the tarball npm
+  # would upload actually the package this repository validated — no local evidence
+  # shipped, the bin present and runnable? Those are release gates rather than
+  # assertions about behaviour, which is why they are a job of their own instead of
+  # three more lines inside `npm run verify`.
+  release-gate:
+    name: release gate (placeholders, tarball)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci --no-audit --no-fund
+
+      - name: No publishing placeholder survives
+        run: npm run check:placeholders
+
+      # `npm run check:pack` packs the tree the way npm would, so the tree has to be
+      # built first: without dist/ the tarball would be inspected without its CLI.
+      - name: Build the tree the tarball ships
+        run: npm run build
+
+      - name: The tarball is the package this repository validated
+        run: npm run check:pack

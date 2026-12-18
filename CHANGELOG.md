@@ -57,6 +57,19 @@ released version with evidence in the repository.
   `npm pack --dry-run`: 29 entries, 455,552 bytes packed / 1,700,298 bytes unpacked, source maps included,
   `tests/` `scripts/` `examples/` `.github/` excluded. Both READMEs now state that the archived sample
   reports are repository-only, so a `--baseline` example names a checkout path rather than an installed one.
+- `scripts/check-pack.mjs` (`npm run check:pack`): packs the tree the way npm would
+  (`npm pack --dry-run --json`) and then checks the invariants the release checklist documents — the
+  files every release needs (`dist/cli.js`, `dist/index.js`, `dist/index.d.ts`, `fixtures/manifest.json`,
+  both READMEs, `CHANGELOG.md`, `DECISIONS.md`, `LICENSE`, `package.json`), the prefixes that must never
+  ship (`src/`, `tests/`, `scripts/`, `examples/`, `reports/`, `coverage/`, `.github/`, `node_modules/`),
+  at least five `docs/*.md` pages, the `bin` present with its shebang, and a tarball whose name and version
+  match `package.json`. It writes no tarball and touches no registry, and it exits `2` — never `0` — when
+  npm returns no file list, because "could not check" is not "checked and fine".
+- A third CI job, `release-gate` (`.github/workflows/ci.yml`), runs the placeholder gate and `npm run
+  check:pack`. Those are release decisions rather than assertions about behaviour — a placeholder is a
+  decision nobody has made, and a tarball is an artifact, not a code path — so they are enforced on every
+  push instead of remembered. `prepublishOnly` runs the placeholder gate a second time and rebuilds
+  `dist/`, so a forgotten placeholder cannot reach the registry even when CI is skipped.
 
 ### Changed
 

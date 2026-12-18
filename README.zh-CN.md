@@ -46,6 +46,11 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
 横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
 
+CI 是三个 job：`verify`（typecheck、lint、带覆盖率阈值的单测、构建）、`acceptance`（冻结的 mock 验收路径与
+退出码契约）、以及 `release-gate`（占位符闸门 `npm run check:placeholders` + `npm run check:pack`，后者检查
+npm 真正会打包上传的那份产物：该在的在、不该在的不在、`bin` 带 shebang）。`npm publish` 会通过 `prepublishOnly`
+再跑一次占位符闸门——即使 CI 被跳过，占位符也到不了 registry。
+
 ## 四级判定
 
 | 档位 | 含义 | 什么才能把它顶上去 |

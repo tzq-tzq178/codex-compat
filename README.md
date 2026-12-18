@@ -225,6 +225,13 @@ stalling endpoint still ends in a verdict instead of hanging, and a key from the
 report. It also regenerates the sample reports (`npm run examples`) and fails on any diff, so the checked-in
 examples cannot drift away from what the current code prints.
 
+A third job, `release-gate`, checks the two things no unit test can. That no publishing placeholder survived the
+rename (`npm run check:placeholders`) — a placeholder is not a defect in code but a decision nobody made, which is
+why it is a gate rather than an assertion. And that the tarball npm would upload is the package this repository
+actually validated (`npm run check:pack`: required files present, no local evidence shipped, the `bin` present with
+its shebang). `npm publish` runs the placeholder gate a second time through `prepublishOnly`, so a forgotten
+placeholder cannot reach the registry even if CI is skipped.
+
 ## Security posture
 
 - **The key never arrives in `argv`.** It is read from `CODEX_COMPAT_API_KEY`, then `OPENAI_API_KEY`, or from
