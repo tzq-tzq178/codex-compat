@@ -329,10 +329,14 @@ function finish(id: ScenarioId, title: string, collector: AssertionCollector, st
 }
 
 /** Helper: track which assertion ids one sub-run produced. */
-function slice(collector: AssertionCollector, from: number): { failed: boolean; skipped: boolean; ids: string[] } {
+function slice(collector: AssertionCollector, from: number): { failed: boolean; warned: boolean; skipped: boolean; ids: string[] } {
   const produced = collector.all.slice(from);
   return {
     failed: produced.some((result) => result.status === 'fail' && result.level === 'critical'),
+    // A warning-level failure is not a pass either. Scenario d's continuation
+    // styles are warnings, so a leg whose style was merely "not supported" must
+    // not read as PASS while the report lists a failure for that same leg.
+    warned: produced.some((result) => result.status === 'warn' || (result.status === 'fail' && result.level === 'warning')),
     // A sub-run that evaluated nothing is not a pass: for scenario d that means
     // the continuation could not be linked to a real first leg, and a `pass` row
     // would claim the style worked.
@@ -342,8 +346,9 @@ function slice(collector: AssertionCollector, from: number): { failed: boolean; 
 }
 
 /** How one sub-mode row of scenario d reads. */
-function modeStatus(run: { failed: boolean; skipped: boolean }): ScenarioModeResult['status'] {
+function modeStatus(run: { failed: boolean; warned: boolean; skipped: boolean }): ScenarioModeResult['status'] {
   if (run.failed) return 'fail';
+  if (run.warned) return 'warn';
   if (run.skipped) return 'skip';
   return 'pass';
 }
@@ -1060,18 +1065,42 @@ function consumedCallIds(capture: HttpCapture): string[] {
 
 async function scenarioE(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
   const collector = new AssertionCollector('e');
+  /** What each trace actually answered, so the classifier notes describe this run. */
+  const seen: number[] = [];
   for (const trace of traces) {
     const before = collector.all.length;
     const capture = await postJson(context, trace, `scenario-e/${trace.name}`);
+    if (capture.status !== null) seen.push(capture.status);
     collectE(collector, trace, capture, context);
     collector.tagHttpStatus(before, capture.status);
   }
-  // A self-contained run against an endpoint we do not control cannot produce
-  // a 401 or a 429 on demand, so those classifiers are reported as
-  // unexercised. Skipping is honest; a "pass" here would be a lie.
-  collector.skip('E-AUTH-ERROR-CLASS', 'no 401/403 was observed in this run, so the auth classifier was not exercised');
-  collector.skip('E-RATE-LIMIT-ERROR-CLASS', 'no 429 was observed in this run, so the rate-limit classifier was not exercised');
+  const observed = seen.length === 0 ? 'no status was returned' : `statuses seen: ${seen.join(', ')}`;
+  // A self-contained run against an endpoint we do not control cannot produce a
+  // 401 or a 429 on demand, so those classifiers are usually unexercised — but
+  // the note names what *was* observed: a run whose own request came back 401
+  // must not claim that no 401 was seen. When one did arrive, it is classified
+  // rather than skipped.
+  const authStatus = seen.find((status) => status === 401 || status === 403);
+  if (authStatus !== undefined) {
+    collector.pass('E-AUTH-ERROR-CLASS', `HTTP ${authStatus} arrived and is classified as an authentication failure (${observed})`);
+  } else {
+    collector.skip('E-AUTH-ERROR-CLASS', `no 401/403 was observed in this run, so the auth classifier was not exercised (${observed})`);
+  }
+  if (seen.includes(429)) {
+    collector.pass('E-RATE-LIMIT-ERROR-CLASS', `HTTP 429 arrived and is classified as a rate limit (${observed})`);
+  } else {
+    collector.skip('E-RATE-LIMIT-ERROR-CLASS', `no 429 was observed in this run, so the rate-limit classifier was not exercised (${observed})`);
+  }
   return finish('e', definition.title, collector, started, context);
+}
+
+/** What a fixture's expected status stands for, for honest failure text. */
+function describeStatusClass(status: number): string {
+  if (status === 400) return 'parameter error';
+  if (status === 401 || status === 403) return 'authentication';
+  if (status === 404) return 'model not found';
+  if (status === 429) return 'rate limit';
+  return `${Math.floor(status / 100)}xx`;
 }
 
 function collectE(collector: AssertionCollector, trace: FixtureScenario, capture: HttpCapture, context: ScenarioContext): void {
@@ -1080,10 +1109,28 @@ function collectE(collector: AssertionCollector, trace: FixtureScenario, capture
   const evidence = evidenceFor(capture);
   const expectedStatus = trace['expect-status'];
 
-  if (status !== null && status >= 400 && status < 500) collector.pass('E-BAD-REQUEST-STATUS', `HTTP ${status}${expectedStatus ? ` (fixture expects ${expectedStatus})` : ''}`, evidence);
-  else if (capture.transportError) collector.fail('E-BAD-REQUEST-STATUS', `no HTTP status was returned: ${capture.transportError}`, evidence);
-  else if (status !== null && status >= 500) collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the endpoint failed on a deliberately invalid request instead of rejecting it`, evidence);
-  else collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status ?? 'none'}: the deliberately invalid request was not rejected`, evidence);
+  /**
+   * A 4xx is only the right answer when it is the expected one. Any-4xx-used-to-
+   * pass made "the endpoint refused it" cover "the endpoint refused it for
+   * another reason": a 401 or a 403 arriving here read as a healthy
+   * parameter-error shape. The fixture states what this trace means to provoke,
+   * so the observed status is compared against it.
+   */
+  if (status === null) {
+    collector.fail('E-BAD-REQUEST-STATUS', `no HTTP status was returned: ${capture.transportError ?? 'the request did not complete'}`, evidence);
+  } else if (expectedStatus !== undefined && status !== expectedStatus) {
+    collector.fail(
+      'E-BAD-REQUEST-STATUS',
+      `this fixture expects HTTP ${expectedStatus} (${describeStatusClass(expectedStatus)}), but the endpoint answered HTTP ${status}`,
+      evidence,
+    );
+  } else if (status >= 400 && status < 500) {
+    collector.pass('E-BAD-REQUEST-STATUS', `HTTP ${status}${expectedStatus === undefined ? '' : ' (as this fixture expects)'}`, evidence);
+  } else if (status >= 500) {
+    collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the endpoint failed on a deliberately invalid request instead of rejecting it`, evidence);
+  } else {
+    collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the deliberately invalid request was not rejected`, evidence);
+  }
 
   const isJson = typeof capture.contentType === 'string' && capture.contentType.toLowerCase().includes('json');
   const parsed = parseErrorEnvelope(capture.jsonBody);

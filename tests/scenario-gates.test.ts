@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { runScenario } from '../src/scenarios.js';
 import type { FixtureScenario } from '../src/types.js';
-import { assertion, closeGateways, contextFor, responseEnvelope, sse, withGateway } from './support/stub-gateway.js';
+import { assertion, closeGateways, contextFor, mode, responseEnvelope, sse, withGateway } from './support/stub-gateway.js';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -254,5 +254,49 @@ describe('scenario terminal gate', () => {
     expect(stateful?.status).toBe('fail');
     expect(stateful?.actual).toContain('response.incomplete');
     expect(result.status).toBe('fail');
+  });
+});
+
+describe('scenario e grades against what the fixture asked for', () => {
+  it('refuses to grade a 401 as the parameter error the fixture expects', async () => {
+    const gateway = await withGateway(() => ({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { message: 'invalid api key', type: 'invalid_request_error', code: 'invalid_api_key' } }),
+    }));
+
+    const result = await runScenario('e', tracesOf('scenario-e.json'), contextFor('e', gateway.url));
+
+    const bad = assertion(result, 'E-BAD-REQUEST-STATUS');
+    expect(bad?.status).toBe('fail');
+    expect(bad?.actual).toContain('401');
+    expect(bad?.actual).toContain('400');
+
+    // The classifier reads what came back rather than what was expected, so the
+    // auth leg passes on an answer that really was an auth answer.
+    const auth = assertion(result, 'E-AUTH-ERROR-CLASS');
+    expect(auth?.status).toBe('pass');
+    expect(auth?.actual).toContain('401');
+  });
+});
+
+describe('continuation legs are reported inside the scenario', () => {
+  it('reports the stateful leg as a warning, not a pass, when no answer came back', async () => {
+    const gateway = await withGateway((_body, index) => {
+      if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLeg('resp_gate_1', 'call_gate_1') };
+      // A well-formed stream that ends well but carries no assistant answer: the
+      // request was accepted, the turn closed, and there is still nothing to read.
+      if (index === 1) return { status: 200, contentType: 'text/event-stream', body: toolCallStream('response.completed') };
+      return { status: 200, contentType: 'text/event-stream', body: answerStream('resp_gate_3', 'Beijing is 7 degrees.', 'response.completed') };
+    });
+
+    const result = await runScenario('d', tracesOf('scenario-d.json'), contextFor('d', gateway.url));
+
+    const row = mode(result, 'd/stateful');
+    expect(row?.status).toBe('warn');
+    expect(row?.assertionIds).toContain('D-STATEFUL-CONTINUE');
+
+    // The terminal state held, so the failure is about the leg, not the stream.
+    expect(assertion(result, 'D-TERMINAL-STATE')?.status).toBe('pass');
   });
 });
