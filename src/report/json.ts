@@ -58,6 +58,10 @@ function ordered(envelope: ReportEnvelope): unknown {
       actual: assertion.actual,
       evidence: assertion.evidence,
       ...(assertion.httpStatus === undefined ? {} : { httpStatus: assertion.httpStatus }),
+      // A skip is either "this check had no occasion to run" or "this check
+      // should have run and could not"; a consumer that only sees `skip` cannot
+      // tell the two apart, and the second kind is a hole in coverage.
+      ...(assertion.skipKind === undefined ? {} : { skipKind: assertion.skipKind }),
       ...(assertion.fixId ? { fixId: assertion.fixId } : {}),
     })),
     fixes: envelope.fixes.map((fix) => ({

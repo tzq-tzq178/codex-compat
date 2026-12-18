@@ -26,6 +26,7 @@ export type CheckId =
   // --- scenario b: streaming text ---
   | 'B-CONTENT-TYPE'
   | 'B-FIRST-EVENT-CREATED'
+  | 'B-EVENT-NAME-FIELD'
   | 'B-AT-LEAST-ONE-OUTPUT-ITEM'
   | 'B-TERMINAL-SUCCESS'
   | 'B-DELTA-ASSEMBLY'
@@ -185,6 +186,14 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     level: 'critical',
     statement: 'The stream opens with `response.created`.',
     expected: 'first parsed frame is response.created',
+    fixId: 'F-SSE-BUFFERED',
+  },
+  'B-EVENT-NAME-FIELD': {
+    id: 'B-EVENT-NAME-FIELD',
+    name: 'frames carry event: names',
+    level: 'warning',
+    statement: 'Every frame that carries data also carries an `event:` field, so a client can dispatch on the SSE event name rather than on the payload type.',
+    expected: 'event: field present on every data frame',
     fixId: 'F-SSE-BUFFERED',
   },
   'B-AT-LEAST-ONE-OUTPUT-ITEM': {

@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 60 ids: 32 `critical` and 28 `warning`. The two tables at the end of
+aspirational. The registry holds 61 ids: 32 `critical` and 29 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -69,9 +69,19 @@ the level:
 - `E-ERROR-OBJECT-SHAPE`: an error body whose `error` object lacks `type`/`code`.
 - `C-PROTOCOL-VS-EXECUTION`: the wire format was exercised but no tool was executed.
 
-The bundled passing run demonstrates the split exactly: 38 pass, 4 warnings, 12 skipped, 0 critical
+The bundled passing run demonstrates the split exactly: 47 pass, 4 warnings, 12 skipped, 0 critical
 failures, verdict `RESPONSES-COMPATIBLE`. Warnings and skips did not move the verdict; they are listed
 in the report under their own heading.
+
+**A critical check is never a warning.** The two levels are not a slider: `warn` means "observed and
+not decision-relevant", which is not a state a `critical` check may be in — the top rungs are claims
+about every critical check, so a critical result filed as a warning would let a run that never
+established the check read as a clean pass. Three things hold the line: `AssertionCollector.warn`
+files such a call as an `unverified` skip instead of a warning (the observation moves into the
+evidence, and the id then blocks the top rung); `computeVerdict` counts a critical warning arriving
+from an older report or a baseline as a critical failure; and `tests/severity-guard.test.ts` scans
+`src/scenarios.ts` so a new call site cannot reintroduce the pattern. A scenario that observed a real
+deviation calls `fail`; one whose precondition never occurred calls `skip` with `not-applicable`.
 
 ## The four statuses
 
@@ -246,7 +256,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (28):
+`warning` (29):
 
 | Id | Expected |
 | --- | --- |
@@ -264,6 +274,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `B-OUT-OF-ORDER-EVENTS` | ordering anomaly reported |
 | `B-UNKNOWN-EVENT-TOLERATED` | unknown event types do not break the stream |
 | `B-SEQ-INDEX-MONOTONIC` | monotonic `sequence_number` |
+| `B-EVENT-NAME-FIELD` | every data frame carries an `event:` field |
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |
 | `D-STATEFUL-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |

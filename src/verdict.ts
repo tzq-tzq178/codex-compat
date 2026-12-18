@@ -107,9 +107,20 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const { scenarios, assertions } = input;
   const realCliTested = input.realCliTested === true;
 
-  const failedCritical = assertions.filter((result) => result.status === 'fail' && result.level === 'critical');
+  /**
+   * Critical checks that did not pass.
+   *
+   * A critical check recorded as `warn` counts here as well (BUGHUNT B1). The
+   * collector refuses to record one (assert.ts), so this branch is defence in
+   * depth for reports and baselines produced by an older build: the rungs above
+   * RESPONSES-COMPATIBLE are claims about every critical check, and "observed
+   * but not decision-relevant" is not a state a critical check can be in.
+   */
+  const failedCritical = assertions.filter((result) => result.level === 'critical' && (result.status === 'fail' || result.status === 'warn'));
   const failedWarnings = assertions.filter((result) => result.status === 'fail' && result.level === 'warning');
-  const warnings = assertions.filter((result) => result.status === 'warn' || (result.status === 'fail' && result.level === 'warning'));
+  const warnings = assertions.filter(
+    (result) => (result.status === 'warn' && result.level === 'warning') || (result.status === 'fail' && result.level === 'warning'),
+  );
 
   const executedScenarios = scenarios.filter((scenario) => scenario.status !== 'skipped');
   const skippedScenarios = scenarios.filter((scenario) => scenario.status === 'skipped');

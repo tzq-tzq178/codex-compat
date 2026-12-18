@@ -439,7 +439,14 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
       if (firstText && typeof firstText.text === 'string') collector.pass('A-TEXT-CONTENT-TYPE', 'content[0].type="output_text" with a string text');
       else collector.fail('A-TEXT-CONTENT-TYPE', 'a message item exists but its output_text part carries no string', summariseBody(capture));
     } else if (functionCall && functionCall.ok) {
-      collector.warn('A-TEXT-CONTENT-TYPE', 'output[0] is a function_call; there is no message content to inspect', 'scenario c covers tool calls');
+      // A function_call is a valid Responses item, but scenario a asks for text:
+      // for this request the message-content contract was not met, and a
+      // critical check that observed that must not file itself as a warning.
+      collector.fail(
+        'A-TEXT-CONTENT-TYPE',
+        'output[0] is a function_call, so the plain-text scenario got no message content to inspect',
+        `scenario c covers tool calls; items=[${output.map((item) => String((item as Record<string, unknown> | undefined)?.type ?? '?')).join(', ')}]`,
+      );
     } else {
       const firstType = String((output[0] as Record<string, unknown>)?.type ?? '');
       collector.fail('A-TEXT-CONTENT-TYPE', `no message item with a typed content part (output[0].type="${firstType}")`, summariseBody(capture));
@@ -556,7 +563,10 @@ function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace
 
   const reported = facts.reportedText;
   if (reported === null) {
-    collector.warn('B-DELTA-ASSEMBLY', `deltas assembled (${facts.assembledText.length} chars) but no final text was reported to compare against`, 'no completion envelope carried output_text');
+    // The comparison this id exists for could not be made: nothing carried the
+    // final text. That is a hole in what this run established, not a benign
+    // observation, so it is an unverified skip rather than a warning.
+    collector.skip('B-DELTA-ASSEMBLY', `deltas assembled (${facts.assembledText.length} chars) but no final text was reported to compare against`, 'unverified');
   } else if (reported === facts.assembledText) {
     collector.pass('B-DELTA-ASSEMBLY', `delta assembly equals the reported text (${reported.length} chars)`, describeText(facts));
   } else {
@@ -584,9 +594,12 @@ function collectBMinimal(collector: AssertionCollector, capture: HttpCapture): v
   const facts = analyzeStream(frames);
   const issues = capture.parseIssues ?? [];
   if (frames.length === 0) {
-    collector.warn('B-EMPTY-STREAM', 'the minimal-events variant emitted no frames', 'the first streaming trace already reports the empty-stream defect');
+    // An endpoint that answers a streaming request with zero frames did not
+    // stream at all: this id exists to catch exactly that, so it fails.
+    collector.fail('B-EMPTY-STREAM', 'the minimal-events variant emitted no frames', 'the endpoint answered with a 2xx and an empty stream');
     return;
   }
+  collector.pass('B-EMPTY-STREAM', `${frames.length} frame(s) arrived for the minimal-events variant`);
   const terminalClass = classifyTerminal(facts);
   if (terminalClass === 'success') collector.pass('B-TERMINAL-SUCCESS', 'response.completed (minimal-events variant)');
   else collector.fail('B-TERMINAL-SUCCESS', `terminal was ${String(facts.terminal?.type ?? 'absent')} (minimal-events variant)`, describeIssues(issues));
@@ -620,7 +633,11 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   if (nonJson.length > 0) collector.warn('B-UNKNOWN-EVENT-TOLERATED', `${nonJson.length} frame(s) carried data that is not JSON`, nonJson[0]?.detail ?? '');
 
   const noEventField = issues.filter((issue) => issue.kind === 'no-event-field');
-  if (noEventField.length > 0) collector.warn('B-FIRST-EVENT-CREATED', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '');
+  // `B-FIRST-EVENT-CREATED` asks whether the first frame is response.created;
+  // whether frames carry an `event:` field at all is a different question, so it
+  // gets its own id (BUGHUNT B1's id-reuse case).
+  if (noEventField.length > 0) collector.warn('B-EVENT-NAME-FIELD', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '');
+  else collector.pass('B-EVENT-NAME-FIELD', 'every data frame carried an event: field');
 
   // Terminal-shape ids are exercised by the failure-mode fixtures; on a happy
   // path they are reported as unexercised rather than as passes.
@@ -758,7 +775,10 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
 
   const concatenation = concatenateArgumentDeltas(facts, callItem);
   if (callItem.deltaCount === 0) {
-    collector.warn('C-ARGUMENTS-INCREMENTAL', 'arguments arrived in a single item rather than as deltas', 'the incremental assembly path was not exercised by this trace');
+    // The delta-assembly path this id exists for was never exercised: the
+    // arguments arrived whole. That leaves the check ungraded, so it is an
+    // unverified skip, not a warning.
+    collector.skip('C-ARGUMENTS-INCREMENTAL', `arguments arrived in a single item rather than as deltas (${assembled.length} chars)`, 'unverified');
   } else if (concatenation !== null && concatenation === assembled) {
     collector.pass('C-ARGUMENTS-INCREMENTAL', `${callItem.deltaCount} delta(s) concatenated to ${assembled.length} chars`);
   } else {

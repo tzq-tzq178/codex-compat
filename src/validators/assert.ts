@@ -43,8 +43,36 @@ export class AssertionCollector {
     this.results.push(this.resolve(id, 'pass', actual, evidence));
   }
 
+  /**
+   * Records a warning.
+   *
+   * A critical id may not be recorded as a warning. `warn` means "observed and
+   * not decision-relevant", which is exactly what a critical check is not: the
+   * verdict's top rungs are claims about every critical check, so a critical
+   * result filed as a warning lets a run that never established the check read
+   * as a clean pass. That was BUGHUNT B1.
+   *
+   * The call is therefore filed as an unverified skip instead of a warning —
+   * the observation is still reported, and the id now blocks the top rung
+   * rather than passing quietly. A scenario that observed a real deviation
+   * should call `fail`; a scenario whose precondition legitimately never
+   * occurred should call `skip` with `not-applicable`.
+   */
   warn(id: CheckId, actual: string, evidence = ''): void {
+    if (this.levelOf(id) === 'critical') {
+      const note = `recorded as a warning, which a critical check may not be: ${actual}${evidence ? ` [${evidence}]` : ''}`;
+      this.results.push(this.resolve(id, 'skip', 'not verified', note, { skipKind: 'unverified' }));
+      return;
+    }
     this.results.push(this.resolve(id, 'warn', actual, evidence));
+  }
+
+  private levelOf(id: CheckId): Level {
+    const def = CHECK_REGISTRY[id];
+    if (!def) {
+      throw new Error(`unknown assertion id "${id}" used by scenario "${this.scenario}"`);
+    }
+    return def.level;
   }
 
   fail(id: CheckId, actual: string, evidence = '', override?: Partial<AssertionResult>): void {
