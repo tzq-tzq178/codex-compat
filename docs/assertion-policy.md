@@ -7,7 +7,7 @@ carry a fix id pointing into the remediation library.
 The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. Scenarios refer to
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
-(`src/validators/assert.ts:13-17`). That is what makes this document checkable rather than
+(`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
 aspirational. The registry holds 58 ids: 30 `critical` and 28 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
@@ -281,7 +281,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 Add the id to the `CheckId` union and to `CHECK_REGISTRY` in `src/validators/registry.ts`, then use it
 from a scenario. `checkRegistryIntegrity(usedIds)` reports both directions of drift: an id used but not
-declared, and an id declared but never used (`src/validators/assert.ts:91-98`). A run that emits an id the
+declared, and an id declared but never used (`src/validators/assert.ts:98-105`). A run that emits an id the
 registry does not declare **fails closed**: the CLI warns that it is doing so, the verdict becomes
 `NOT-READY` with `incomplete: true` and a reason naming the id, and the process exits `2` instead of `1`.
 An unregistered id means the checker's own bookkeeping broke, so the report describes that bug rather than

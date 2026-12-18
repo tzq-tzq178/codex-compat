@@ -2,6 +2,13 @@ import { CHECK_REGISTRY, type CheckId } from './registry.js';
 import type { AssertionResult, Level, Status } from '../types.js';
 
 /**
+ * The assertion collector: the only place where a scenario's observations become
+ * assertion results.
+ *
+ * Every id is resolved against `CHECK_REGISTRY`, so an id a scenario invents
+ * throws here instead of silently passing, and `audit()` reports both directions
+ * of drift (used but unregistered, declared but unused).
+ *
  * Collects assertion outcomes for one scenario and enforces the invariant that
  * every assertion id comes from the registry.
  */

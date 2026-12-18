@@ -1,0 +1,21 @@
+# `scripts/`
+
+Small Node scripts, each with one job and each runnable on its own. They are plain `.mjs` on purpose: they run
+under the Node the tool already requires, with no build step and no dependency of their own.
+
+| Script | What it does | Run it as |
+| --- | --- | --- |
+| `make-fixtures.mjs` | Regenerates `fixtures/*.json` from source, byte-exact, including the UTF-8 sequence that is deliberately split across a chunk boundary. | `node scripts/make-fixtures.mjs` |
+| `make-examples.mjs` | Regenerates `examples/verdicts/**` by running the built CLI against the bundled fake endpoint with pinned ports and normalised timestamps. | `npm run examples` (after `npm run build`) |
+| `inventory.mjs` | Prints the file/line/byte totals, the assertion counts and the fix counts the documents quote. | `npm run inventory` |
+| `check-placeholders.mjs` | Fails when a publishing placeholder — the owner token or the private scope — is still in a file we ship, naming the file and the line. | `npm run check:placeholders` (also in `prepublishOnly`) |
+| `check-pack.mjs` | Asks npm which files the tarball would contain and asserts the shape: the CLI's `dist/` entry with its shebang, the docs pages, and nothing that should have stayed local. | `npm run check:pack` (also in CI's release-gate job) |
+| `stalling-server.mjs` | A server that accepts a request and then never sends anything — the fixture the timeout tests and the acceptance job drive. | Started by `tests/timeout.test.ts` and by CI, not by hand. |
+
+Rules these scripts follow:
+
+- Every one exits non-zero on a real problem and prints the file (and line) it found, because a gate that only
+  ever printed a warning would be wallpaper.
+- They read the repository as it is; none of them writes to `docs/`, `src/` or `package.json` behind your back.
+- `inventory.mjs` is the single source for the numbers in `README.md`, `docs/` and `DECISIONS.md`. If prose and
+  the script disagree, the prose is wrong.

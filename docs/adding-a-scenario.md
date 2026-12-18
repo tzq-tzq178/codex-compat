@@ -15,7 +15,7 @@ change is gated by the loader rules described below.
 | `src/validators/registry.ts` | every assertion id, level, expectation and fix id |
 | `tests/` | the tests that pin the behaviour |
 
-The fixture files are generated: `fixtures/README.txt` says the transcripts come from
+The fixture files are generated: `fixtures/README.md` says the transcripts come from
 `scripts/make-fixtures.mjs` so they stay byte-exact, including a deliberate UTF-8 split across chunk
 boundaries, and that the way to change them is to edit the generator and run
 `node scripts/make-fixtures.mjs`. Hand-editing a fixture is possible, but the next generator run
@@ -23,7 +23,7 @@ overwrites it.
 
 ## The fixture file shape
 
-Top level (`FixtureFile`, `src/types.ts:135-144`):
+Top level (`FixtureFile`, `src/types.ts:143-152`):
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Top level (`FixtureFile`, `src/types.ts:135-144`):
 | `note` | string | at least 20 characters |
 | `traces` | array | non-empty; trace names must be unique within the file |
 
-One trace (`FixtureScenario`, `src/types.ts:117-133`):
+One trace (`FixtureScenario`, `src/types.ts:125-141`):
 
 | Key | Required | Meaning |
 | --- | --- | --- |
@@ -172,12 +172,12 @@ collector.expect(
 
 `AssertionCollector.resolve` throws `unknown assertion id "<id>" used by scenario "<scenario>"` for an
 id that is not declared, so a typo fails immediately rather than producing an unattributed result
-(`src/validators/assert.ts:13-17`). The two directions of drift are handled differently:
+(`src/validators/assert.ts:20-24`). The two directions of drift are handled differently:
 
 - **Unknown id** (used but not declared): throws at the collector, and the CLI additionally prints
   `internal: assertion id(s) emitted outside the registry: ...` after the run (`src/cli.ts:273-276`).
 - **Unused id** (declared but never used): `checkRegistryIntegrity(usedIds)` reports it
-  (`src/validators/assert.ts:91-98`). `CONTRIBUTING.md:125-127` describes this as failing the test
+  (`src/validators/assert.ts:98-105`). `CONTRIBUTING.md:125-127` describes this as failing the test
   suite, but in this build no test calls `checkRegistryIntegrity`; the only integrity assertion in
   `tests/` is the fixture one above. Treat the unused-id direction as reported but not yet gated.
 

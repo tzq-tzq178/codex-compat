@@ -1,0 +1,26 @@
+# `docs/`
+
+The reference pages, plus the images the README embeds. Nine files — the eight pages below plus this index — each with one job; nothing here is a
+tutorial for its own sake.
+
+| Page | What it answers | Read it when |
+| --- | --- | --- |
+| [how-it-works.md](how-it-works.md) | The pipeline end to end: what a run does, where the report comes from, what the verdict is computed from, and how a comparison against an earlier report works. | You want the model of the tool before its options. |
+| [assertion-policy.md](assertion-policy.md) | How an assertion gets an id and a level (`critical` vs `warning`), the protocol baseline, and what each suggested fix means. | You are adding a check, or disagreeing with a level. |
+| [adding-a-scenario.md](adding-a-scenario.md) | The walkthrough for a new scenario or trace: the fixture files, the scenario function, the registry entry, and the tests it needs. | You want to contribute a check. |
+| [fixture-format.md](fixture-format.md) | The fixture JSON shape and the loader's strictness — why a stale or recorded transcript is refused. | You are editing a fixture or the generator. |
+| [security.md](security.md) | The guardrails: no key on the command line, one redaction layer, URL classification, and the honest state of each — including where a guard is weaker than it sounds. | You are pointing the tool at somebody else's endpoint. |
+| [limitations.md](limitations.md) | What a clean run still does not prove, in the same words every report ships. | You are about to quote a verdict to someone else. |
+| [release-checklist.md](release-checklist.md) | The step from "the local build is green" to "the package is published", with the decisions only the repository owner can make. | You are cutting a release. |
+| [good-first-issues.md](good-first-issues.md) | Five ready-to-file starter tasks, each checkable from the repository alone. | You want to help and do not know where to start. |
+
+`assets/` holds the images the README embeds — `demo.gif` (the zero-config run, three frames), `terminal-report.png`
+and `html-report.png`. They are screenshots of real output, not mock-ups, and they are regenerated from a real run
+rather than drawn.
+
+Two conventions that keep this directory honest:
+
+- Numbers (file counts, line counts, assertion counts, fix counts) come from `npm run inventory`; the prose here
+  is not allowed to carry a count nobody can regenerate.
+- Citations of the form `src/<file>.ts:<line>` point at real lines. A change that inserts or removes lines in
+  `src/` has to move those citations in the same commit.

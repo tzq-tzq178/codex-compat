@@ -33,8 +33,8 @@ to measure" (`src/runner.ts:16`). The default budget is 8 requests per run and 3
 `check` (the default command), `mock`, `codex-smoke` and `fixes` are the four subcommands
 (`src/cli.ts:606-686`). Running with no arguments at all is the zero-config demo: it is rewritten to
 `check --mock pass` (`src/cli.ts:691`). Before the parser runs, `assertNoPlaintextKey` scans argv
-(`src/cli.ts:689`, guard in `src/config.ts:59-78`) and refuses any forbidden key flag
-(`src/config.ts:43-52`) or a bare positional argument starting with `sk-`, `sk-ant-` or `Bearer`. See
+(`src/cli.ts:689`, guard in `src/config.ts:66-85`) and refuses any forbidden key flag
+(`src/config.ts:50-59`) or a bare positional argument starting with `sk-`, `sk-ant-` or `Bearer`. See
 [security.md](security.md).
 
 `check` options (`src/cli.ts:619-652`):
@@ -56,9 +56,9 @@ to measure" (`src/runner.ts:16`). The default budget is 8 requests per run and 3
 | `--dry-run` | print what would be sent, then stop |
 | `--verbose`, `--quiet` | print every assertion, or one summary line |
 
-`buildConfig` (`src/config.ts:165-232`) clamps the numeric limits with a warning, resolves the key from
+`buildConfig` (`src/config.ts:172-239`) clamps the numeric limits with a warning, resolves the key from
 the environment only, and asks the URL policy to classify the target. With neither a target nor mock
-mode it refuses to run (`src/config.ts:194-198`). `--dry-run` prints the planned request count per
+mode it refuses to run (`src/config.ts:201-205`). `--dry-run` prints the planned request count per
 scenario, the budget and the timeout, and sends nothing (`src/cli.ts:435-465`).
 
 ## 2. Fixture traces
@@ -133,7 +133,7 @@ assertion ids with their level, statement, expected value and optional fix id; a
 `AssertionCollector.resolve` throws `unknown assertion id "<id>" used by scenario "<scenario>"` for
 anything outside the registry, and `tagHttpStatus` stamps the HTTP status of the exchange onto every
 assertion produced from it, so the verdict can answer "did anything answer at all?" from evidence
-rather than by pattern-matching a human-readable string (`src/validators/assert.ts:13-17`, `64-80`).
+rather than by pattern-matching a human-readable string (`src/validators/assert.ts:20-24`, `71-87`).
 
 ## 6. Scenarios a-e, and why five scenarios cost up to eight requests
 

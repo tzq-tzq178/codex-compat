@@ -3,6 +3,13 @@ import { DEFAULT_LIMITS, type Limits } from './security/limits.js';
 import { KEY_ENV_CANDIDATES } from './constants.js';
 import { evaluateUrlPolicy, UrlPolicyError } from './security/url-policy.js';
 
+/**
+ * Configuration assembly: turn parsed CLI arguments into one validated `Config`.
+ *
+ * Decisions that must not be spread across the CLI live here: limit clamping,
+ * environment-only key resolution, and the URL-policy verdict.
+ */
+
 export type MockScenarioName = 'pass' | 'fail-missing-events' | 'fail-no-tools' | 'fail-bad-stream' | 'fail-http' | 'off';
 
 export interface Config {

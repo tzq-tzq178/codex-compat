@@ -1,0 +1,33 @@
+# `tests/`
+
+The vitest suite: 15 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+`npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
+
+| File | What it pins |
+| --- | --- |
+| `pipeline.test.ts` | The whole pipeline in one process: scenarios -> assertions -> verdict -> the four renderers, driven by the in-process fake endpoint. |
+| `demo.test.ts` | The zero-config path — `codex-compat` with no arguments — because that is the first command in the README and the first thing a visitor runs. |
+| `verdict.test.ts` | The ladder itself: any failing critical assertion ends at `NOT-READY`, warnings never move a verdict, skips never fail, and exit 1 outranks exit 2. |
+| `registry.test.ts` | The registry as data: no scenario emits an undeclared id, and no declared id has become unreachable. |
+| `validators.test.ts` | The envelope parsing and the event state machine: what counts as a Responses stream, what is merely SSE, and how a tool call is accumulated. |
+| `sse.test.ts` | The parser's three hard cases: chunk boundaries are not frame boundaries, multi-line `data:` blocks, and byte offsets inside CJK text. |
+| `security.test.ts` | Key and URL handling: refused plaintext-key arguments, URL classification, and the planted secret shapes (`sk-`, `AKIA`, `ghp_`, PEM) that must never reach a report. |
+| `redaction.test.ts` | Regression for the redaction bypass (review work order T2): text built *from* captures — transport errors above all — is redacted too. |
+| `redirect.test.ts` | Regression for the redirect surface (T13): the URL policy is re-evaluated on every hop, and `Authorization` is dropped when the origin changes. |
+| `timeout.test.ts` | Regression for the deadline defect (T1): the overall timer and the idle timer are separate, exercised against a real stalling socket. |
+| `mock-bind.test.ts` | Where the fake endpoint listens: the resolved bind address is reported, and a non-loopback bind is warned about even when it answers. |
+| `codex-probe.test.ts` | `codex-smoke --detect` (by exit status, never by matching shell text) and one real session in a throwaway `CODEX_HOME`, including the `--keep-logs` path. |
+| `baseline.test.ts` | The `--baseline` comparison: reading an earlier report, the per-assertion diff, the direction word, and refusing a report of the wrong shape. |
+| `release.test.ts` | The publishing gates, tested by exit code: a planted placeholder makes `scripts/check-placeholders.mjs` exit non-zero, and the pack gate reports the files it expects. |
+| `docs.test.ts` | The facts `docs/assertion-policy.md` restates: which ids are `critical`, which are `warning`, and each fix's confidence and scope — so the page cannot silently drift from the code. |
+
+Conventions every new test follows:
+
+- No external network and no API key. The fake endpoint runs in-process (`src/mock/server.ts`), and the only
+  sockets are loopback ones the suite opens itself.
+- Windows and Linux both have to pass; nothing may depend on a shell's wording, a locale's error message or an
+  absolute path.
+- A new assertion id needs a `CHECK_REGISTRY` entry (`src/validators/registry.ts`) and a test that would fail if
+  the id stopped being emitted.
+- `!` non-null assertions are lint-banned (`?? ''` or an explicit throw instead), and assertions use the
+  two-argument form `expect(actual, message)` so a failure explains itself.

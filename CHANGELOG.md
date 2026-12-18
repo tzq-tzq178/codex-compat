@@ -56,7 +56,7 @@ released version with evidence in the repository.
   `RESPONSES-COMPATIBLE`. The collection path is
   `.github/ISSUE_TEMPLATE/endpoint-report.yml`, which asks for redacted JSON and never for a hostname.
 - `docs/release-checklist.md` records what the published tarball actually contains, measured with
-  `npm pack --dry-run`: 29 entries, roughly 456 kB packed / 1.70 MB unpacked at the time of writing —
+  `npm pack --dry-run`: 30 entries, roughly 466 kB packed / 1.73 MB unpacked at the time of writing —
   the exact bytes move whenever a shipped document changes, so `npm run check:pack` prints the current
   figures instead of these — source maps included,
   `tests/` `scripts/` `examples/` `.github/` excluded. Both READMEs now state that the archived sample

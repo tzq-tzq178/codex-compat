@@ -1,5 +1,13 @@
 import type { ScenarioId } from './constants.js';
 
+/**
+ * Shared type vocabulary for the whole tool: run configuration, HTTP captures,
+ * assertion results, scenario results and the verdict ladder.
+ *
+ * Type-only on purpose — it carries no runtime code, so every module may import
+ * it without creating a cycle.
+ */
+
 /** Severity of a single assertion. */
 export type Level = 'critical' | 'warning';
 

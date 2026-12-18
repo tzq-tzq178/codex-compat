@@ -84,7 +84,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 [examples/README.md](examples/README.md)；另外三个跑同一条命令即可，退出码由 CI 断言。
 
 这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 29 个条目，打包约 456 kB、解包约 1.70 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
+一共 30 个条目，打包约 466 kB、解包约 1.73 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
 会打印当前值；其中大半是 source map —— 故意保留：一个诊断工具的结论本该可审计）。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
@@ -187,6 +187,57 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
   （`D-STATEFUL-CONTINUE`）。回环端点不是公网网关，列在这里只为完整。
 
 一份真实报告也是 58 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
+
+## 仓库结构
+
+```
+codex-compat/
+├── src/            工具本体 —— CLI、请求执行、校验器、四种报告渲染
+│   ├── codex-smoke/    在一次性 CODEX_HOME 里驱动真实 Codex CLI 会话
+│   ├── mock/           内置假端点，以及它能施加的各种故障变形
+│   ├── report/         终端、JSON、Markdown、HTML 四种渲染
+│   ├── security/       请求限额、脱敏、URL 策略
+│   └── validators/     断言注册表、断言收集器、事件状态机
+├── tests/          vitest 全量测试（15 个文件）
+├── fixtures/       每个场景要重放的线上报文（手工构造）
+├── examples/       归档的两次真实运行，离线可读的证据
+├── scripts/        npm run inventory / check:* / examples 背后的脚本
+├── docs/           9 篇参考页，以及 README 里引用的图
+└── .github/        CI 工作流（三个 job）与 issue 模板
+```
+
+| 路径 | 是什么 | 谁来改 |
+| --- | --- | --- |
+| `src/` | 工具本体：每个模块一个职责 —— 参数解析、请求执行与计时、SSE 解析、校验器、报告。逐模块说明见 [`src/README.md`](src/README.md)。 | 加行为的人 |
+| `src/codex-smoke/` | 唯一离开校验器自身进程的路径：在一次性 `CODEX_HOME` 里用真实 Codex CLI 打这个端点，报告里只出现该临时目录的目录名。 | 改冒烟路径或探测逻辑 |
+| `src/mock/` | 内置假端点，以及把一个通过的报文变成失败的变形（`fail-no-tools`、`fail-bad-stream` 等）。运行和测试都就地启动它。 | 需要新的失败形态时 |
+| `src/report/` | 四种渲染（终端、JSON、Markdown、HTML）与它们共用的覆盖率／脱敏辅助函数。 | 报告要加字段时 |
+| `src/security/` | 护栏：请求限额及取值钳制、脱敏层、把主机分成 loopback／私有／公网的 URL 策略。 | 动限额、脱敏或 URL 处理时 |
+| `src/validators/` | 检查逻辑的核心：`registry.ts`（每条断言 id、级别与修复项）、`assert.ts`（收集器）、`state.ts`（事件状态机）、`schemas.ts`（信封 schema）。 | 加断言 id 时 |
+| `tests/` | 把这些主张逐条钉住的 vitest 测试，其中每个文件对应一个曾经真实存在的缺陷。[`tests/README.md`](tests/README.md) 逐个说明。 | 任何行为改动 |
+| `fixtures/` | 各场景重放的线上报文：按字节生成（含故意跨 chunk 边界的 UTF-8 序列），过期即拒绝加载。清单见 [`fixtures/README.md`](fixtures/README.md)。 | 只改 `scripts/make-fixtures.mjs` |
+| `examples/` | 两次归档运行 —— `examples/verdicts/pass/report.{json,md}` 与 `examples/verdicts/fail-no-tools/report.{json,md}` —— 访客无需密钥即可核对。 | `npm run build && npm run examples` |
+| `scripts/` | `npm run inventory`、`check:placeholders`、`check:pack`、`examples` 与 fixtures 生成器背后的脚本；索引见 [`scripts/README.md`](scripts/README.md)。 | 增加工具时 |
+| `docs/` | 9 篇参考页与 README 用的图片；索引见 [`docs/README.md`](docs/README.md)。 | 被页面描述的行为变化时 |
+| `.github/` | `workflows/ci.yml`（`verify`、`acceptance`、`release-gate` 三个 job）以及 `PULL_REQUEST_TEMPLATE.md` 与 `ISSUE_TEMPLATE/` 下的四个模板。 | 改流水线或 issue 表单时 |
+| `package.json` | 包名、版本、`codex-compat` 命令、发布用的 `files` 清单，以及所有 `npm run` 脚本（含 `prepublishOnly`）。 | 加脚本或改发布路径时 |
+| `package-lock.json` | CI 里 `npm ci` 安装的精确依赖树。 | 只用 `npm install` |
+| `tsconfig.json` | TypeScript 设置：`strict`、NodeNext 解析、不产出（产物由打包器生成）。 | 改编译严格度时 |
+| `tsup.config.ts` | 两个入口（`cli`、`index`）的打包配置与 shebang banner。 | 改构建时 |
+| `vitest.config.ts` | 测试发现规则，以及 `npm run verify` 强制执行的覆盖率阈值。 | 改测试或覆盖率策略时 |
+| `eslint.config.js` | flat 版 lint 配置，其中包含禁用非空断言这条规则。 | 改 lint 策略时 |
+| `.gitattributes` | 把仓库内所有文本钉成 LF，并把图片与 tarball 标为二进制。 | 很少 —— 行尾策略 |
+| `.gitignore` | 把 `reports/`、`node_modules/`、tarball 与本地临时文件挡在历史之外。 | 新增生成物路径时 |
+| `README.md`、`README.zh-CN.md` | 两个入口文档，描述同一个工具，都带这份结构说明。 | 用户可见行为变化时 |
+| `CHANGELOG.md` | 按版本记录的 Keep-a-Changelog 条目。 | 每次发布 |
+| `DECISIONS.md` | 架构决策及其理由，包括后来被推翻的那些。 | 设计决策变化时 |
+| `ROADMAP.md` | 现在在范围内、以及故意不做的事。 | 范围变化时 |
+| `CONTRIBUTING.md` | 如何构建、测试与提改动。 | 流程变化时 |
+| `CODE_OF_CONDUCT.md` | 本仓库采用的 Contributor Covenant。 | 很少 |
+| `LICENSE` | 本仓库自身代码与文本的 MIT 许可 —— 上面的命名说明解释了占用 npm 名字的那个无关项目。 | 不改 |
+
+一条经验：需要解释的目录就在它旁边放一份自己的 `README.md`，索引里写清哪些文件属于这里 —— 这样访客在
+GitHub 上点开任意目录都能直接看到说明，而不必去读代码。
 
 ## 贡献与许可
 

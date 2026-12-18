@@ -117,7 +117,7 @@ belongs to Bob's machine, not to the repository.
 
 ### What the tarball contains (shape measured 2026-12-18, `npm pack --dry-run`)
 
-29 entries, filename `codex-compat-cli-0.1.0.tgz`, roughly **456 kB packed / 1.70 MB unpacked**. The name
+30 entries, filename `codex-compat-cli-0.1.0.tgz`, roughly **466 kB packed / 1.73 MB unpacked**. The name
 and the version come from `package.json`, so this shape is the state B1 and B7 produce. The exact byte
 counts are deliberately not quoted here: every shipped page moves them, so `npm run check:pack` prints
 the current figures and the table below stays readable.
@@ -126,7 +126,7 @@ the current figures and the table below stays readable.
 | --- | --- | --- |
 | `dist/` | 5 | `cli.js` 242 kB, `index.js` 219 kB, `index.d.ts` 60 kB, plus two source maps (486 + 434 kB) |
 | `fixtures/` | 6 | the five scenario fixtures + `manifest.json` |
-| `docs/*.md` | 8 | every page under `docs/`; the glob is what ships, so a non-`.md` page would not |
+| `docs/*.md` | 9 | every page under `docs/`; the glob is what ships, so a non-`.md` page would not |
 | root documents | 9 | README (en + zh), CHANGELOG, DECISIONS, ROADMAP, CONTRIBUTING, CODE_OF_CONDUCT, LICENSE, package.json |
 
 Not shipped, deliberately: `tests/`, `scripts/`, `examples/`, `.github/`, `reports/`, `node_modules/`.

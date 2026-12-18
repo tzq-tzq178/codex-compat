@@ -1,0 +1,43 @@
+# `src/`
+
+The tool itself. Nothing here is generated and nothing here is scratch work: every module is imported by
+`dist/cli.js` or by the test suite. The layering is one-directional — `cli.ts` may import everything below it,
+and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that rule for the shared vocabulary).
+
+| File | Responsibility | Edit it when |
+| --- | --- | --- |
+| `cli.ts` | Argument parsing, the three subcommands (`check`, `mock`, `codex-smoke`), file writing, exit codes. | A flag is added, or a command's behaviour changes. |
+| `config.ts` | Turns parsed arguments into one validated `Config`: limit clamping, environment-only key resolution, the URL-policy verdict. | A default, a ceiling or a refusal rule changes. |
+| `constants.ts` | The shared vocabulary: tool name, report and fixture schema versions, scenario ids, default model, candidate key variables. | A constant changes for every module at once. |
+| `runner.ts` | The replay engine: one request per attempt, the request budget, the overall and idle deadlines, redirect handling, SSE capture. | Anything about *how* a request is sent, timed or retried. |
+| `scenarios.ts` | The five scenarios: `(fixture trace, captured exchange) -> assertions`, with no id invented inline. | A scenario gains or changes a check — see `docs/adding-a-scenario.md`. |
+| `sse.ts` | The incremental SSE parser: chunk vs frame boundaries, multi-line `data:`, CJK-safe text. | The wire parsing rules change. |
+| `fixtures.ts` | Fixture loading, with the strict schema-version and hand-crafted guards. | The fixture format changes — see `docs/fixture-format.md`. |
+| `fixes.ts` | The remediation library: one entry per failure id, each carrying a confidence and its scope. | A failure gains or loses a recommendation. |
+| `verdict.ts` | The four-rung verdict, the scope text shipped in every report, and the fail-closed `unregisteredIds` gate. | The ladder, its invariants or the incompleteness rule changes. |
+| `types.ts` | The shared type vocabulary (config, captures, assertions, verdict). Type-only, so no import cycle can form. | A shape two modules share changes. |
+| `index.ts` | The library entry point that re-exports the public API for embedders. | Something becomes part of that embedder-facing surface. |
+| `codex-smoke/index.ts` | The optional real `codex` CLI session, run in a throwaway `CODEX_HOME` that is deleted afterwards. | The Codex CLI invocation or its probe changes. |
+| `mock/server.ts` | The offline fake endpoint behind `--mock`: loopback-bound, no network, no key. | A mock mode or its response shape changes. |
+| `mock/transforms.ts` | The pure fixture transforms that inject each mock failure mode. | A failure mode must inject a different defect. |
+| `report/index.ts` | The renderer entry point; the four formats are selected here and never touch the filesystem. | A new output format is added. |
+| `report/shared.ts` | Display width (CJK-aware) and the ANSI decision shared by all renderers. | Alignment or colouring comes out wrong. |
+| `report/terminal.ts` | The terminal report — the shape most users actually see. | The default output's wording or order changes. |
+| `report/markdown.ts` | The markdown report, written to survive being pasted into an issue or committed next to a job log. | The archived samples or their wording change. |
+| `report/json.ts` | The stable, diffable JSON envelope. | The report schema changes — bump `REPORT_SCHEMA_VERSION` too. |
+| `report/html.ts` | The self-contained HTML report: inline styles, no scripts, no external links, one `file://` open. | The HTML page's content or styling changes. |
+| `report/baseline.ts` | Reads a report from an earlier run and turns the pair into a per-assertion diff (`--baseline`). | The comparison or its schema check changes. |
+| `security/limits.ts` | The hard guards: request budget, class sizes, response-size ceiling. | A ceiling moves. |
+| `security/redact.ts` | The single redaction layer; every string that can be printed goes through `Redactor`. | A new secret-bearing field appears anywhere. |
+| `security/url-policy.ts` | Classifies the target (loopback, private network, public) and refuses what it must. | The classification or confirmation rules change. |
+| `validators/registry.ts` | The assertion registry: every id exactly once, with its level and fix. | An assertion is added, removed or re-levelled. |
+| `validators/assert.ts` | The collector that resolves every id against the registry and audits both directions of drift. | Collection or the drift audit changes. |
+| `validators/schemas.ts` | Deliberately permissive zod schemas for the envelopes actually inspected. | A gateway field must become required. |
+| `validators/state.ts` | The event state machine answering "Responses stream, or merely SSE?" | Event handling or the tool-call accumulator changes. |
+
+Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `mock/` (the
+offline endpoint), `report/` (the four renderers), `security/` (limits, redaction, URL policy), `validators/`
+(registry, collector, schemas, state machine).
+
+Line numbers in `docs/` point into these files, so a change that inserts or removes lines here has to update the
+`src/<file>.ts:<line>` citations in `docs/*.md` with it.

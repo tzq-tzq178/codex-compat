@@ -87,3 +87,11 @@ move a verdict.
 These reports exercise the bundled fake server, so they verify that the checker and the fixture
 agree — not that any particular endpoint works. Reports carry only redacted material; no API key
 appears in any file here.
+
+## Adding a sample
+
+Samples are generated, not written by hand: edit `scripts/make-examples.mjs`, then run
+`npm run build && npm run examples`. The generator drives the **built** CLI (`dist/cli.js`) against the bundled
+fake endpoint with a pinned port and normalised timestamps — so a file edited by hand here will simply be
+overwritten, and a run against a stale `dist/` will quietly stamp the wrong version into the sample. Keep new
+samples mock-only: this directory is the offline evidence a visitor can reproduce without a key or a network.

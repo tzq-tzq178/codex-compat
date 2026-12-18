@@ -8,11 +8,11 @@ stated where it is weaker than it sounds.
 ## No key on the command line
 
 `assertNoPlaintextKey` runs before the argument parser ever sees argv (`src/cli.ts:689`, guard in
-`src/config.ts:59-78`). Two inputs are refused:
+`src/config.ts:66-85`). Two inputs are refused:
 
-- any flag in `FORBIDDEN_KEY_FLAGS` (`src/config.ts:43-52`): `--api-key`, `--key`, `--token`,
+- any flag in `FORBIDDEN_KEY_FLAGS` (`src/config.ts:50-59`): `--api-key`, `--key`, `--token`,
   `--apikey`, `--api_key`, `--auth`, `--bearer`, `--access-token`;
-- a bare positional argument matching `/^(sk-|sk-ant-|Bearer\s)/i` (`src/config.ts:74-77`).
+- a bare positional argument matching `/^(sk-|sk-ant-|Bearer\s)/i` (`src/config.ts:81-84`).
 
 The refusal explains why: "Command lines leak into shell history, process listings and CI logs", and it
 shows the environment-variable form instead. The exit code is `2` and no request is sent.
@@ -27,8 +27,8 @@ shows the environment-variable form instead. The exit code is `2` and no request
 
 `KEY_ENV_CANDIDATES` is ordered in `src/constants.ts:23`, and `resolveApiKey` treats an empty or
 whitespace-only value as "not set" so that a stray `export OPENAI_API_KEY=` in a shell profile does not
-produce a confusing 401 (`src/config.ts:87-105`). The resolved key is held in `Config.apiKey`, which is
-documented as "never logged, never serialised, never written to disk" (`src/config.ts:21-22`), and the
+produce a confusing 401 (`src/config.ts:94-112`). The resolved key is held in `Config.apiKey`, which is
+documented as "never logged, never serialised, never written to disk" (`src/config.ts:28-29`), and the
 report only records which variable was used (`keyEnvName`) plus the source (`env` or `none`).
 
 The bundled mock server checks the key it receives: a request carrying the CLI's own key is answered
@@ -140,7 +140,7 @@ a `Location` header and a redirect loop are both reported as errors rather than 
 | raw snippet bytes | 2048 | 16 KiB | redacted, character-boundary truncation (`src/runner.ts:281-284`) |
 
 Values above the hard ceiling are clamped with a warning, and a non-positive or non-numeric value falls
-back to the default with a warning (`src/config.ts:245`). `--max-requests`, `--timeout`,
+back to the default with a warning (`src/config.ts:252`). `--max-requests`, `--timeout`,
 `--idle-timeout` and `--max-response-bytes` are the four flags that reach these limits.
 
 Neither deadline is cleared when the response headers arrive. That distinction is the fix for the P0
