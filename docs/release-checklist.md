@@ -104,6 +104,24 @@ belongs to Bob's machine, not to the repository.
 - GitHub Release notes come from this CHANGELOG's `[Unreleased]` section, with the `Pending` paragraph
   kept intact.
 
+### What the tarball contains (measured 2026-08-18, `npm pack --dry-run`)
+
+29 entries, **455,552 bytes packed / 1,700,298 bytes unpacked**, filename `bob-codex-compat-1.0.0.tgz`.
+The name and the version come from `package.json`, so this table changes meaning at B1 and B7.
+
+| Group | Entries | Notes |
+| --- | --- | --- |
+| `dist/` | 5 | `cli.js` 242 kB, `index.js` 219 kB, `index.d.ts` 60 kB, plus two source maps (486 + 434 kB) |
+| `fixtures/` | 6 | the five scenario fixtures + `manifest.json` + `README.txt` |
+| `docs/*.md` | 8 | every page under `docs/`; the glob is what ships, so a non-`.md` page would not |
+| root documents | 9 | README (en + zh), CHANGELOG, DECISIONS, ROADMAP, CONTRIBUTING, CODE_OF_CONDUCT, LICENSE, package.json |
+
+Not shipped, deliberately: `tests/`, `scripts/`, `examples/`, `.github/`, `reports/`, `node_modules/`.
+Consequences worth knowing: the archived sample reports are repository-only, so a `--baseline` example in
+the README names a path that only exists in a checkout; and the source maps ARE published, because the
+findings of a diagnostic tool should be auditable. Re-read this table after `npm publish --dry-run` rather
+than trusting it — `files` in `package.json` is the authority.
+
 ## 4. What must stay honest
 
 These are the sentences that make the project credible, and every one of them is a claim a real run

@@ -52,6 +52,10 @@ released version with evidence in the repository.
 - Both READMEs carry a preview block at the top and a **Tested endpoints** table that stays empty until a
   real report arrives (`README.zh-CN.md`: 预览块 + 已测端点表). The collection path is
   `.github/ISSUE_TEMPLATE/endpoint-report.yml`, which asks for redacted JSON and never for a hostname.
+- `docs/release-checklist.md` records what the published tarball actually contains, measured with
+  `npm pack --dry-run`: 29 entries, 455,552 bytes packed / 1,700,298 bytes unpacked, source maps included,
+  `tests/` `scripts/` `examples/` `.github/` excluded. Both READMEs now state that the archived sample
+  reports are repository-only, so a `--baseline` example names a checkout path rather than an installed one.
 
 ### Changed
 
