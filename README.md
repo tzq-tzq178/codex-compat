@@ -68,17 +68,17 @@ passed one. A verdict is scoped to the model, endpoint and date printed in the r
 
 ## What it checks
 
-Five scenarios, 54 assertions in five groups. Levels are per assertion, not per scenario: a `critical` failure
+Five scenarios, 58 assertions in five groups. Levels are per assertion, not per scenario: a `critical` failure
 breaks a CLI session, a `warning` is a real difference that does not.
 
 | # | Scenario | What it exercises | Assertions | Mock `pass` result (p/w/f/s) |
 | --- | --- | --- | --- | --- |
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
-| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 19 (11 critical, 8 warning) | 14/1/0/4 |
-| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 10 (8 critical, 2 warning) | 5/1/0/4 |
-| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 7 (2 critical, 5 warning) | 7/0/0/0 |
-| e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **54 (26 critical, 28 warning)** | **38/4/0/12**, 7 of 8 requests |
+| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 20 (12 critical, 8 warning) | 14/1/0/4 |
+| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 11 (9 critical, 2 warning) | 5/1/0/4 |
+| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 8 (3 critical, 5 warning) | 7/0/0/0 |
+| e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 9 (2 critical, 7 warning) | 3/2/0/3 |
+| | **total** | | **58 (30 critical, 28 warning)** | **38/4/0/12**, 7 of 8 requests |
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
 The 12 skips in a passing run are mostly structurally
@@ -303,7 +303,7 @@ JSON only, and the host is never named.
 | --- | --- | --- | --- | --- | --- |
 | _(none yet)_ | | | | | |
 
-A report is also the only way the 54 assertion levels stop being calibrated against the fixtures and
+A report is also the only way the 58 assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.
 
 ## Contributing

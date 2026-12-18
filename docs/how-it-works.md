@@ -126,7 +126,7 @@ exercised exactly as it would be against a live stream.
 
 `src/validators/schemas.ts` parses the non-streaming envelope and the stream event payloads;
 `src/validators/state.ts` is the event state machine (delta assembly, output items, replacement
-characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 54
+characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 58
 assertion ids with their level, statement, expected value and optional fix id; and
 `src/validators/assert.ts` collects outcomes per scenario.
 
@@ -203,7 +203,7 @@ CLI, refuses to guess flags when it does not expose the expected subcommand shap
 
 A report answers "does this endpoint speak the dialect today?". After a gateway upgrade the question is a
 different one — "is it worse than the report I archived last month?" — and answering it by eye means
-diffing two lists of 54 assertions. `check --baseline <file>` does that diff:
+diffing two lists of assertions. `check --baseline <file>` does that diff:
 `src/report/baseline.ts` reads an earlier JSON report, matches the two assertion sets by id, and returns
 `regressed`, `improved`, `unchanged` or `mixed` together with the per-assertion changes
 (`src/report/baseline.ts:55-186`). Every renderer prints the same block, and the JSON report carries it as

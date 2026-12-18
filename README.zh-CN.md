@@ -60,16 +60,16 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 
 ## 检查什么
 
-五个场景、五组共 54 条断言；档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。
+五个场景、五组共 58 条断言；档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。
 
 | # | 场景 | 检查内容 | 断言数 | 内置 `pass` 结果（通过/警告/失败/跳过） |
 | --- | --- | --- | --- | --- |
 | a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
-| b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 19（11 / 8） | 14/1/0/4 |
-| c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 10（8 / 2） | 5/1/0/4 |
-| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 7（2 / 5） | 7/0/0/0 |
-| e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
-| | **合计** | | **54（26 critical / 28 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
+| b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 20（12 / 8） | 14/1/0/4 |
+| c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 11（9 / 2） | 5/1/0/4 |
+| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 8（3 / 5） | 7/0/0/0 |
+| e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 9（2 / 7） | 3/2/0/3 |
+| | **合计** | | **58（30 critical / 28 warning）** | **38/4/0/12**，用掉 8 次请求里的 7 次 |
 
 五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
 前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。其中两个模式的真实报告
@@ -165,7 +165,7 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 | --- | --- | --- | --- | --- | --- |
 | _暂无_ | | | | | |
 
-一份真实报告也是 54 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
+一份真实报告也是 58 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 
 ## 贡献与许可
 

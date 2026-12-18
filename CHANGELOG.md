@@ -91,7 +91,9 @@ released version with evidence in the repository.
 - A run that emitted an assertion id outside `CHECK_REGISTRY` is now fail-closed: the verdict is `NOT-READY`
   with `incomplete: true` and the process exits `2`, instead of publishing the report with a warning. An id
   nobody can look up means the checker's bookkeeping broke, so the report describes that bug rather than the
-  endpoint and must not be read as a decided result.
+  endpoint and must not be read as a decided result. The registry now holds 58 ids (30 `critical`, 28
+  `warning`): the four synthetic transport ids below, one per scenario group b–e (`A-HTTP-STATUS` already
+  covered scenario a).
 
 - A successful capture kept no redirect note. The allow-listed headers of the *final* response
   replaced the whole map, so the record of a cross-origin credential strip — and of which host the

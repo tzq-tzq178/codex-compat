@@ -129,5 +129,5 @@ checkboxes (no keys, no hostnames, permission to test, public evidence). A repor
 key is closed rather than repaired.
 
 The first real report is what turns the tested-endpoints table from an empty promise into a track
-record, and it is also the only way the 54 assertion levels get calibrated against reality rather than
+record, and it is also the only way the 58 assertion levels get calibrated against reality rather than
 against the fixtures.

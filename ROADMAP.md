@@ -24,7 +24,7 @@ Shipped in this repository.
 - A built-in mock endpoint with one passing mode and four failing modes, so the
   checker can be exercised without a gateway.
 - The SSE parser with UTF-8 safety across chunk boundaries, an assertion
-  registry (54 checks) with a self-consistency gate, a fix recommendation
+  registry (58 checks) with a self-consistency gate, a fix recommendation
   library with per-entry confidence, four report formats (terminal, Markdown,
   JSON, self-contained HTML), a redaction layer, and URL, redirect, timeout,
   request and response-size limits.
