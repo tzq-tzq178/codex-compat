@@ -12,6 +12,11 @@ released version with evidence in the repository.
 
 ### Added
 
+- `check --baseline <file>`: compares this run against an archived JSON report and reports the direction
+  (`regressed` / `improved` / `unchanged` / `mixed`), the per-assertion diff and the ids that moved, in all four
+  formats and in the JSON `baseline` object. It only raises the exit code — a comparable, complete run that got
+  worse exits `1` — refuses to compare runs on different rungs, and stops at exit `2` when the baseline is
+  missing, is not JSON, is not one of this tool's reports, or was written by another schema version.
 - `codex-smoke --detect`, a probe-only mode: it reads `codex --version` and the CLI's
   own help text, reports what is installed, needs no `--base-url`, and writes nothing.
   With no CLI on `PATH` the command exits 2 and names the install command instead.

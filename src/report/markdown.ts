@@ -115,6 +115,28 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     lines.push('');
   }
 
+  if (envelope.baseline) {
+    const baseline = envelope.baseline;
+    lines.push('## Compared to the baseline');
+    lines.push('');
+    lines.push(`**${baseline.direction}** — ${cell(baseline.summary)}`);
+    lines.push('');
+    lines.push(
+      `Baseline: \`${cell(baseline.baselineLevel)}\` from ${cell(baseline.baselineGeneratedAt)}, ` +
+        `written by codex-compat ${cell(baseline.baselineToolVersion)}.`,
+    );
+    lines.push('');
+    if (baseline.changed.length === 0) {
+      lines.push('No assertion changed status since that run.', '');
+    } else {
+      lines.push('| Assertion | Level | Was | Now | Direction |', '| --- | --- | --- | --- | --- |');
+      for (const change of baseline.changed) {
+        lines.push(`| \`${change.id}\` | ${change.level} | ${change.from} | ${change.to} | ${change.kind} |`);
+      }
+      lines.push('');
+    }
+  }
+
   lines.push('## Scenario summary');
   lines.push('');
   lines.push('| # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |');

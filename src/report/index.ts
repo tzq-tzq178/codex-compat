@@ -14,6 +14,8 @@ import { renderTerminal, type TerminalOptions } from './terminal.js';
 
 export { renderHtml, renderJson, renderMarkdown, renderTerminal };
 export { redactEnvelope } from './shared.js';
+export { BaselineError, baselineHeadline, compareToBaseline, readBaseline } from './baseline.js';
+export type { BaselineReport } from './baseline.js';
 export type { TerminalOptions };
 
 export function renderReport(

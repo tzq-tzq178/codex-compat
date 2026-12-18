@@ -35,6 +35,12 @@ export interface TerminalOptions {
 
 const GUTTER = '  ';
 
+/**
+ * How many changed assertions the terminal lists before it summarises the rest. The terminal is the
+ * format people read in passing; the full list stays in the JSON and markdown reports.
+ */
+const MAX_BASELINE_ROWS = 12;
+
 function statusColor(palette: Palette, status: Status): string {
   if (!palette.enabled) return '';
   switch (status) {
@@ -221,6 +227,27 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
     );
   }
   lines.push('');
+
+  if (envelope.baseline) {
+    const baseline = envelope.baseline;
+    const tone =
+      baseline.direction === 'regressed' || baseline.direction === 'mixed'
+        ? palette.red
+        : baseline.direction === 'improved'
+          ? palette.green
+          : palette.dim;
+    for (const [index, piece] of wrap(baseline.summary, width - GUTTER.length - 11, 0).entries()) {
+      lines.push(`${GUTTER}${index === 0 ? `${tone}baseline ${palette.reset}  ` : '           '}${piece}`);
+    }
+    for (const change of baseline.changed.slice(0, MAX_BASELINE_ROWS)) {
+      const mark = change.kind === 'regression' ? 'worse ' : change.kind === 'improvement' ? 'better' : 'moved ';
+      lines.push(`${GUTTER}${palette.dim}${mark}${palette.reset}  ${change.id} ${change.from} → ${change.to}`);
+    }
+    if (baseline.changed.length > MAX_BASELINE_ROWS) {
+      lines.push(`${GUTTER}${palette.dim}…and ${baseline.changed.length - MAX_BASELINE_ROWS} more change(s)${palette.reset}`);
+    }
+    lines.push('');
+  }
 
   lines.push(`${palette.bold}Scenarios${palette.reset}`);
   lines.push(...scenarioTable(envelope, palette));

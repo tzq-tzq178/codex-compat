@@ -219,6 +219,37 @@ export interface Verdict {
   completenessNote: string;
 }
 
+/** How one assertion moved between a baseline run and the current one. */
+export type BaselineChangeKind = 'regression' | 'improvement' | 'neutral';
+
+export interface BaselineAssertionChange {
+  id: string;
+  name: string;
+  level: Level;
+  /** `absent` means the run did not evaluate this assertion at all. */
+  from: Status | 'absent';
+  to: Status | 'absent';
+  kind: BaselineChangeKind;
+}
+
+export interface BaselineComparison {
+  /** When the report this run is compared against was produced. */
+  baselineGeneratedAt: string;
+  baselineToolVersion: string;
+  baselineLevel: VerdictLevel;
+  currentLevel: VerdictLevel;
+  /** Whether the two runs are even on the same rung (see `compareVerdicts`). */
+  comparable: boolean;
+  note: string;
+  /**
+   * `mixed` means something got worse and something got better at the same verdict level; it is never
+   * rounded to `unchanged`.
+   */
+  direction: 'regressed' | 'improved' | 'unchanged' | 'mixed';
+  summary: string;
+  changed: BaselineAssertionChange[];
+}
+
 export interface ReportScope {
   tested: string[];
   notTested: string[];
@@ -252,6 +283,8 @@ export interface ReportEnvelope {
   assertions: AssertionResult[];
   fixes: FixRecommendation[];
   scope: ReportScope;
+  /** Present only when the run was given `--baseline`. */
+  baseline?: BaselineComparison;
   counters: {
     requests: number;
     maxRequests: number;

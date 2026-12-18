@@ -86,6 +86,7 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 --allow-private            允许私网（非 loopback）端点
 --allow-remote             允许公网端点
 --min-level <level>        判定低于该档位时退出码 1（默认 RESPONSES-COMPATIBLE）
+--baseline <file>          与更早的一份 JSON 报告对比，本次变差则退出码 1
 --format <formats>         terminal（默认）、md、html、json；可重复或用逗号分隔
 --out <dir> --out-base <name>   把非终端格式写进目录
 ```
@@ -114,6 +115,8 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 | `2` | 未形成完整判定：配置、拒绝执行、模式名不可用，或预算耗尽且此前什么都没确立 |
 
 `1` 优先于 `2`。一旦确立了 critical 失败，端点就已经被判定过；哪怕之后预算耗尽也仍然退 `1`——报告里会标 `verdict.incomplete: true`，原因写在 `verdict.completenessNote` 里，读者据此知道这次是"跑了一半"。只有"跑了一半、且什么都没确立"的运行才退 `2`。分开是有意的：在流水线里，"端点不兼容"是结论，"工具跑不起来"是基础设施问题。
+
+`--baseline <file>` 可以拿归档的 JSON 报告当基线：报告里会多出 `baseline` 字段，四种格式都会打印变化的断言清单与方向（`regressed` / `improved` / `unchanged` / `mixed`）。"两条修好、三条坏了"会如实写成 `mixed`，不会四舍五入成"没变化"。它只会把退出码往上顶，而且必须是能承载结论的对比：两次运行同档位、本次覆盖完整面、且确实有东西变差，才按已判定的结论退 `1`；拿 `--codex-smoke` 的基线去比纯协议运行会被标成 *不可比*，退出码不受影响。基线缺失、不是 JSON、不是本工具的报告、或 schema 版本不同，都会以退出码 `2` 中止并说明是哪一种。
 
 ## 安全姿态
 

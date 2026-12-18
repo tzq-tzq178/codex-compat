@@ -254,7 +254,7 @@ function statusWord(status: Status): string {
  * The two rungs measure different things, so "the live run is weaker" is not
  * automatically a finding — it may simply be that the live rung requires more.
  */
-export function compareVerdicts(a: Verdict, b: Verdict): { comparable: boolean; note: string } {
+export function compareVerdicts(a: Pick<Verdict, 'level' | 'realCliTested'>, b: Pick<Verdict, 'level' | 'realCliTested'>): { comparable: boolean; note: string } {
   if (a.realCliTested !== b.realCliTested) {
     return {
       comparable: false,

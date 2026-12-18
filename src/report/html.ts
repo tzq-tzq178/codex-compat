@@ -184,6 +184,17 @@ export function renderHtml(envelope: ReportEnvelope): string {
     ? `<div class="note">${envelope.endpoint.notes.map((note) => esc(note)).join('<br>')}</div>`
     : '';
 
+  const baseline = envelope.baseline;
+  const baselineBlock = baseline
+    ? `<div class="baseline"><strong>Compared to the baseline: ${esc(baseline.direction)}</strong> — ${esc(baseline.summary)}${
+        baseline.changed.length === 0
+          ? ''
+          : `<ul>${baseline.changed
+              .map((change) => `<li><span class="mono">${esc(change.id)}</span> ${esc(change.from)} → ${esc(change.to)} (${esc(change.kind)})</li>`)
+              .join('')}</ul>`
+      }</div>`
+    : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -205,6 +216,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
   </div>
   ${envelope.verdict.protocolCeiling !== envelope.verdict.level ? `<div class="note">Protocol-only evidence can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.protocolCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
   ${endpointNotes}
+  ${baselineBlock}
 
   <div class="grid">
     <div class="card"><div class="k">Tool</div><div class="v mono">codex-compat ${esc(envelope.tool.version)}</div></div>

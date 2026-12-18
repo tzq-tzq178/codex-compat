@@ -28,7 +28,7 @@ import { ConfigError, MOCK_SCENARIOS, assertNoPlaintextKey, buildConfig, type Mo
 import { FixtureError, FixtureStore } from './fixtures.js';
 import { allFixes, fixesForFailures } from './fixes.js';
 import { MockEndpoint, buildQueues } from './mock/server.js';
-import { redactEnvelope, renderReport, reportFileName } from './report/index.js';
+import { BaselineError, compareToBaseline, readBaseline, redactEnvelope, renderReport, reportFileName } from './report/index.js';
 import { Runner } from './runner.js';
 import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
@@ -38,6 +38,7 @@ import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { checkRegistryIntegrity } from './validators/assert.js';
 import { computeVerdict, verdictRank } from './verdict.js';
 import type {
+  BaselineComparison,
   FixtureScenario,
   HttpCapture,
   OutputFormat,
@@ -144,6 +145,7 @@ interface CheckOptions {
   allowPrivate?: boolean;
   allowRemote?: boolean;
   minLevel?: string;
+  baseline?: string;
   codexSmoke?: boolean;
   keepLogs?: boolean;
   dryRun?: boolean;
@@ -323,6 +325,17 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   });
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 
+  /*
+   * `--baseline` turns a one-report question into a two-report one: not "does this endpoint speak the
+   * dialect?" but "did anything get worse since the report I saved last week?". An unusable baseline
+   * stops the run with a clear message rather than silently comparing nothing — a comparison that means
+   * nothing is worse than no comparison, because it looks like evidence.
+   */
+  let baselineComparison: BaselineComparison | undefined;
+  if (options.baseline) {
+    baselineComparison = compareToBaseline(readBaseline(resolve(options.baseline)), { assertions, verdict });
+  }
+
   const collected: ReportEnvelope = {
     schemaVersion: REPORT_SCHEMA_VERSION,
     tool: { name: TOOL_NAME, version: VERSION },
@@ -347,6 +360,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
       skippedScenarios: results.filter((result) => result.status === 'skipped').length,
     },
     rawSnippets: config.includeRawSnippets ? collectRawSnippets(captures) : undefined,
+    baseline: baselineComparison,
   };
 
   // T2 choke point: the envelope is complete here and every renderer below is
@@ -380,7 +394,8 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     const passed = assertions.filter((assertion) => assertion.status === 'pass').length;
     process.stdout.write(
       `${TOOL_NAME}: ${verdict.level} (${passed}/${assertions.length} assertions, ` +
-        `${runner.stats.requests}/${config.limits.maxRequests} requests${wrote > 0 ? `, ${wrote} report file(s)` : ''})\n`,
+        `${runner.stats.requests}/${config.limits.maxRequests} requests${wrote > 0 ? `, ${wrote} report file(s)` : ''}` +
+        `${baselineComparison ? `, baseline: ${baselineComparison.direction}` : ''})\n`,
     );
   }
 
@@ -399,6 +414,23 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    */
   if (verdict.criticalFailures.length > 0) return EXIT_BELOW_FLOOR;
   if (budgetExhausted) return EXIT_UNUSABLE;
+
+  /*
+   * A regression is a decided finding about the endpoint — "this used to work" — so it exits 1 like any
+   * other decided-but-broken result. Two cases are deliberately exempt: runs on different rungs (a
+   * smoke-tested baseline against a protocol-only run is a different measurement, not a regression), and
+   * partial runs, where part of the diff is coverage rather than behaviour. Both stay undecided and the
+   * report says why in `baseline.summary` instead of the exit code claiming a regression it cannot prove.
+   */
+  const baselineRegressed =
+    baselineComparison !== undefined &&
+    baselineComparison.comparable &&
+    !verdict.incomplete &&
+    (baselineComparison.direction === 'regressed' || baselineComparison.direction === 'mixed');
+  if (baselineComparison && baselineRegressed) {
+    fail(`compared to the baseline of ${baselineComparison.baselineGeneratedAt}: ${baselineComparison.summary}`);
+    return EXIT_BELOW_FLOOR;
+  }
 
   const floor = parseMinLevel(options.minLevel);
   return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
@@ -790,6 +822,7 @@ function buildProgram(): Command {
     .option('--allow-private', 'allow a private-network (non-loopback) endpoint')
     .option('--allow-remote', 'allow a public endpoint')
     .option('--min-level <level>', 'exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)')
+    .option('--baseline <file>', 'compare this run against an earlier JSON report and exit 1 on a regression')
     .option('--codex-smoke', 'also drive one real Codex CLI session and fold it into the verdict')
     .option('--keep-logs', "keep a smoke run's throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--dry-run', 'print what would be sent, then stop')
@@ -860,7 +893,12 @@ if (invokedAsEntryPoint) {
       process.exitCode = code;
     })
     .catch((cause: unknown) => {
-      if (cause instanceof ConfigError || cause instanceof UrlPolicyError || cause instanceof FixtureError) {
+      if (
+        cause instanceof ConfigError ||
+        cause instanceof UrlPolicyError ||
+        cause instanceof FixtureError ||
+        cause instanceof BaselineError
+      ) {
         fail(cause.message);
       } else if (cause instanceof Error) {
         fail(`unexpected failure: ${cause.message}`);

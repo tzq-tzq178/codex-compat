@@ -90,6 +90,29 @@ function ordered(envelope: ReportEnvelope): unknown {
       timeouts: counters.timeouts,
       skippedScenarios: counters.skippedScenarios,
     },
+    // Only ever present when --baseline was passed explicitly.
+    ...(envelope.baseline
+      ? {
+          baseline: {
+            baselineGeneratedAt: envelope.baseline.baselineGeneratedAt,
+            baselineToolVersion: envelope.baseline.baselineToolVersion,
+            baselineLevel: envelope.baseline.baselineLevel,
+            currentLevel: envelope.baseline.currentLevel,
+            comparable: envelope.baseline.comparable,
+            note: envelope.baseline.note,
+            direction: envelope.baseline.direction,
+            summary: envelope.baseline.summary,
+            changed: envelope.baseline.changed.map((change) => ({
+              id: change.id,
+              name: change.name,
+              level: change.level,
+              from: change.from,
+              to: change.to,
+              kind: change.kind,
+            })),
+          },
+        }
+      : {}),
     // Only ever present when --include-raw-snippets was passed explicitly.
     ...(envelope.rawSnippets ? { rawSnippets: envelope.rawSnippets } : {}),
   };

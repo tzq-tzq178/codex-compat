@@ -126,6 +126,7 @@ come from the bundled fake server, so they are evidence about the checker, not a
 --allow-private           allow a private-network (non-loopback) endpoint
 --allow-remote            allow a public endpoint
 --min-level <level>       exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)
+--baseline <file>         compare this run against an earlier JSON report and exit 1 on a regression
 --codex-smoke             also drive one real Codex CLI session and fold it into the verdict
 --dry-run                 print what would be sent, then stop
 --verbose                 print every assertion, not just failures and warnings
@@ -170,6 +171,27 @@ runs out still reports `1` — the report marks itself `verdict.incomplete: true
 `verdict.completenessNote`, which is what tells a reader the run was partial. Only a partial run that established
 nothing critical reports `2`. The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a
 problem with the run itself.
+
+### Comparing two runs
+
+An archived JSON report can serve as the baseline for the next run:
+
+```bash
+codex-compat check --base-url https://gateway.example/v1 --format json --out reports/
+# a week and one gateway upgrade later
+codex-compat check --base-url https://gateway.example/v1 --baseline reports/codex-compat-report.json
+```
+
+The report then carries a `baseline` object, and every format prints what changed: the direction, the
+per-assertion diff and the ids that moved. The four directions are `regressed`, `improved`, `unchanged` and
+`mixed`, and `mixed` is never rounded to "nothing changed" — two assertions fixed and three broken is reported
+as `mixed`.
+
+`--baseline` only ever raises the exit code, and only when the comparison can carry it. That needs the two runs
+to be on the same rung, the current run to have covered the whole surface, and something to have actually got
+worse; a `--codex-smoke` baseline compared against a protocol-only run is reported as *not comparable* and
+leaves the exit code alone. A baseline that is missing, is not JSON, is not one of this tool's reports, or was
+written by a different schema version stops the run at exit `2` and says which of those it was.
 
 ## In CI
 
