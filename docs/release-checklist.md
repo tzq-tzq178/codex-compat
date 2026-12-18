@@ -114,13 +114,14 @@ belongs to Bob's machine, not to the repository.
 - GitHub Release notes come from this CHANGELOG's `[Unreleased]` section, with the `Pending` paragraph
   kept intact.
 
-### What the tarball contains (measured 2026-12-18, `npm pack --dry-run`)
+### What the tarball contains (shape measured 2026-12-18, `npm pack --dry-run`)
 
-29 entries, **456,879 bytes packed / 1,703,749 bytes unpacked**, filename
-`codex-compat-cli-0.1.0.tgz`. The name and the version come from `package.json`, so this measurement is
-the state B1 and B7 produce — re-run the command rather than trusting the numbers if either changes.
+29 entries, filename `codex-compat-cli-0.1.0.tgz`, roughly **456 kB packed / 1.70 MB unpacked**. The name
+and the version come from `package.json`, so this shape is the state B1 and B7 produce. The exact byte
+counts are deliberately not quoted here: every shipped page moves them, so `npm run check:pack` prints
+the current figures and the table below stays readable.
 
-| Group | Entries | Notes |
+| Group | Entries | Notes (sizes as of 2026-12-18, approximate — `check:pack` prints the live figures) |
 | --- | --- | --- |
 | `dist/` | 5 | `cli.js` 242 kB, `index.js` 219 kB, `index.d.ts` 60 kB, plus two source maps (486 + 434 kB) |
 | `fixtures/` | 6 | the five scenario fixtures + `manifest.json` |

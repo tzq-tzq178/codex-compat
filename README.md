@@ -107,7 +107,9 @@ the suggested fix; the other three run with the same command and CI asserts thei
 come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
 
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 29 entries, 456 kB packed, 1.70 MB unpacked, source maps included
+`docs/*.md` and the root documents — 29 entries, about 456 kB packed and 1.70 MB unpacked at the time of
+writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
+figures), source maps included
 (they are most of that size, and a diagnostic tool's findings should stay auditable). A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
