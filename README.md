@@ -19,6 +19,12 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
+> **Preview release — no real gateway has been tested yet.** Everything below was produced offline: the
+> bundled fake endpoint, the test suite, and the sample reports in `examples/`. The tool has not met a
+> real gateway, the real Codex CLI smoke run has not happened, and CI has never run on GitHub. The
+> [tested-endpoints table](#tested-endpoints) is empty on purpose. One redacted report from a real
+> gateway is the most useful thing you can send.
+
 ![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
 
 *Three real runs of the shipped build, recorded offline: a passing mock run, the same run verbose, and
@@ -263,6 +269,19 @@ local cross-provider rewrite proxy for Codex multi-agent requests
 scope. Its [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) is MIT for the source, with one
 carve-out: the fused prompt document `config/prompts/deepseek-codex.md` carries third-party text and is excluded
 from the grant, so "MIT" alone would be the wrong summary of it.
+
+## Tested endpoints
+
+Empty on purpose. No gateway has been run against a real endpoint yet, so there is nothing honest to put
+in this table; it fills in from [endpoint reports](.github/ISSUE_TEMPLATE/endpoint-report.yml) — redacted
+JSON only, and the host is never named.
+
+| Endpoint class | Gateway | Gateway version | codex-compat | Date | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| _(none yet)_ | | | | | |
+
+A report is also the only way the 54 assertion levels stop being calibrated against the fixtures and
+start being calibrated against reality.
 
 ## Contributing
 

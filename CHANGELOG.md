@@ -37,6 +37,16 @@ released version with evidence in the repository.
   unknown event is never fatal on its own) and a **Remediation library** section that lists all 18
   fixes with their `confidence` and `appliesTo` scope. Both are pinned by `tests/docs.test.ts`: a level
   change or a changed confidence that is not carried into the page fails the suite.
+- `scripts/check-placeholders.mjs` (`npm run check:placeholders`): prints every `OWNER` / `@bob` site
+  with a line number and exits non-zero while one is left, so the two decisions that block publication
+  cannot be forgotten. `tests/release.test.ts` proves both paths — a clean tree passes, a tree with one
+  leftover site fails and names it.
+- `docs/release-checklist.md`: the placeholder table at the time of writing, the replacement recipe for
+  each decision (B1 npm scope, B2 GitHub owner), the commands to run before pushing, the release steps
+  that wait for Bob, and the list of claims that must stay unverified until a real run exists.
+- Both READMEs carry a preview block at the top and a **Tested endpoints** table that stays empty until a
+  real report arrives (`README.zh-CN.md`: 预览块 + 已测端点表). The collection path is
+  `.github/ISSUE_TEMPLATE/endpoint-report.yml`, which asks for redacted JSON and never for a hostname.
 
 ### Changed
 

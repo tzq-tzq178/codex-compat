@@ -16,6 +16,10 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
+> **预览版本 —— 尚未测过真实网关。** 下面的一切都是离线产物：内置假端点、测试套件、`examples/` 里的示例报告。
+> 它还没跑过真实网关，真实 Codex CLI 冒烟没做，GitHub 上的 CI 也从没跑过。[已测端点](#已测端点)表是空的，
+> 这是故意的。你要是有一个真实网关，一份脱敏报告就是你能给的最有用的东西。
+
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
 
 *以上是出货构建的真实运行录屏（离线）：一次通过的 mock 运行、同一次加 `--verbose`、以及以 `NOT-READY` 收尾的
@@ -147,6 +151,17 @@ npm ci && npm run build && node dist/cli.js check --mock pass
   [registry](https://registry.npmjs.org/codex-compat)），因此本包以 scoped 名字发布。它的
   [LICENSE](https://github.com/DefetC/codex-compat/blob/main/LICENSE) 对源码是 MIT，但有一处例外：融合文档
   `config/prompts/deepseek-codex.md` 含第三方文本、不在该授权范围内——所以只写 "MIT" 是不准确的概括。
+
+## 已测端点
+
+故意留空：还没有任何网关跑过真实端点，所以这里没有任何诚实的东西可写。这张表由
+[端点报告模板](.github/ISSUE_TEMPLATE/endpoint-report.yml) 填起来——只收脱敏 JSON，从不写主机名。
+
+| 端点类型 | 网关 | 网关版本 | codex-compat | 日期 | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| _暂无_ | | | | | |
+
+一份真实报告也是 54 条断言分级从"对着 fixture 校准"变成"对着现实校准"的唯一途径。
 
 ## 贡献与许可
 
