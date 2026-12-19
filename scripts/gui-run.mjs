@@ -26,6 +26,8 @@ import { buildD03ViewFromReport } from '../src/gui/d03-view.js';
 import { renderD03Page } from '../src/gui/d03/render.js';
 import { buildR01View } from '../src/gui/r01-view.js';
 import { renderR01Page } from '../src/gui/r01/render.js';
+import { R04Document } from '../src/gui/r04-view.js';
+import { renderR04Page } from '../src/gui/r04/render.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -44,6 +46,7 @@ const CSS = [
   join(REPO, 'src/gui/shared/components.css'),
   join(REPO, 'src/gui/shared/forms.css'),
   join(REPO, 'src/gui/shared/r01.css'),
+  join(REPO, 'src/gui/shared/r04.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -258,6 +261,35 @@ function escapeHtml(value) {
  * reconnect entry — except for a record past its window, which is kept for the archive
  * and explicitly offers no way back in.
  */
+const R04_SAMPLES_DIR = join(REPO, 'src/gui/r04/samples');
+
+/** The sample documents the editor offers. An empty directory is reported, not hidden. */
+function r04Samples() {
+  if (!existsSync(R04_SAMPLES_DIR)) return [];
+  return readdirSync(R04_SAMPLES_DIR)
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+    .map((name) => ({ key: name.replace(/\.json$/, ''), label: name.replace(/\.json$/, ''), file: join(R04_SAMPLES_DIR, name) }));
+}
+
+let r04Session = null;
+
+/** Load a sample, or keep the one in hand. An unknown key is refused rather than substituted. */
+function currentR04(key) {
+  if (r04Session !== null && (key === null || key === r04Session.key)) return r04Session;
+  const samples = r04Samples();
+  if (samples.length === 0) throw new Error('R04 样本文档目录为空：无法载入文档');
+  const wanted = key === null ? samples[0] : samples.find((sample) => sample.key === key) ?? null;
+  if (wanted === null) throw new Error(`没有这个样本文档：${key}`);
+  r04Session = { key: wanted.key, doc: R04Document.fromStepsFile(JSON.parse(readFileSync(wanted.file, 'utf8'))) };
+  return r04Session;
+}
+
+function wholeNumberOrNull(value) {
+  const parsed = numberOr(value);
+  return parsed === null ? null : Math.trunc(parsed);
+}
+
 function renderRunsPage(runs, unreadable) {
   const rows = runs
     .map((run) => {
@@ -625,6 +657,63 @@ const server = createServer(async (request, response) => {
       return existsSync(file)
         ? send(response, 200, 'text/html; charset=utf-8', readFileSync(file, 'utf8'))
         : send(response, 404, 'text/plain; charset=utf-8', '阶段1 页面尚未构建：先跑 npm run build:gui。\n');
+    }
+
+    if (request.method === 'GET' && (path === '/r04' || path === '/r04/')) {
+      const r04Query = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
+      const session = currentR04(r04Query.get('sample'));
+      const view = session.doc.view(new Date().toISOString());
+      const samples = r04Samples().map((sample) => ({
+        key: sample.key,
+        label: sample.label,
+        selected: sample.key === session.key,
+      }));
+      return send(
+        response,
+        200,
+        'text/html; charset=utf-8',
+        renderR04Page(view, { css: CSS, homeHref: '/', live: true, samples }),
+      );
+    }
+
+    if (request.method === 'POST' && path === '/api/r04/op') {
+      const form = new URLSearchParams(await readBody(request));
+      const op = form.get('op');
+      const session = currentR04(form.get('sample'));
+      const position = wholeNumberOrNull(form.get('at'));
+      if (op === 'move') {
+        session.doc.moveStep(wholeNumberOrNull(form.get('from')) ?? 0, wholeNumberOrNull(form.get('to')) ?? 0);
+      } else if (op === 'delete') {
+        session.doc.deleteStep(position ?? 0);
+      } else if (op === 'undo') {
+        session.doc.undo();
+      } else if (op === 'redo') {
+        session.doc.redo();
+      } else if (op === 'edit') {
+        session.doc.updateStep(position ?? 0, {
+          title: form.get('title') ?? '',
+          detail: form.get('detail') ?? '',
+        });
+      } else if (op === 'rebind') {
+        const frameIndex = wholeNumberOrNull(form.get('frame'));
+        const frameId = (form.get('frame_id') ?? '').trim();
+        session.doc.rebindEvidence(
+          position ?? 0,
+          frameIndex === null && frameId === ''
+            ? null
+            : {
+                kind: (form.get('kind') ?? 'keyframe').trim() === '' ? 'keyframe' : (form.get('kind') ?? 'keyframe').trim(),
+                frameIndex,
+                frameId: frameId === '' ? null : frameId,
+                timestampSeconds: numberOr(form.get('timestamp_s')),
+                source: (form.get('source') ?? 'scene').trim() === '' ? null : (form.get('source') ?? 'scene').trim(),
+                legacyFields: [],
+              },
+        );
+      } else {
+        return send(response, 400, 'text/plain; charset=utf-8', '未知的编辑操作。\n');
+      }
+      return redirect(response, `/r04?sample=${session.key}`);
     }
 
     if (request.method === 'GET' && (path === '/projects' || path === '/projects/')) {

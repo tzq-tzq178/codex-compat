@@ -1,0 +1,25 @@
+/* R04 (document editor) surface: the step cards, the evidence block and the state pills.
+   Deliberately plain — the page has to be readable on a laptop with the lights off. */
+.step-card {
+  border: 1px solid var(--line, #d6d6d6);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 10px 0;
+  background: #fff;
+}
+.step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.step-head h4 { margin: 0; font-size: 15px; }
+.step-no { font-variant-numeric: tabular-nums; font-weight: 600; color: #333; }
+.step-detail { margin: 6px 0 8px; white-space: pre-wrap; color: #333; }
+.evidence { margin: 4px 0; }
+.evidence-main { margin: 0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.evidence.missing { color: #8a4b00; background: #fff6e8; border-left: 3px solid #d18b00; padding: 6px 8px; }
+.evidence.legacy { color: #6a3d9a; font-size: 12.5px; }
+.verification-line { margin: 6px 0 2px; }
+.verification-line .state-pill { margin-left: 6px; }
+.loc-line { margin: 4px 0; color: #4a4a4a; font-size: 12.5px; }
+.loc-shared { margin: 4px 0; padding: 6px 8px; background: #fff6e8; border-left: 3px solid #d18b00; font-size: 12.5px; }
+.inline-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.inline-form input[type="number"] { width: 5em; }
+.inline-form label { min-width: 4em; }
+.controls { display: block; }

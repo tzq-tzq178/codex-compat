@@ -57,6 +57,32 @@ the npm tarball, and the CLI's own behaviour is untouched by all of it.
   last one driving a real server on loopback.
 - **Docs**: `docs/gui-local.md` describes starting the page, its dependencies, the call boundary and the page map.
 
+### Stage 3 of the local GUI in the tree after `0.1.6` (unreleased)
+
+The step editor (R04) — the document and evidence work surface — in the shape the frozen matrix
+allows at this stage.
+
+- **The document is the unit.** `src/gui/r04-view.ts` holds `R04Document`: add, edit, delete, move,
+  undo and redo, plus evidence rebinding. Merging, splitting and complex gap-filling are listed on
+  the page as deliberately deferred by the matrix, so the page names them instead of offering
+  controls that do nothing.
+- **Rebinding evidence is a product change, not a read-only interaction.** It takes the same commit
+  path as every other edit: onto the undo stack, the quality result marked expired, and the step's
+  verification set back to `pending` with a note that the previous result no longer holds. Pointing
+  a step at a frame the file does not carry rebinds it to *nothing* and says so — no substitute
+  reference is ever invented.
+- **1–500 steps is enforced at the boundary.** A 501st step and a delete that would empty the
+  document are both refused, and the refusal is printed on the page.
+- **Locating works both ways.** `locateStep` reports a missing, out-of-range, trailing-character or
+  non-numeric selector instead of quietly falling back to the first step, and `locateFrame` answers
+  for a frame index, a frame id, a timestamp and a legacy field. A frame several steps share is
+  called out on each of them, and the first, last and refined frames are summarised above the list.
+- Page: `GET /r04` in `scripts/gui-run.mjs` (`?sample=`), with `POST /api/r04/op` for the edits —
+  `303` back to the editor, `400` for a keyword it does not know. It opens the committed sample
+  `src/gui/r04/samples/sop-mock-real.json`, a real `steps.json` from a mock run, and shows the
+  document's own quality block, its mock-run markers and the call boundary.
+- Tests: `tests/gui-r04-view.test.ts` (18) and `tests/gui-r04-render.test.ts` (7).
+
 ### R01: the workspace list and the reconnect path (unreleased, closes stage 2)
 
 - **A run survives the page that started it.** Every transition writes `gui-reports/<runId>/run.json`; `/runs` reads
