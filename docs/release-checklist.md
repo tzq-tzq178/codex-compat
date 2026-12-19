@@ -121,7 +121,15 @@ belongs to Bob's machine, not to the repository.
   a defect in this tool (the smoke handed the Codex CLI a base URL that already ended in `/responses`, which
   the CLI appends itself, so the session posted to `/v1/responses/responses` and was answered `405`), and
   that is the fix — plus the case library entry the same run produced
-  (`docs/cases/l2-self-hosted-gateway.md`). `0.1.2` is committed and green in CI, and not published yet.
+  (`docs/cases/l2-self-hosted-gateway.md`). `0.1.2` shipped on 2026-12-18 (npm `latest`, tag `v0.1.2`, a
+  Release), and every later round kept that shape: `0.1.3` (the `npx` entry-point fix and the golden-smoke
+  round), `0.1.4` (judgment correctness), and `0.1.5`.
+- **B7, latest step (2026-12-19).** `0.1.5` shipped: npm `codex-compat-cli@0.1.5` at `latest`
+  (`dist.shasum 8e0e2522fc8ccb80709e48e0d6e05236de980604`, 32 files, 538.6 kB), tag `v0.1.5` on the release
+  commit, a GitHub prerelease, CI green on that commit, and the acceptance run from a clean directory —
+  `npx --registry=https://registry.npmjs.org/ codex-compat-cli@0.1.5 check --mock pass` printed
+  `codex-compat 0.1.5` · `VERDICT RESPONSES-COMPATIBLE` and exited 0. The publish credential was supplied
+  out of band, used from a temporary userconfig outside the repository, and deleted immediately afterwards.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
@@ -142,7 +150,8 @@ name and the version come from `package.json`, so this shape is the state B1 and
 The `0.1.5` tree measures `32 entries, 538489 bytes packed, 1991939 bytes unpacked; 11 docs/*.md pages` with
 the same command (2026-12-19, after that day's 0.1.5 documentation edits), so its tarball is
 `codex-compat-cli-0.1.5.tgz`. One entry more than `0.1.4`: the streamed-continuation case page moved the
-docs pages from 10 to 11, which is what added the entry. Nothing is published under it yet.
+docs pages from 10 to 11, which is what added the entry. It shipped as `codex-compat-cli@0.1.5` at `latest`
+on 2026-12-19, tagged `v0.1.5`.
 
 The `0.1.4` tree measures `31 entries, 530291 bytes packed, 1961975 bytes unpacked; 10 docs/*.md pages` with
 the same command (2026-12-19, after that day's 0.1.4 documentation edits), so its tarball is

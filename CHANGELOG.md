@@ -12,9 +12,10 @@ released version with evidence in the repository.
 
 ## [0.1.5] — 2026-12-19
 
-Judgment-correctness round: the streaming continuation leg a tool-using session actually sends is graded
-now, and a gateway that refuses it ends at `NOT-READY` instead of `RESPONSES-COMPATIBLE`. The version is
-tagged `v0.1.5`; the publication record for each round lives in `docs/release-checklist.md`.
+Published on npm as `codex-compat-cli@0.1.5` (`dist.shasum 8e0e2522fc8ccb80709e48e0d6e05236de980604`) and
+tagged `v0.1.5` with a GitHub prerelease. Judgment-correctness round: the streaming continuation leg a
+tool-using session actually sends is graded now, and a gateway that refuses it ends at `NOT-READY` instead
+of `RESPONSES-COMPATIBLE`.
 
 ### Fixed and Added in `0.1.5`
 
