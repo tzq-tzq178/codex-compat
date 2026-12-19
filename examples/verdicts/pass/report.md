@@ -6,7 +6,7 @@
 
 **Verdict: `RESPONSES-COMPATIBLE`**
 
-Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · `7` critical check(s) not applicable here (unverified)
+Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · Scope: `complete` · `7` critical check(s) not applicable here (unverified)
 
 | Capability | Status | Scenarios | What it means |
 | --- | --- | --- | --- |
@@ -79,6 +79,7 @@ Not tested in this run:
 - Long-context, truncation and token-limit behaviour: responses are judged by shape, not by size.
 - Authentication failures and rate limiting: those cannot be produced on demand against somebody else's endpoint, so they are modelled in the bundled fake server only.
 - Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.
+- DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.
 - A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.
 - Assertion ids that did not apply to this run are reported as SKIP rather than as passes; 0 configuration note(s) sit with the endpoint section.
 

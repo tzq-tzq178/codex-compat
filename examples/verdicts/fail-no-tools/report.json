@@ -19,17 +19,17 @@
   "verdict": {
     "level": "NOT-READY",
     "protocolCeiling": "NOT-READY",
+    "evidenceCeiling": "RESPONSES-COMPATIBLE",
+    "scope": "complete",
     "realCliTested": false,
     "source": "mock",
     "cliVerified": false,
     "cliLevel": null,
-    "criticalUnverified": 2,
+    "criticalUnverified": 0,
     "criticalNotApplicable": 11,
-    "duplicateIdRows": 0,
-    "unrecordedIds": [
-      "D-TERMINAL-STATE"
-    ],
-    "criticalUnrecorded": 1,
+    "duplicateIdRows": 3,
+    "unrecordedIds": [],
+    "criticalUnrecorded": 0,
     "tiers": [
       {
         "tier": "basic",
@@ -67,28 +67,24 @@
         "scenarios": [
           "d"
         ],
-        "blockingIds": [
-          "D-STATEFUL-CONTINUE",
-          "D-AT-LEAST-ONE-CONTINUATION"
-        ],
+        "blockingIds": [],
         "notApplicableCritical": 0,
-        "note": "the run could not grade 2 critical check(s): D-STATEFUL-CONTINUE, D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+        "note": "no real Codex CLI session was driven, so this group rests on wire-format evidence alone; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
       }
     ],
-    "warnings": 10,
+    "warnings": 4,
     "criticalFailures": [
       "C-FUNCTION-CALL-ITEM"
     ],
     "incomplete": false,
-    "completenessNote": "all five scenarios executed, and 1 declared check(s) — 1 of them critical — produced no record at all in this run, so nothing here says whether they hold",
+    "completenessNote": "all five scenarios executed",
     "reasons": [
       "the endpoint answered, but the Responses dialect is not fully met:",
       "C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1]",
-      "and 2 warning-level check(s) failed as well",
       "severity note: a critical check decides the verdict, so this run stops at NOT-READY — the failures above are protocol gaps rather than proof that every path is broken",
       "this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint",
-      "22 assertion(s) could not be evaluated in this run: 17 conditional check(s) whose condition never occurred, 5 that should have been graded but were not — the second group blocks CODEX-READY; each is marked with the reason it was skipped",
-      "all five scenarios executed, and 1 declared check(s) — 1 of them critical — produced no record at all in this run, so nothing here says whether they hold",
+      "17 assertion(s) could not be evaluated in this run: 17 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped",
+      "all five scenarios executed",
       "11 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements"
     ]
   },
@@ -166,19 +162,30 @@
       "id": "d",
       "title": "Tool round trip",
       "status": "pass",
-      "requests": 1,
+      "requests": 3,
       "modes": [
         {
           "id": "d/streaming-stateful",
           "title": "Streaming continuation with previous_response_id",
-          "status": "skip",
-          "assertionIds": []
+          "status": "pass",
+          "assertionIds": [
+            "D-HTTP-STATUS",
+            "D-STATEFUL-CONTINUE",
+            "D-STATEFUL-PREVIOUS-ID-ECHOED",
+            "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
+            "D-TERMINAL-STATE"
+          ]
         },
         {
           "id": "d/stateless",
           "title": "Continuation by replaying the full input array",
-          "status": "skip",
-          "assertionIds": []
+          "status": "pass",
+          "assertionIds": [
+            "D-HTTP-STATUS",
+            "D-STATELESS-CONTINUE",
+            "D-STATELESS-INPUT-ECHO",
+            "D-TERMINAL-STATE"
+          ]
         }
       ]
     },
@@ -198,7 +205,7 @@
       "status": "pass",
       "expected": "HTTP 200",
       "actual": "HTTP 200 for scenario-a/a1-non-stream-text",
-      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 1ms",
+      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 471 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-V1-RESPONSES-ROUTE"
     },
@@ -210,7 +217,7 @@
       "status": "pass",
       "expected": "JSON object with id/object/status",
       "actual": "object=\"response\"",
-      "evidence": "top-level keys: id, object, status, output, output_text",
+      "evidence": "top-level keys: id, object, created_at, status, model, output, output_text, usage",
       "httpStatus": 200,
       "fixId": "F-CHAT-COMPLETIONS-ONLY"
     },
@@ -219,10 +226,10 @@
       "scenario": "a",
       "name": "response fields",
       "level": "warning",
-      "status": "warn",
+      "status": "pass",
       "expected": "model and created_at present",
-      "actual": "model=missing, created_at=missing",
-      "evidence": "optional envelope fields",
+      "actual": "model=\"gpt-5-codex\", created_at=1700000000",
+      "evidence": "",
       "httpStatus": 200
     },
     {
@@ -268,7 +275,7 @@
       "level": "warning",
       "status": "pass",
       "expected": "empty output produces a warning, not a critical failure",
-      "actual": "text is 69 visible character(s)",
+      "actual": "text is 51 visible character(s)",
       "evidence": "",
       "httpStatus": 200
     },
@@ -288,10 +295,10 @@
       "scenario": "a",
       "name": "usage block",
       "level": "warning",
-      "status": "warn",
+      "status": "pass",
       "expected": "usage.input_tokens/output_tokens present",
-      "actual": "no usage block",
-      "evidence": "token accounting will read zero; Codex itself still works",
+      "actual": "input_tokens=21, output_tokens=12",
+      "evidence": "",
       "httpStatus": 200,
       "fixId": "F-USAGE-MISSING"
     },
@@ -314,7 +321,7 @@
       "status": "pass",
       "expected": "HTTP 200 for each transcript",
       "actual": "HTTP 200 for scenario-b/full-events",
-      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1208 bytes in 1ms",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 4149 bytes in 1ms",
       "httpStatus": 200,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
@@ -337,7 +344,7 @@
       "level": "critical",
       "status": "pass",
       "expected": "empty stream classified as failure",
-      "actual": "4 frame(s) received",
+      "actual": "18 frame(s) received",
       "evidence": "",
       "httpStatus": 200,
       "fixId": "F-TERMINAL-EVENT-MISSING"
@@ -350,7 +357,7 @@
       "status": "pass",
       "expected": "first parsed frame is response.created",
       "actual": "the first event is response.created",
-      "evidence": "frames=4",
+      "evidence": "frames=18",
       "httpStatus": 200,
       "fixId": "F-SSE-BUFFERED"
     },
@@ -385,8 +392,8 @@
       "level": "critical",
       "status": "pass",
       "expected": "delta assembly === final output text",
-      "actual": "delta assembly equals the reported text (84 chars)",
-      "evidence": "deltas=1, assembled=I cannot call tools, so here is the answer as plain text instead of a function_call.",
+      "actual": "delta assembly equals the reported text (27 chars)",
+      "evidence": "deltas=11, assembled=streaming answer: 网关兼容性检查通过",
       "httpStatus": 200,
       "fixId": "F-SSE-BUFFERED"
     },
@@ -397,8 +404,8 @@
       "level": "critical",
       "status": "pass",
       "expected": "no U+FFFD replacement characters",
-      "actual": "no replacement characters observed",
-      "evidence": "assembled=I cannot call tools, so here is the answer as plain text instead of a function_call.",
+      "actual": "multi-byte text was reassembled with no replacement characters",
+      "evidence": "assembled=streaming answer: 网关兼容性检查通过",
       "httpStatus": 200,
       "fixId": "F-SSE-BUFFERED"
     },
@@ -407,10 +414,10 @@
       "scenario": "b",
       "name": "intermediate events",
       "level": "warning",
-      "status": "warn",
+      "status": "pass",
       "expected": "at least one optional intermediate event",
-      "actual": "no optional intermediate events were emitted",
-      "evidence": "a gateway that streams fewer optional events is still usable",
+      "actual": "response.content_part.added, response.output_text.done",
+      "evidence": "",
       "httpStatus": 200
     },
     {
@@ -451,10 +458,10 @@
       "scenario": "b",
       "name": "items closed",
       "level": "warning",
-      "status": "warn",
+      "status": "pass",
       "expected": "item closes === item opens",
-      "actual": "1 of 1 item(s) were never closed with output_item.done",
-      "evidence": "some servers omit the close event; the report says so rather than guessing",
+      "actual": "1 item(s) opened and closed",
+      "evidence": "",
       "httpStatus": 200,
       "fixId": "F-OUTPUT-ITEM-DROPPED"
     },
@@ -746,77 +753,116 @@
       "status": "pass",
       "expected": "HTTP 200 for each leg",
       "actual": "HTTP 200 for scenario-d/first-leg",
-      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1208 bytes in 1ms",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1463 bytes in 1ms",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
-      "id": "D-STATELESS-INPUT-ECHO",
+      "id": "D-HTTP-STATUS",
       "scenario": "d",
-      "name": "stateless linkage intact",
-      "level": "warning",
-      "status": "fail",
-      "expected": "call_id preserved end to end",
-      "actual": "the first leg produced no call_id, so no continuation can be linked",
-      "evidence": "no function_call items",
-      "fixId": "F-CALL-ID-LOST"
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/streaming-stateful",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1683 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
       "id": "D-STATEFUL-CONTINUE",
       "scenario": "d",
       "name": "streaming previous_response_id continuation",
       "level": "critical",
-      "status": "skip",
+      "status": "pass",
       "expected": "2xx on the streaming continuation leg, and a second assistant answer",
-      "actual": "not verified",
-      "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
-      "skipKind": "unverified",
+      "actual": "HTTP 200 and a second answer of 31 chars",
+      "evidence": "",
       "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
-    },
-    {
-      "id": "D-STATELESS-CONTINUE",
-      "scenario": "d",
-      "name": "stateless input array",
-      "level": "warning",
-      "status": "skip",
-      "expected": "2xx, a second assistant answer, and a successful terminal event",
-      "actual": "not verified",
-      "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
-      "skipKind": "unverified",
-      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
-    },
-    {
-      "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
-      "scenario": "d",
-      "name": "tool output consumed (streaming continuation)",
-      "level": "warning",
-      "status": "skip",
-      "expected": "request echoes the tool output and the response answers it",
-      "actual": "not verified",
-      "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
-      "skipKind": "unverified",
-      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
     {
       "id": "D-STATEFUL-PREVIOUS-ID-ECHOED",
       "scenario": "d",
       "name": "previous_response_id echoed",
       "level": "warning",
-      "status": "skip",
+      "status": "pass",
       "expected": "previous_response_id reflected in the response",
-      "actual": "not verified",
-      "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
-      "skipKind": "unverified"
+      "actual": "previous_response_id=\"resp_fixture_0001\" is the response id this run sent",
+      "evidence": ""
+    },
+    {
+      "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
+      "scenario": "d",
+      "name": "tool output consumed (streaming continuation)",
+      "level": "warning",
+      "status": "pass",
+      "expected": "request echoes the tool output and the response answers it",
+      "actual": "the answer reflects the tool output for call_fixture_0001",
+      "evidence": "",
+      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
+    },
+    {
+      "id": "D-TERMINAL-STATE",
+      "scenario": "d",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "D-HTTP-STATUS",
+      "scenario": "d",
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/stateless",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1640 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "D-STATELESS-CONTINUE",
+      "scenario": "d",
+      "name": "stateless input array",
+      "level": "warning",
+      "status": "pass",
+      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "actual": "HTTP 200 and a second answer of 31 chars",
+      "evidence": "",
+      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
+    },
+    {
+      "id": "D-STATELESS-INPUT-ECHO",
+      "scenario": "d",
+      "name": "stateless linkage intact",
+      "level": "warning",
+      "status": "pass",
+      "expected": "call_id preserved end to end",
+      "actual": "the replayed function_call_output was consumed for call_fixture_0001",
+      "evidence": "",
+      "fixId": "F-CALL-ID-LOST"
+    },
+    {
+      "id": "D-TERMINAL-STATE",
+      "scenario": "d",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
       "id": "D-AT-LEAST-ONE-CONTINUATION",
       "scenario": "d",
       "name": "one continuation works",
       "level": "critical",
-      "status": "skip",
+      "status": "pass",
       "expected": "stateful OR stateless continuation passes",
-      "actual": "not verified",
-      "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
-      "skipKind": "unverified"
+      "actual": "at least one continuation style works (streaming continuation=pass; stateless replay=pass)",
+      "evidence": ""
     },
     {
       "id": "D-NO-FALSE-GLOBAL-FAILURE",
@@ -825,7 +871,7 @@
       "level": "critical",
       "status": "pass",
       "expected": "per-mode results reported separately",
-      "actual": "continuation styles were reported separately",
+      "actual": "the two continuation styles were reported independently (streaming continuation=pass; stateless replay=pass)",
       "evidence": ""
     },
     {
@@ -833,11 +879,11 @@
       "scenario": "e",
       "name": "bad request status",
       "level": "warning",
-      "status": "fail",
+      "status": "pass",
       "expected": "HTTP 400-499",
-      "actual": "this fixture expects HTTP 400 (parameter error), but the endpoint answered HTTP 200",
-      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 414 bytes in 1ms",
-      "httpStatus": 200,
+      "actual": "HTTP 400 (as this fixture expects)",
+      "evidence": "HTTP 400 Bad Request | content-type=application/json; charset=utf-8 | 2 bytes in 1ms",
+      "httpStatus": 400,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -849,7 +895,7 @@
       "expected": "content-type json and a parseable body",
       "actual": "content-type: application/json; charset=utf-8",
       "evidence": "",
-      "httpStatus": 200,
+      "httpStatus": 400,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -860,8 +906,8 @@
       "status": "warn",
       "expected": "{\"error\":{\"message\":...,\"type\":...}}",
       "actual": "no nested error object; only a top-level message",
-      "evidence": "top-level keys: id, object, status, output, output_text",
-      "httpStatus": 200,
+      "evidence": "top-level keys: (none)",
+      "httpStatus": 400,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -872,8 +918,8 @@
       "status": "warn",
       "expected": "non-empty error.message",
       "actual": "no human-readable error message",
-      "evidence": "top-level keys: id, object, status, output, output_text",
-      "httpStatus": 200
+      "evidence": "top-level keys: (none)",
+      "httpStatus": 400
     },
     {
       "id": "E-MODEL-NOT-FOUND-ERROR-CLASS",
@@ -884,7 +930,7 @@
       "expected": "404 with a model-related message classified as model-not-found",
       "actual": "not applicable",
       "evidence": "no model-not-found response in scenario-e/e1-bad-request",
-      "httpStatus": 200,
+      "httpStatus": 400,
       "skipKind": "not-applicable",
       "fixId": "F-MODEL-ROUTING"
     },
@@ -897,7 +943,7 @@
       "expected": "no key material in the error body",
       "actual": "no credential material appeared in the error response",
       "evidence": "",
-      "httpStatus": 200,
+      "httpStatus": 400,
       "fixId": "F-ERROR-LEAKS-KEY"
     },
     {
@@ -908,7 +954,7 @@
       "status": "skip",
       "expected": "401/403 classified as auth",
       "actual": "not applicable",
-      "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised (statuses seen: 200)",
+      "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised (statuses seen: 400)",
       "skipKind": "not-applicable",
       "fixId": "F-AUTH-CLASSIFICATION"
     },
@@ -920,63 +966,12 @@
       "status": "skip",
       "expected": "429 classified as rate-limit",
       "actual": "not applicable",
-      "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised (statuses seen: 200)",
+      "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised (statuses seen: 400)",
       "skipKind": "not-applicable",
       "fixId": "F-AUTH-CLASSIFICATION"
     }
   ],
   "fixes": [
-    {
-      "id": "F-CALL-ID-LOST",
-      "title": "call_id is dropped, so tool results cannot be linked",
-      "action": "A `function_call` item arrived without `call_id` (or the `call_id` did not survive the round trip). The client must send back a `function_call_output` carrying the same `call_id`; without it the follow-up turn has nothing to bind the tool result to, so multi-step tool use dies at the second turn even though the first turn looked perfect.",
-      "confidence": "verified",
-      "appliesTo": [
-        "self-hosted gateway",
-        "LiteLLM",
-        "one-api",
-        "new-api"
-      ],
-      "triggeredBy": [
-        "C-CALL-ID-PRESENT",
-        "C-MISSING-CALL-ID",
-        "D-STATELESS-INPUT-ECHO"
-      ]
-    },
-    {
-      "id": "F-ENDPOINT-BASE-URL",
-      "title": "Base URL path normalisation differs from the gateway",
-      "action": "The tool appends `/responses` to a base URL that ends in `/v1`, or leaves a `/responses` suffix alone. If the gateway mounts the route at a different prefix (a per-provider path, an `/openai` shim, a load-balancer rewrite), pass the exact prefix. The report prints the final URL it used, so compare that against the gateway routing table before changing anything else.",
-      "confidence": "verified",
-      "appliesTo": [
-        "any Responses-compatible server",
-        "LiteLLM",
-        "one-api",
-        "new-api",
-        "self-hosted gateway"
-      ],
-      "triggeredBy": [
-        "A-HTTP-STATUS",
-        "E-BAD-REQUEST-STATUS"
-      ]
-    },
-    {
-      "id": "F-ERROR-SHAPE-INCONSISTENT",
-      "title": "Error responses are not JSON envelopes",
-      "action": "A rejected request came back with a non-JSON body, an HTML error page, or an empty body. Automation cannot classify what it cannot parse, so a bad request becomes indistinguishable from an outage. Return `{\"error\": {\"message\": ..., \"type\": ..., \"code\": ...}}` with the status code carried through from the upstream.",
-      "confidence": "likely",
-      "appliesTo": [
-        "self-hosted gateway",
-        "one-api",
-        "new-api",
-        "LiteLLM"
-      ],
-      "triggeredBy": [
-        "E-BAD-REQUEST-STATUS",
-        "E-BAD-REQUEST-JSON-ERROR",
-        "E-ERROR-OBJECT-SHAPE"
-      ]
-    },
     {
       "id": "F-TOOL-PARSER-DISABLED",
       "title": "Tool calls are not produced",
@@ -995,24 +990,6 @@
         "C-TOOL-NAME",
         "C-MISSING-TOOL-NAME"
       ]
-    },
-    {
-      "id": "F-V1-RESPONSES-ROUTE",
-      "title": "The /v1/responses route is not mounted",
-      "action": "Requests reach a base URL that does not expose the Responses route: the gateway accepted the host but did not recognise the path. Point the CLI at the URL prefix the gateway actually mounts (usually the host root, not .../v1), and on the gateway side confirm that the Responses route is enabled and not shadowed by a catch-all handler. If the gateway forwards to an upstream that only speaks Chat Completions, fix that at the gateway rather than at the client.",
-      "confidence": "verified",
-      "appliesTo": [
-        "any Responses-compatible server",
-        "LiteLLM",
-        "one-api",
-        "new-api",
-        "self-hosted gateway"
-      ],
-      "triggeredBy": [
-        "A-HTTP-STATUS",
-        "E-BAD-REQUEST-STATUS",
-        "E-MODEL-NOT-FOUND-ERROR-CLASS"
-      ]
     }
   ],
   "scope": {
@@ -1021,7 +998,7 @@
       "a — Non-streaming text (10 assertion(s) over 1 request(s))",
       "b — Streaming text (23 assertion(s) over 1 request(s))",
       "c — Tool call (13 assertion(s) over 1 request(s))",
-      "d — Tool round trip (8 assertion(s) over 1 request(s))",
+      "d — Tool round trip (12 assertion(s) over 3 request(s))",
       "e — Error shapes (8 assertion(s) over 1 request(s))"
     ],
     "notTested": [
@@ -1031,13 +1008,14 @@
       "Long-context, truncation and token-limit behaviour: responses are judged by shape, not by size.",
       "Authentication failures and rate limiting: those cannot be produced on demand against somebody else's endpoint, so they are modelled in the bundled fake server only.",
       "Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.",
+      "DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.",
       "A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.",
       "Assertion ids that did not apply to this run are reported as SKIP rather than as passes; 0 configuration note(s) sit with the endpoint section."
     ],
     "cliSmoke": null
   },
   "counters": {
-    "requests": 5,
+    "requests": 7,
     "maxRequests": 8,
     "timeouts": 0,
     "skippedScenarios": 0
