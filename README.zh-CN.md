@@ -16,21 +16,10 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版本 —— npm 上已有 `0.1.0`、`0.1.1`、`0.1.2` 与 `0.1.3`；本仓库当前是 `0.1.4`，尚未发布。** `0.1.1` 修的是已发布的 `0.1.0`
-> 自带的缺陷：在 Linux 上 `npx codex-compat-cli` 会静默退出 0、一个字都不打印，因为 bin 的入口判断拿 npx 启动它时的
-> 符号链接路径去比 Node 解析后的模块路径（细节见 CHANGELOG）。`0.1.2` 修的是第二个缺陷 —— 只有真实
-> 会话才能暴露它：`--codex-smoke` 写进 CLI 配置的端点地址已经带了 `/responses` 后缀，而 CLI 自己会再加一次，于是会话
-> POST 到 `/v1/responses/responses`，在第一个 token 之前就死了（网关回的是 `405 Method Not Allowed`）。
-> `0.1.3`（2026-12-18 已发布）收紧四件被首批真实运行暴露的事：非 2xx 的回答直接让场景失败而不再被当作内容去评；
-> 以 `response.failed` / `response.incomplete` 收尾的流会让工具调用检查失败；`skip` 拆成「条件根本没出现」与
-> 「本该评却没评成」两类，只有后者挡 `CODEX-READY`；场景 `d` 的续接腿改用端点真实返回的 id，不再回放 fixture 占位符。
-> `0.1.4`（本仓库）让 critical 检查无法被降级成 warn、把「协议成立」与「CLI 真跑过」两个结论分开、把流状态机看到的东西
-> 如实报出来，并让基线对比与 stdout 契约不再夸大自己 —— 每一条都在 CHANGELOG 里配了回归测试。
-> 内置假端点、测试套件、`examples/` 里的示例报告仍是离线产物。[已测端点](#已测端点)表里两行都是真实运行，其中第二行
-> 已经摸到最高档：在自建网关上用真实 Codex CLI（`0.179.0`）跑完了一次工具往返，判定 `CODEX-READY` —— 完整记录见
-> [L2 案例](docs/cases/l2-self-hosted-gateway.md)，那份案例同时记下了这次运行在**本工具**里暴露的缺陷。
-> `CODEX-SMOKE-TESTED` 与 `CODEX-READY` 因此不再属于"已实现但未演练"；这张表仍然靠脱敏报告填，而不是靠承诺。
-> 你要是有一个能通过（或失败得不一样）的真实网关，一份脱敏报告就是你能给的最有用的东西。
+> **预览版 —— `0.1.4` 已发布 npm**（2026-12-19）。Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
+> 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
+> 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
 
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
 
@@ -47,7 +36,7 @@
 npx codex-compat-cli
 
 # 实测自己的网关；密钥只从环境变量来，绝不走 argv
-CODEX_COMPAT_API_KEY=… npx codex-compat-cli check \
+CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
   --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
 
 # 从源码跑：
@@ -58,7 +47,7 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
 横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
 
-CI 是三个 job：`verify`（typecheck、lint、带覆盖率阈值的单测、构建）、`acceptance`（冻结的 mock 验收路径与
+CI 是四个 job 实例（verify×2、acceptance、release-gate）：`verify`（typecheck、lint、带覆盖率阈值的单测、构建）、`acceptance`（冻结的 mock 验收路径与
 退出码契约）、以及 `release-gate`（占位符闸门 `npm run check:placeholders` + `npm run check:pack`，后者检查
 npm 真正会打包上传的那份产物：该在的在、不该在的不在、`bin` 带 shebang）。`npm publish` 会通过 `prepublishOnly`
 再跑一次占位符闸门——即使 CI 被跳过，占位符也到不了 registry。
@@ -205,7 +194,7 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
   Responses API），给的是分数（`Score: 76/100`）加 PASS/FAIL。它的 README、兼容矩阵、changelog、探针源码里找不到
   "codex" 字样，最后一次 npm 发布 0.2.2（2026-07-10）、最后 push 2026-07-12。本工具只问一个更窄的问题，给的是四级判定
   而不是分数，且默认离线。
-- **promptfoo**（[promptfoo/promptfoo](https://github.com/promptfoo/promptfoo)，0.128.0）是评测/红队框架：支持
+- **promptfoo**（[promptfoo/promptfoo](https://github.com/promptfoo/promptfoo)，2026-12-18 核查）是评测/红队框架：支持
   `openai:chat:` 与 `openai:responses:`，可用 `config.apiBaseUrl` 指向自定义网关，还提供跑本地 Codex CLI 的
   `openai:codex-sdk` provider。它的模型是"提示词 + 提供商 + 测试 + 断言"的评测套件，评判回答内容与行为；我在它的
   OpenAI/Codex provider 文档里**没有**找到端点方言一致性判定的功能（此为"未见"，不等于"不存在"）。
@@ -225,8 +214,17 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 | --- | --- | --- | --- | --- | --- |
 | 公网主机 | 其他（仅支持流式的 Responses 网关） | — | 0.1.0 | 2026-12-18 | `NOT-READY` |
 | 本机回环代理 | 回环代理后面的 OpenAI 兼容云网关 | — | 0.1.0 | 2026-12-18 | `RESPONSES-COMPATIBLE` |
-| 自建网关 | 维护者本机启动的 LiteLLM 代理 | 1.114.0 | 0.1.2（本仓库） | 2026-12-18 | `CODEX-READY` |
+| 自建网关 | 维护者本机启动的 LiteLLM 代理 | 1.114.0 | 0.1.2 | 2026-12-18 | `CODEX-READY` † |
+| 第三方网关（L3） | 独立中转，流式 Responses | — | 探针 | 2026-12-19 | `NOT-READY`（有状态续接） |
 
+† 0.1.2 测得，含已修正的 fixture-id 归因；待 0.1.4 重测确认。
+
+**提交报告**：对你有权测试的网关运行后，用 [endpoint report](.github/ISSUE_TEMPLATE/endpoint-report.yml)
+提交脱敏 JSON（工具自带脱敏层剥离密钥与主机，绝不粘贴密钥），注明网关类别/版本、模型、日期与工具版本。
+失败报告与通过报告同样欢迎。入表前经维护者复核；判定只对该网关、模型与日期成立，不是认证。
+
+- **L3 行**：独立第三方中转，流式文本与工具首轮 200，`previous_response_id` 续接与工具结果回传均 400，
+  同一历史无状态重放成功——故障在有状态续接路径。负样本，2026-12-19 记录。
 - **公网主机行**：该网关只接受 `stream: true`；非流式场景（`a`）收到 HTTP 400 `stream_required`，导致
   `A-HTTP-STATUS`、`A-JSON-ENVELOPE`、`A-OUTPUT-ITEM-TYPE` 失败。`b`（流式文本）、`d`（工具往返）、`e`（错误形状）
   通过；`c`（工具调用）也失败，未产出 `function_call` 项；另有 1 条 warning（`D-STATEFUL-CONTINUE`）。这不是通过，
@@ -272,10 +270,10 @@ codex-compat/
 │   └── validators/     断言注册表、断言收集器、事件状态机
 ├── tests/          vitest 全量测试（17 个文件）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
-├── examples/       归档的两次真实运行，离线可读的证据
+├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本
-├── docs/           8 篇参考页、索引与 cases/ 案例（共 10 个文件），以及 README 里引用的图
-└── .github/        CI 工作流（三个 job）与 issue 模板
+├── docs/           参考页、索引与 cases/ 案例，以及 README 里引用的图
+└── .github/        CI 工作流（四个 job 实例）与 issue 模板
 ```
 
 | 路径 | 是什么 | 谁来改 |
@@ -290,8 +288,8 @@ codex-compat/
 | `fixtures/` | 各场景重放的线上报文：按字节生成（含故意跨 chunk 边界的 UTF-8 序列），过期即拒绝加载。清单见 [`fixtures/README.md`](fixtures/README.md)。 | 只改 `scripts/make-fixtures.mjs` |
 | `examples/` | 两次归档运行 —— `examples/verdicts/pass/report.{json,md}` 与 `examples/verdicts/fail-no-tools/report.{json,md}` —— 访客无需密钥即可核对。 | `npm run build && npm run examples` |
 | `scripts/` | `npm run inventory`、`check:placeholders`、`check:pack`、`examples` 与 fixtures 生成器背后的脚本；索引见 [`scripts/README.md`](scripts/README.md)。 | 增加工具时 |
-| `docs/` | 8 篇参考页、索引与 `cases/` 下的真实案例（共 10 个文件）；索引见 [`docs/README.md`](docs/README.md)。 | 被页面描述的行为变化时 |
-| `.github/` | `workflows/ci.yml`（`verify`、`acceptance`、`release-gate` 三个 job）以及 `PULL_REQUEST_TEMPLATE.md` 与 `ISSUE_TEMPLATE/` 下的四个模板。 | 改流水线或 issue 表单时 |
+| `docs/` | 参考页、索引与 `cases/` 下的真实案例；索引见 [`docs/README.md`](docs/README.md)。 | 被页面描述的行为变化时 |
+| `.github/` | `workflows/ci.yml`（`verify`×2、`acceptance`、`release-gate` 四个 job 实例）以及 `PULL_REQUEST_TEMPLATE.md` 与 `ISSUE_TEMPLATE/` 下的四个模板。 | 改流水线或 issue 表单时 |
 | `package.json` | 包名、版本、`codex-compat` 命令、发布用的 `files` 清单，以及所有 `npm run` 脚本（含 `prepublishOnly`）。 | 加脚本或改发布路径时 |
 | `package-lock.json` | CI 里 `npm ci` 安装的精确依赖树。 | 只用 `npm install` |
 | `tsconfig.json` | TypeScript 设置：`strict`、NodeNext 解析、不产出（产物由打包器生成）。 | 改编译严格度时 |

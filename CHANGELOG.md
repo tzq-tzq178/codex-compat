@@ -10,12 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-**Version in the tree: `0.1.4`** — bumped on 2026-12-19 for the round documented under *Fixed and Added in
-`0.1.4`* below. `0.1.0`, `0.1.1`, `0.1.2` and `0.1.3` are on npm, each tagged with a GitHub Release; `0.1.2`
-is the tarball with `dist.shasum 1b6009eabf587bebe380373e907dec76266e807d`. The `0.1.4` items below are
-committed and in the tree, and **not published**.
+## [0.1.4] — 2026-12-19
 
-### Fixed and Added in `0.1.4` (unreleased)
+Published on npm and tagged with a GitHub Release. Judgment-correctness round:
+critical checks can no longer be filed as warnings, the protocol claim and the
+CLI claim are separate, and unrecorded checks are accounted for.
+
+### Fixed and Added in `0.1.4`
 
 - **A critical assertion can no longer be filed as a warning.** `AssertionCollector.warn()` now refuses a
   registered `critical` id and raises `warnCritical`, which the verdict counts as a failing critical check
