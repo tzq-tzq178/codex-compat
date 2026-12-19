@@ -23,6 +23,10 @@ function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict
     warnings: 0,
     realCliTested: false,
     protocolCeiling: 'RESPONSES-COMPATIBLE',
+    // 0.1.6: the level and the ceiling travel separately; a fixture that states
+    // a level states what evidence could justify it too.
+    evidenceCeiling: 'RESPONSES-COMPATIBLE',
+    scope: 'complete',
     source: 'live',
     cliVerified: false,
     cliLevel: null,

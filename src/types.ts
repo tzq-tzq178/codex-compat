@@ -239,6 +239,25 @@ export interface Verdict {
   /** Highest level the protocol-only evidence can justify. */
   protocolCeiling: VerdictLevel;
   /**
+   * Highest level the evidence *in this run* can justify, before the ladder is
+   * read off the assertion rows (0.1.6, four-way audit).
+   *
+   * `protocolCeiling` says what wire-format checks can ever establish; this says
+   * what this particular run's evidence can. They differ whenever the evidence
+   * itself is capped: a mock run, a restricted (`--only`) or partial run, or one
+   * that left a declared critical check with no record at all. `level` is always
+   * clamped to this value.
+   */
+  evidenceCeiling: VerdictLevel;
+  /**
+   * How much of the surface this verdict actually speaks about:
+   * `complete` (every scenario ran and every declared check left a record),
+   * `restricted` (`--only` asked for part of it on purpose), `partial` (some
+   * scenario, budget or record is missing), `withheld` (the run emitted ids
+   * outside the registry, so nothing is published as a claim).
+   */
+  scope: VerdictScope;
+  /**
    * Where the evidence in this report came from: the bundled fake server or an
    * endpoint somebody actually pointed the tool at. A `mock` run says the
    * checker and its own fixture agree; it is never evidence about a real
@@ -294,10 +313,13 @@ export interface Verdict {
   /** How many of `unrecordedIds` the registry declares `critical`. */
   criticalUnrecorded: number;
   /**
-   * True when at least one scenario did not execute (skipped for the budget, or
-   * aborted). Machine-readable form of "this run does not describe the whole
-   * surface", so a CI job can refuse to publish a floor as a finding without
-   * parsing prose out of `reasons`.
+   * True when this run does not describe the whole surface: a scenario did not
+   * execute (skipped for the budget, or aborted), the run was restricted with
+   * `--only`, the report was withheld, or a declared critical check produced no
+   * record at all (0.1.6, four-way audit: an unrecorded critical check must
+   * block the upper rungs, not merely be mentioned). Machine-readable form of
+   * "this verdict is a floor rather than a finding", so a CI job can refuse to
+   * publish it without parsing prose out of `reasons`.
    */
   incomplete: boolean;
   /** One sentence saying how much of the surface this run actually covered. */
@@ -306,6 +328,9 @@ export interface Verdict {
 
 /** The bundled fake server versus a real endpoint. */
 export type EvidenceSource = 'mock' | 'live';
+
+/** How much of the surface a verdict speaks about. See `Verdict.scope`. */
+export type VerdictScope = 'complete' | 'restricted' | 'partial' | 'withheld';
 
 /**
  * The three capability groups a gateway has to support for a Codex session to

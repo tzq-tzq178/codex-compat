@@ -108,6 +108,17 @@ the printed endpoint notes record which class the target fell into. HTTP and HTT
 Enforcement is the point of the module: naming a host is not the same as meaning to send a key to it, and a
 tool that only prints a warning about a production URL is a tool that will eventually be pointed at one.
 
+The same gate stands in front of `codex-smoke`. That command used to drive a Codex CLI session — the operator's
+key and all — against whatever `--base-url` named, while `check` refused exactly those targets; it now evaluates
+the policy **before it looks for a `codex` binary**, so a machine without the CLI cannot hide the refusal, and
+`--allow-private` / `--allow-remote` are the opt-in here too. Regression:
+`tests/codex-smoke-url-policy.test.ts`.
+
+Classification is decided from the name as written, never from a resolved address: this module does no DNS
+lookup, so a hostname whose answer changes — or one that resolves into loopback or private space — is classified
+by the name it was given. Every report states that in its scope list instead of leaving it implied. Resolving the
+name and gating on the answer is a separate decision with its own consent model, and it is not taken here.
+
 ## Redirect policy
 
 Redirects are followed manually, at most `maxRedirects` (default 3, hard ceiling 5), and an origin

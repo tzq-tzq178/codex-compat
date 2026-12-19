@@ -297,7 +297,11 @@ export function buildQueues(options: {
       cursor: 0,
       responses: traces.map((trace) => {
         const base = configFromTrace(trace);
-        return options.mode === 'off' || options.mode === 'pass' ? base : applyFailMode(options.mode, base);
+        // The trace names itself, so a failure mode can be scoped to the traces
+        // it declares instead of firing on whatever shape it happens to match.
+        return options.mode === 'off' || options.mode === 'pass'
+          ? base
+          : applyFailMode(options.mode, base, { scenario, trace: trace.name });
       }),
     });
   }

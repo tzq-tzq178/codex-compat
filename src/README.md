@@ -6,7 +6,7 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 
 | File | Responsibility | Edit it when |
 | --- | --- | --- |
-| `cli.ts` | Argument parsing, the three subcommands (`check`, `mock`, `codex-smoke`), file writing, exit codes. | A flag is added, or a command's behaviour changes. |
+| `cli.ts` | Argument parsing, the subcommands (`check`, `mock`, `codex-smoke`, `fixes`), file writing, exit codes. | A flag is added, or a command's behaviour changes. |
 | `config.ts` | Turns parsed arguments into one validated `Config`: limit clamping, environment-only key resolution, the URL-policy verdict. | A default, a ceiling or a refusal rule changes. |
 | `constants.ts` | The shared vocabulary: tool name, report and fixture schema versions, scenario ids, default model, candidate key variables. | A constant changes for every module at once. |
 | `runner.ts` | The replay engine: one request per attempt, the request budget, the overall and idle deadlines, redirect handling, SSE capture. | Anything about *how* a request is sent, timed or retried. |
@@ -14,12 +14,12 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `sse.ts` | The incremental SSE parser: chunk vs frame boundaries, multi-line `data:`, CJK-safe text. | The wire parsing rules change. |
 | `fixtures.ts` | Fixture loading, with the strict schema-version and hand-crafted guards. | The fixture format changes — see `docs/fixture-format.md`. |
 | `fixes.ts` | The remediation library: one entry per failure id, each carrying a confidence and its scope. | A failure gains or loses a recommendation. |
-| `verdict.ts` | The four-rung verdict, the scope text shipped in every report, and the fail-closed `unregisteredIds` gate. | The ladder, its invariants or the incompleteness rule changes. |
+| `verdict.ts` | The four-rung verdict, the scope text shipped in every report, the evidence ceiling that clamps the published level to what the run can justify, and the fail-closed `unregisteredIds` gate. | The ladder, its invariants or the incompleteness rule changes. |
 | `types.ts` | The shared type vocabulary (config, captures, assertions, verdict). Type-only, so no import cycle can form. | A shape two modules share changes. |
 | `index.ts` | The library entry point that re-exports the public API for embedders. | Something becomes part of that embedder-facing surface. |
 | `codex-smoke/index.ts` | The optional real `codex` CLI session, run in a throwaway `CODEX_HOME` that is deleted afterwards. | The Codex CLI invocation or its probe changes. |
 | `mock/server.ts` | The offline fake endpoint behind `--mock`: loopback-bound, no network, no key. | A mock mode or its response shape changes. |
-| `mock/transforms.ts` | The pure fixture transforms that inject each mock failure mode. | A failure mode must inject a different defect. |
+| `mock/transforms.ts` | The pure fixture transforms that inject each mock failure mode, each scoped to the traces `FAIL_MODE_TARGETS` declares. | A failure mode must inject a different defect, or must touch a different trace. |
 | `report/index.ts` | The renderer entry point; the four formats are selected here and never touch the filesystem. | A new output format is added. |
 | `report/shared.ts` | Display width (CJK-aware) and the ANSI decision shared by all renderers. | Alignment or colouring comes out wrong. |
 | `report/terminal.ts` | The terminal report — the shape most users actually see. | The default output's wording or order changes. |
@@ -29,7 +29,7 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `report/baseline.ts` | Reads a report from an earlier run and turns the pair into a per-assertion diff (`--baseline`). | The comparison or its schema check changes. |
 | `security/limits.ts` | The hard guards: request budget, class sizes, response-size ceiling. | A ceiling moves. |
 | `security/redact.ts` | The single redaction layer; every string that can be printed goes through `Redactor`. | A new secret-bearing field appears anywhere. |
-| `security/url-policy.ts` | Classifies the target (loopback, private network, public) and refuses what it must. | The classification or confirmation rules change. |
+| `security/url-policy.ts` | Classifies the target (loopback, private network, public) and refuses what it must, from the name as written — it never resolves the host, and every report says so. | The classification or confirmation rules change. |
 | `validators/registry.ts` | The assertion registry: every id exactly once, with its level and fix. | An assertion is added, removed or re-levelled. |
 | `validators/assert.ts` | The collector that resolves every id against the registry and audits both directions of drift. | Collection or the drift audit changes. |
 | `validators/schemas.ts` | Deliberately permissive zod schemas for the envelopes actually inspected. | A gateway field must become required. |

@@ -29,13 +29,16 @@ creates itself, fills with a complete `config.toml` (a `codex-compat` provider w
 `base_url` pointing at the endpoint under test, and the key handed over through the `env_key` variable rather
 than stored in the file), and deletes again afterwards — `--keep-logs` keeps it for inspection, and only the
 directory's basename ever reaches the report, because the absolute path carries the operator's user name
-(`src/codex-smoke/index.ts:77-106`, `281-320`). Third, this is still not verified end to end here: the
-repository carries no recorded CLI run, no `codex` binary is on `PATH` on the machine this was built on, the
-comment in `src/verdict.ts:47-49` still says "Nothing in this codebase sets it to true yet", and the smoke path
-refuses to guess flags when the installed CLI does not expose the expected subcommand shape. Third, it is now
-verified end to end — against exactly one gateway: on 2026-12-18 a real Codex CLI (`0.179.0`) completed both a
-text session and a tool round trip through this path, so `realCliTested` was set and the run reached
-`CODEX-READY` (`docs/cases/l2-self-hosted-gateway.md`). One gateway is not a track record.
+(`src/codex-smoke/index.ts:77-106`, `281-320`). Third, it has been verified end to end exactly once: on
+2026-12-18 a real Codex CLI (`0.179.0`) completed both a text session and a tool round trip through this path, so
+`realCliTested` was set and the run reached `CODEX-READY` (`docs/cases/l2-self-hosted-gateway.md`). The
+repository still carries no recorded run of its own, no `codex` binary is on `PATH` on the machine this was built
+on, and the smoke path refuses to guess flags when the installed CLI does not expose the expected subcommand
+shape. One gateway is not a track record.
+
+`--mock` cannot be combined with `--codex-smoke`, and a mock run never publishes a CLI rung even when a session
+was recorded: the bundled fake endpoint shows that the checker and its own fixture agree, which is not evidence
+about any gateway, so the fixture cannot raise the ceiling.
 
 ## A verdict is scoped to what the report names
 

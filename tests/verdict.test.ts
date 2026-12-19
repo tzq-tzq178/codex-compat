@@ -33,6 +33,15 @@ function answered(id: string): AssertionResult {
   return assertion(id, 'pass', 'critical', { httpStatus: 200 });
 }
 
+/**
+ * 0.1.6, four-way audit: the upper rungs are claims about a run that graded
+ * everything the registry declares. A hand-written assertion list is partial
+ * coverage — the verdict caps it now — so a test that wants the top rung has to
+ * record the registry's critical set, exactly the way a real run does.
+ */
+const gradedCriticals = (): AssertionResult[] =>
+  (Object.keys(CHECK_REGISTRY) as CheckId[]).filter((id) => CHECK_REGISTRY[id].level === 'critical').map((id) => answered(id));
+
 function scenario(id: ScenarioId, status: ScenarioResult['status'], extra: Partial<ScenarioResult> = {}): ScenarioResult {
   return { id, title: `${id} scenario`, status, assertions: [], requests: 1, ...extra };
 }
@@ -41,7 +50,7 @@ const allRunning = () => ALL_SCENARIOS.map((id) => scenario(id, 'pass'));
 
 describe('the verdict ladder', () => {
   it('a clean full run reaches RESPONSES-COMPATIBLE and never claims CODEX-READY', () => {
-    const verdict = computeVerdict({ scenarios: allRunning(), assertions: [answered('A-JSON-ENVELOPE')], mock: false });
+    const verdict = computeVerdict({ scenarios: allRunning(), assertions: gradedCriticals(), mock: false });
     expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
     expect(verdict.protocolCeiling).toBe('RESPONSES-COMPATIBLE');
     expect(verdict.criticalFailures).toEqual([]);
@@ -183,9 +192,13 @@ describe('the verdict ladder', () => {
   });
 
   it('unlocks CODEX-READY only with a real CLI session, and keeps the ceiling honest', () => {
-    const verdict = computeVerdict({ scenarios: allRunning(), assertions: [answered('A-JSON-ENVELOPE')], mock: false, realCliTested: true });
+    const verdict = computeVerdict({ scenarios: allRunning(), assertions: gradedCriticals(), mock: false, realCliTested: true });
     expect(verdict.level).toBe('CODEX-READY');
     expect(verdict.realCliTested).toBe(true);
+    // The evidence ceiling travels with the level: a complete live run that
+    // graded everything can justify the top rung.
+    expect(verdict.evidenceCeiling).toBe('CODEX-READY');
+    expect(verdict.scope).toBe('complete');
     expect(verdict.protocolCeiling).toBe('RESPONSES-COMPATIBLE');
     expect(verdictRank(verdict.protocolCeiling)).toBeLessThan(verdictRank(verdict.level));
     expect(verdict.reasons.some((reason) => reason.includes('a real Codex CLI session was driven'))).toBe(true);
@@ -370,7 +383,7 @@ describe('the top rung is a claim about what was graded', () => {
     const verdict = computeVerdict({
       scenarios: allRunning(),
       assertions: [
-        answered('A-JSON-ENVELOPE'),
+        ...gradedCriticals(),
         assertion('D-STATELESS-INPUT-ECHO', 'skip', 'warning', {
           skipKind: 'not-applicable',
           actual: 'the endpoint never produced the situation this check describes',
@@ -381,6 +394,7 @@ describe('the top rung is a claim about what was graded', () => {
     });
 
     expect(verdict.level).toBe('CODEX-READY');
+    expect(verdict.scope).toBe('complete');
   });
 });
 

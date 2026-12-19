@@ -226,6 +226,13 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
       `${GUTTER}${palette.dim}protocol-only evidence can justify at most ${VERDICT_WORD[envelope.verdict.protocolCeiling]}${palette.reset}`,
     );
   }
+  if (envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
+    // The clamp (0.1.6, four-way audit): the level was lowered because of what
+    // the evidence is, not what the assertions said.
+    lines.push(
+      `${GUTTER}${palette.dim}the evidence in this run can justify at most ${VERDICT_WORD[envelope.verdict.evidenceCeiling]}${palette.reset}`,
+    );
+  }
   /*
    * The two halves of the claim, then what each capability group actually
    * established. Without this block "RESPONSES-COMPATIBLE" hides whether the
@@ -236,6 +243,7 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
     `protocol ${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}` +
       ` · CLI ${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}` +
       ` · evidence ${envelope.verdict.source}` +
+      ` · scope ${envelope.verdict.scope}` +
       (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
   );
   for (const tier of envelope.verdict.tiers) {

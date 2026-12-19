@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AssertionResult, ScenarioResult } from '../src/types.js';
 import { computeVerdict } from '../src/verdict.js';
+import { CHECK_REGISTRY, type CheckId } from '../src/validators/registry.js';
 
 /**
  * 0.1.4 group 2: the verdict has to answer two questions instead of one, and it
@@ -44,6 +45,16 @@ function tier(verdict: ReturnType<typeof computeVerdict>, name: string) {
   if (found === undefined) throw new Error(`no tier "${name}"`);
   return found;
 }
+
+/**
+ * 0.1.6, four-way audit: a run owns the upper rungs only when it graded every
+ * critical check the registry declares. A hand-written assertion list is partial
+ * coverage and the verdict caps it there, so the top-rung cases grade the set.
+ */
+const gradedCriticals = (): AssertionResult[] =>
+  (Object.keys(CHECK_REGISTRY) as CheckId[])
+    .filter((id) => CHECK_REGISTRY[id].level === 'critical')
+    .map((id) => assertion(id, 'a', 'pass', 'critical', { httpStatus: 200 }));
 
 describe('capability tiers', () => {
   it('lights Basic and Tool from a clean mock run, and leaves Session unverified without a CLI session', () => {
@@ -125,24 +136,75 @@ describe('capability tiers', () => {
   it('keeps the CLI claim out of the protocol claim', () => {
     const verdict = computeVerdict({
       scenarios: running(),
-      assertions: [assertion('A-HTTP-STATUS', 'a', 'pass', 'critical', { httpStatus: 200 })],
+      assertions: gradedCriticals(),
       mock: false,
       realCliTested: true,
     });
 
     expect(verdict.protocolCeiling).toBe('RESPONSES-COMPATIBLE');
     expect(verdict.level).toBe('CODEX-READY');
+    expect(verdict.evidenceCeiling).toBe('CODEX-READY');
     expect(verdict.cliVerified).toBe(true);
     expect(verdict.cliLevel).toBe('CODEX-READY');
 
     const withoutCli = computeVerdict({
       scenarios: running(),
-      assertions: [assertion('A-HTTP-STATUS', 'a', 'pass', 'critical', { httpStatus: 200 })],
+      assertions: gradedCriticals(),
       mock: false,
     });
     expect(withoutCli.cliVerified).toBe(false);
     expect(withoutCli.cliLevel).toBeNull();
     expect(withoutCli.level).toBe('RESPONSES-COMPATIBLE');
+  });
+
+  it('caps a mock run at the protocol rung, and withholds the CLI claim with it', () => {
+    /*
+     * 0.1.6, four-way audit: a hand-built verdict (an older report, a fixture)
+     * used to publish CODEX-SMOKE-TESTED / CODEX-READY from a CLI session that
+     * had been driven against the bundled fake server. The fixture can only show
+     * that the checker and its fixture agree, so the CLI claim is withheld.
+     */
+    const verdict = computeVerdict({
+      scenarios: running(),
+      assertions: gradedCriticals(),
+      mock: true,
+      realCliTested: true,
+    });
+
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.evidenceCeiling).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.cliVerified).toBe(false);
+    expect(verdict.cliLevel).toBeNull();
+    expect(verdict.reasons.some((reason) => reason.includes('bundled fake server'))).toBe(true);
+    expect(verdict.reasons.some((reason) => reason.includes('CLI claim is withheld'))).toBe(true);
+  });
+
+  it('caps a restricted run at the protocol rung and names the restriction', () => {
+    const verdict = computeVerdict({
+      scenarios: [scenario('a')],
+      assertions: gradedCriticals(),
+      mock: false,
+      realCliTested: true,
+      only: ['a'],
+    });
+
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.scope).toBe('restricted');
+    expect(verdict.evidenceCeiling).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.reasons.some((reason) => reason.includes('restricted to'))).toBe(true);
+  });
+
+  it('caps a run that never recorded a declared critical check', () => {
+    const verdict = computeVerdict({
+      scenarios: running(),
+      assertions: [assertion('A-HTTP-STATUS', 'a', 'pass', 'critical', { httpStatus: 200 })],
+      mock: false,
+      realCliTested: true,
+    });
+
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
+    expect(verdict.criticalUnrecorded).toBeGreaterThan(0);
+    expect(verdict.reasons.some((reason) => reason.includes('produced no record at all'))).toBe(true);
   });
 });
 

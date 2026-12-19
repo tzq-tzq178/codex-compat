@@ -76,6 +76,8 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
       warnings: 0,
       realCliTested: false,
       protocolCeiling: 'RESPONSES-COMPATIBLE',
+      evidenceCeiling: 'RESPONSES-COMPATIBLE',
+      scope: 'complete',
       source: 'live',
       cliVerified: false,
       cliLevel: null,

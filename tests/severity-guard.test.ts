@@ -35,6 +35,17 @@ function criticalWarning(): AssertionResult {
   };
 }
 
+/**
+ * 0.1.6: the top rung is a claim about a run that graded everything the registry
+ * declares, so a test that wants it has to hand the verdict the critical set
+ * rather than a single row.
+ */
+function gradedCriticals(): AssertionResult[] {
+  return (Object.keys(CHECK_REGISTRY) as CheckId[])
+    .filter((id) => CHECK_REGISTRY[id].level === 'critical')
+    .map((id) => ({ ...criticalWarning(), id, status: 'pass', actual: `${id} held` }));
+}
+
 describe('severity guard', () => {
   it('refuses to record a critical check as a warning', () => {
     const collector = new AssertionCollector('b');
@@ -74,12 +85,14 @@ describe('severity guard', () => {
   it('still reaches the top rung on a clean, fully-graded run', () => {
     const verdict = computeVerdict({
       scenarios: allRunning(),
-      assertions: [{ ...criticalWarning(), status: 'pass', actual: 'delta assembly equals the reported text' }],
+      assertions: [...gradedCriticals(), { ...criticalWarning(), status: 'pass', actual: 'delta assembly equals the reported text' }],
       mock: false,
       realCliTested: true,
     });
 
     expect(verdict.level).toBe('CODEX-READY');
+    expect(verdict.scope).toBe('complete');
+    expect(verdict.criticalUnrecorded).toBe(0);
   });
 
   it('has no scenario that calls warn() on a critical id', () => {

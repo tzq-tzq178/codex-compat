@@ -206,6 +206,13 @@ rejects a request carrying the CLI's own key (`src/mock/server.ts:17-25`, `165-1
 CLI, refuses to guess flags when it does not expose the expected subcommand shape, and sets
 `realCliTested` only when a session actually succeeded (`src/cli.ts:261-264`, `409-433`).
 
+Both entry points that can drive a session — `check --codex-smoke` and the `codex-smoke` command — pass the URL
+policy first, before the CLI is probed, so the refusal is a property of the URL rather than of the machine. `--mock`
+cannot be combined with either: the fake endpoint is served by the checker's own process and the session is driven
+synchronously, so the run would block the server it is talking to. A mock run also never publishes a CLI rung —
+`cliVerified` and `cliLevel` are withheld — because a session recorded against the fixture is evidence about the
+checker, not about a gateway.
+
 ## 10. Comparing two runs: `--baseline`
 
 A report answers "does this endpoint speak the dialect today?". After a gateway upgrade the question is a

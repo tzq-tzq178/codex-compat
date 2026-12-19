@@ -273,13 +273,43 @@ export const FAIL_MODE_TARGETS: Record<string, Array<{ scenario: string; trace: 
   'fail-streaming-continuation': [{ scenario: 'd', trace: 'd1-stateful-continuation' }],
 };
 
+/**
+ * Is this (scenario, trace) one of the traces the mode declares it touches?
+ *
+ * The gate exists because volume is not scope: `applyFailMode` used to be called
+ * for *every* trace of every queue, and most transforms then decided for
+ * themselves whether to fire — `fail-no-tools` rewrote any trace that carried a
+ * forced tool call, `fail-http` rewrote all of them, and the streaming modes rewrote
+ * every streaming trace in every scenario. A run that meant to break scenario c
+ * therefore also broke scenario d's continuation leg, so the evidence a reader saw
+ * was a contaminated mix of "the defect under test" and "other things this mode
+ * happened to touch" (0.1.6, four-way audit: fault-injection pollution).
+ *
+ * Scope is now declared once, in `FAIL_MODE_TARGETS`, and enforced here: a trace
+ * that is not on the list is served exactly as the fixture defines it.
+ */
+export function isFailModeTarget(mode: string, scenario: string, trace: string): boolean {
+  const targets = FAIL_MODE_TARGETS[mode];
+  if (!targets) return false;
+  return targets.some((target) => target.scenario === scenario && target.trace === trace);
+}
+
 export function failModeNote(mode: string): string | null {
   const targets = FAIL_MODE_TARGETS[mode];
   if (!targets) return null;
   return `failure mode "${mode}" is injected into ${targets.map((target) => `${target.scenario}/${target.trace}`).join(', ')}; every other trace stays well-formed`;
 }
 
-export function applyFailMode(mode: string, config: MockConfig): MockConfig {
+/**
+ * Apply a failure mode to one trace's response.
+ *
+ * The `target` argument is required on purpose: a caller cannot inject a defect
+ * without naming which trace it is transforming, and a trace outside the mode's
+ * declared list comes back untouched. The inner guards in the transforms stay —
+ * they are a second gate, not the first one.
+ */
+export function applyFailMode(mode: string, config: MockConfig, target: { scenario: string; trace: string }): MockConfig {
+  if (!isFailModeTarget(mode, target.scenario, target.trace)) return config;
   switch (mode) {
     case 'fail-missing-events':
       return applyMissingEvents(config);

@@ -18,6 +18,37 @@ released version with evidence in the repository.
 - **`--model` under `--mock` is no longer silent (WKBD P3).** The report records the requested value, but the fake endpoint replays fixed fixture responses; a warning says so in stderr and in the endpoint notes.
 - **`--out-base` is validated up front (WKBD P3).** Over-long names, path separators and reserved characters are refused before a request is spent, instead of failing at `writeFileSync` with a bare ENOENT after a complete run.
 
+### Judgment authority and consent gates in the tree for `0.1.6` (four-way audit round, unreleased)
+
+- **`--mock` and `--codex-smoke` are now refused instead of publishing a CLI rung.** The bundled fake
+  endpoint is served by this same process and the CLI session is driven synchronously, so the smoke run
+  blocked the server it was talking to and the session it did record was recorded against the fixture —
+  then folded into the verdict as `CODEX-READY`. Combining them exits 2 before a config is built.
+- **A mock run can no longer publish a CLI rung, even when a session was recorded.** `cliVerified` and
+  `cliLevel` are withheld when `--mock` is active, and the reason says why. Defence in depth: a baseline or
+  a hand-built report from an older build cannot carry the claim forward either.
+- **The verdict is clamped to what the evidence in the run can justify (`evidenceCeiling`, `scope`).**
+  Three things that used to be published as an unqualified level now cap it: a run restricted with `--only`
+  (a partial run is not a complete pass), a run that stopped early, and — new — a run where a critical check
+  the registry declares produced **no record at all**. The clamp also withholds the two upper rungs when the
+  run does not cover the whole surface. `scope` (`complete` / `restricted` / `partial` / `withheld`) travels
+  in JSON, markdown, HTML and the terminal report, and the reasons name every input to the clamp.
+- **`codex-smoke` goes through the URL policy, with the same opt-in flags as `check`.** It used to hand the
+  Codex CLI — and the operator's key with it — to any host `--base-url` named, while `check` refused exactly
+  those. `--allow-private` and `--allow-remote` now exist on this command too, and the gate runs **before the
+  CLI is looked for**, so a machine without `codex` cannot mask the refusal. Regression:
+  `tests/codex-smoke-url-policy.test.ts`.
+- **Failure injection is scoped to the trace each mode declares.** A mode used to be applied to every trace
+  of every queue and then decide for itself whether to fire, so `fail-no-tools` rewrote scenario `d`'s
+  continuation leg and `fail-http` rewrote all of them: the evidence mixed "the defect under test" with
+  "everything else this mode touched". `FAIL_MODE_TARGETS` declares the scope, `applyFailMode` enforces it
+  by requiring the caller to name the trace, and a trace outside the list is served untouched. Regression:
+  `tests/mock-transforms.test.ts` (asserts the *same object* comes back).
+- **DNS is disclosed, not fixed.** The URL policy classifies the endpoint as written and never resolves it,
+  so a hostname whose answer changes — or one that resolves into loopback or private space — defeats that
+  classification. Every report now carries that sentence in its scope list; resolving the name and gating on
+  the answer is a separate decision with its own consent model, and it needs the maintainer's sign-off.
+
 ### Fixed in the tree after `0.1.5` (unreleased)
 
 - **The strict `get_weather` tool schema was invalid, and the report blamed gateways for it.**

@@ -44,18 +44,19 @@ import type {
   TierResult,
   Verdict,
   VerdictLevel,
+  VerdictScope,
 } from './types.js';
 import { CHECK_REGISTRY, transportFailureId } from './validators/registry.js';
 
 export interface VerdictInput {
   scenarios: ScenarioResult[];
   assertions: AssertionResult[];
-/** Running against the bundled fake server rather than a real endpoint. */
+  /** Running against the bundled fake server rather than a real endpoint. */
   mock: boolean;
   /**
-   * True when a real Codex CLI smoke test produced evidence for this run.
-   * Nothing in this codebase sets it to true yet; the field exists so the
-   * upper two rungs are unreachable until something actually does.
+   * True when a real Codex CLI smoke test produced evidence for this run. It is
+   * set only when a session actually completed, so a protocol-only run never
+   * reaches the upper two rungs; a `--mock` run is clamped below them as well.
    */
   realCliTested?: boolean;
   /** Set when the request budget stopped the run before it finished. */
@@ -336,8 +337,45 @@ export function computeVerdict(input: VerdictInput): Verdict {
   /** `--only` measured part of the surface on purpose; it is not a complete pass. */
   const restrictedTo = (input.only?.length ?? 0) > 0;
 
+  /**
+   * The evidence ceiling: the highest rung the evidence *in this run* can
+   * justify, whatever the assertion rows look like (0.1.6, four-way audit).
+   *
+   * A ladder position is a claim, and a claim needs evidence of the right kind:
+   *
+   *   - a withheld report (the checker's own inconsistency) supports nothing;
+   *   - the bundled fake server supports no CLI rung at all: a session driven
+   *     against the fixture shows the fixture, not a gateway;
+   *   - a restricted (`--only`) or otherwise partial run measured part of the
+   *     surface, so the whole-surface rungs are out of reach;
+   *   - a declared critical check that produced no record (R2) means the run
+   *     never established what the upper rungs assert, so they are capped even
+   *     when every recorded assertion passed.
+   *
+   * `level` is clamped to this ceiling after the ladder runs, and the clamp
+   * always pushes a reason, so a summary cannot quote the lower rung without the
+   * sentence that explains it.
+   */
+  const withheld = unregisteredIds.length > 0;
+  const budgetStopped = input.budgetExhausted === true;
+  const scope: VerdictScope = withheld
+    ? 'withheld'
+    : restrictedTo
+      ? 'restricted'
+      : executedScenarios.length < scenarios.length || budgetStopped || criticalUnrecorded > 0
+        ? 'partial'
+        : 'complete';
+  const evidenceCeiling: VerdictLevel = withheld
+    ? 'NOT-READY'
+    : input.mock || scope !== 'complete'
+      ? 'RESPONSES-COMPATIBLE'
+      : realCliTested
+        ? 'CODEX-READY'
+        : 'RESPONSES-COMPATIBLE';
+
   const reasons: string[] = [];
-  const incomplete = executedScenarios.length < scenarios.length || unregisteredIds.length > 0 || restrictedTo;
+  const incomplete =
+    executedScenarios.length < scenarios.length || unregisteredIds.length > 0 || restrictedTo || criticalUnrecorded > 0;
   let level: VerdictLevel;
 
   if (unregisteredIds.length > 0) {
@@ -383,8 +421,39 @@ export function computeVerdict(input: VerdictInput): Verdict {
     }
   } else if (incomplete) {
     level = 'RESPONSES-COMPATIBLE';
-    reasons.push(`the core protocol held for the ${executedScenarios.length} scenario(s) that ran, but ${scenarios.length - executedScenarios.length} did not run, so this verdict is not final`);
-    for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`);
+    /*
+     * Partial coverage, and the reason differs: scenarios that never ran, a run
+     * restricted on purpose, or a run that recorded every scenario but left a
+     * declared critical check without any record. Each of those has to be named
+     * here rather than folded into one sentence that reads as "the run was
+     * shortened" when the scenarios in fact all ran.
+     */
+    if (restrictedTo) {
+      // First, because a restriction is the *reason* the rest of the surface is
+      // missing: `--only a` leaves b–e unrun by design, not by accident.
+      reasons.push(
+        `the core protocol held for the scenario(s) this run was restricted to (${(input.only ?? []).join(', ')}), so it covers part of the surface and is not a complete pass`,
+      );
+    } else if (executedScenarios.length < scenarios.length) {
+      reasons.push(
+        `the core protocol held for the ${executedScenarios.length} scenario(s) that ran, but ${scenarios.length - executedScenarios.length} did not run, so this verdict is not final`,
+      );
+      for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`);
+    } else {
+      reasons.push('the core protocol held for every scenario this run executed, but the run does not cover the whole surface, so this verdict is not final');
+    }
+    if (criticalUnverified > 0) {
+      // The checks the run was meant to grade and could not: a hole in the
+      // evidence, listed by id so a reader does not have to hunt through the rows.
+      reasons.push(`${criticalUnverified} critical check(s) that should have been graded could not be, so this verdict does not cover them:`);
+      reasons.push(...unverifiedSkips.filter((result) => result.level === 'critical').map((result) => `${result.id}: ${result.actual}`));
+    }
+    if (criticalUnrecorded > 0) {
+      // Declared, critical, and never written down: nothing in this run says
+      // whether they hold, so the ids are named (0.1.6, four-way audit).
+      reasons.push(`${criticalUnrecorded} critical check(s) the registry declares produced no record at all in this run, so nothing here says whether they hold:`);
+      reasons.push(...unrecordedEntries.filter(([, entry]) => entry.level === 'critical').map(([id]) => id));
+    }
   } else {
     // Protocol complete. The rung above requires a real CLI session *and* a run
     // that measured everything it set out to measure.
@@ -405,6 +474,34 @@ export function computeVerdict(input: VerdictInput): Verdict {
       reasons.push('a real Codex CLI session was driven against this endpoint and completed');
       if (warnings.length > 0) reasons.push(`${warnings.length} warning(s) were raised and are listed below; none of them decide the verdict`);
     }
+  }
+
+  /*
+   * The clamp. Everything above decided what the assertion rows support; this
+   * decides what the evidence supports, and the lower of the two is what gets
+   * published. It only ever lowers the level, and it always says why.
+   */
+  if (verdictRank(level) > verdictRank(evidenceCeiling)) {
+    const because: string[] = [];
+    if (input.mock) {
+      because.push('the evidence came from the bundled fake server, which can only show that the checker and its fixture agree');
+    }
+    if (restrictedTo) {
+      because.push(
+        `the run was restricted to scenario(s) ${(input.only ?? []).join(', ')}, so it does not cover the surface the upper rungs speak about`,
+      );
+    }
+    if (executedScenarios.length < scenarios.length) {
+      because.push(`only ${executedScenarios.length} of ${scenarios.length} scenario(s) executed`);
+    }
+    if (budgetStopped) because.push('the request budget ran out before every scenario finished');
+    if (criticalUnrecorded > 0) {
+      because.push(
+        `${criticalUnrecorded} critical check(s) the registry declares produced no record at all, so the claim the upper rungs make was never established`,
+      );
+    }
+    reasons.push(`the verdict is capped at ${evidenceCeiling}: ${because.join('; ')}`);
+    level = evidenceCeiling;
   }
 
   if (input.mock) {
@@ -428,7 +525,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
       ? 'the checker emitted assertion ids outside its own registry, so this report is withheld rather than reported as a floor'
       : restrictedTo
         ? `the run was restricted to scenario(s) ${(input.only ?? []).join(', ')}, so it measured part of the surface on purpose and is not a complete pass`
-        : incomplete
+        : executedScenarios.length < scenarios.length
           ? `only ${executedScenarios.length} of ${scenarios.length} scenarios executed, so this verdict is a floor rather than a finding`
           : 'all five scenarios executed') +
     (unrecordedIds.length > 0
@@ -454,23 +551,40 @@ export function computeVerdict(input: VerdictInput): Verdict {
    */
   const protocolCeiling: VerdictLevel = level === 'NOT-READY' ? 'NOT-READY' : 'RESPONSES-COMPATIBLE';
   const source: EvidenceSource = input.mock ? 'mock' : 'live';
-  const cliLevel: VerdictLevel | null = realCliTested ? (level === 'CODEX-READY' ? 'CODEX-READY' : 'CODEX-SMOKE-TESTED') : null;
+  /**
+   * A CLI session recorded against the bundled fixture is not evidence about a
+   * real gateway, so the CLI claim is withheld in a mock run. (`check` refuses
+   * `--mock` together with `--codex-smoke` outright; this is defence in depth
+   * for reports and baselines produced elsewhere.)
+   */
+  const cliClaimAllowed = realCliTested && !input.mock;
+  const cliLevel: VerdictLevel | null = cliClaimAllowed
+    ? level === 'CODEX-READY'
+      ? 'CODEX-READY'
+      : 'CODEX-SMOKE-TESTED'
+    : null;
+  if (realCliTested && !cliClaimAllowed) {
+    reasons.push(
+      'a CLI session was recorded, but this run drove it against the bundled fake server, so the CLI claim is withheld rather than published',
+    );
+  }
 
   return {
     level,
     reasons,
+    scope,
+    evidenceCeiling,
     // Ids, not a count: the count is `criticalFailures.length`, and a consumer
     // that only wants to know *which* checks failed should not have to re-walk
     // the assertion list. The readable detail stays in the assertions.
     criticalFailures: failedCritical.map((result) => result.id),
     warnings: warnings.length,
     realCliTested,
-    protocolCeiling,
-    // The CLI claim and the protocol claim are different claims: a report must
+    protocolCeiling,    // The CLI claim and the protocol claim are different claims: a report must
     // be able to say "the wire format held" without implying that a Codex
     // session finished, and vice versa.
     source,
-    cliVerified: realCliTested,
+    cliVerified: cliClaimAllowed,
     cliLevel,
     tiers: computeTiers(scenarios, collapsed, realCliTested, source),
     criticalUnverified,

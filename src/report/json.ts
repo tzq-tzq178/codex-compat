@@ -31,6 +31,12 @@ function ordered(envelope: ReportEnvelope): unknown {
     verdict: {
       level: verdict.level,
       protocolCeiling: verdict.protocolCeiling,
+      // What the evidence in this run can justify, and how much of the surface
+      // it speaks about (0.1.6, four-way audit). `level` is clamped to the
+      // ceiling, so a consumer that only reads `level` still sees the honest
+      // number; this field is what says *why* it stopped there.
+      evidenceCeiling: verdict.evidenceCeiling,
+      scope: verdict.scope,
       realCliTested: verdict.realCliTested,
       // The CLI claim travels apart from the protocol claim, and the evidence
       // source travels with both: a mock run answers about the checker's own

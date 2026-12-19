@@ -77,6 +77,15 @@ const NOT_TESTED_BASE = [
   'Long-context, truncation and token-limit behaviour: responses are judged by shape, not by size.',
   "Authentication failures and rate limiting: those cannot be produced on demand against somebody else's endpoint, so they are modelled in the bundled fake server only.",
   'Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.',
+  /*
+   * 0.1.6, four-way audit (GPT): disclosed, not fixed. The URL policy classify-
+   * and-never-discover rule means the endpoint is judged by the name as written,
+   * so a hostname whose DNS answer changes between classification and connection
+   * — or resolves into loopback or private space — defeats the class it was given.
+   * Closing that needs a resolved-address check with its own consent model, and
+   * the audit asked for disclosure first (the severity change needs Bob's sign-off).
+   */
+  'DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.',
 ];
 
 const NOT_TESTED_CLI_LINE =
@@ -203,6 +212,25 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     quiet: options.quiet,
     env: process.env,
   });
+
+  /*
+   * 0.1.6, four-way audit (GPT audit + 6.3): `--mock` with `--codex-smoke` is
+   * refused rather than silently producing CODEX-READY.
+   *
+   * One reason is mechanical: the bundled fake endpoint is served by this same
+   * process and the CLI session is driven synchronously, so the smoke run blocks
+   * the event loop that would answer it — the run sits there timing out against
+   * itself. The other is the verdict: a CLI session recorded against the fixture
+   * proves the fixture, not a gateway, so a mock run must never reach a CLI rung
+   * even where the plumbing happens to work.
+   *
+   * Exit 2 (usage): nothing about any endpoint was decided here.
+   */
+  if (config.mock !== 'off' && options.codexSmoke === true) {
+    throw new ConfigError(
+      '--mock and --codex-smoke cannot be combined: the bundled fake endpoint is served by this process and the CLI session is driven synchronously, so the smoke run would block the very server it is talking to. Point --codex-smoke at a real endpoint, or run --mock without it — a CLI session against the fixture proves nothing about a gateway either way.',
+    );
+  }
 
   const store = FixtureStore.create(options.fixtures);
   const fixtureNotes = store.integrityReport();
@@ -735,10 +763,14 @@ interface SmokeOptions {
   out?: string;
   detect?: boolean;
   keepLogs?: boolean;
+  /** Operator explicitly confirmed a private-network (non-loopback) target. */
+  allowPrivate?: boolean;
+  /** Operator explicitly confirmed a third-party (public) target. */
+  allowRemote?: boolean;
 }
 
-async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
-  const probe = probeCodexCli();
+/** The probe block both `codex-smoke` paths print before they do anything else. */
+function printProbeBlock(probe: ReturnType<typeof probeCodexCli>): void {
   process.stdout.write(
     `${TOOL_NAME} codex-smoke\n` +
       `  command:   ${probe.command}\n` +
@@ -747,10 +779,69 @@ async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
       `  drivable:  ${probe.drivable ? 'yes' : 'no'}\n`,
   );
   for (const note of probe.notes) warn(note);
+}
+
+async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
+  if (options.detect) {
+    const detectProbe = probeCodexCli();
+    printProbeBlock(detectProbe);
+    if (!detectProbe.found) {
+      fail('the Codex CLI is not installed or not on PATH');
+      // The remediation goes to stderr with the error it belongs to: `info` writes to
+      // stdout, where it would be lost the moment anyone redirects the report stream.
+      warn('the Codex CLI is not installed; install it with `npm i -g @openai/codex` (https://github.com/openai/codex) and rerun this command');
+      return EXIT_UNUSABLE;
+    }
+    if (!detectProbe.drivable) {
+      fail('the installed CLI does not expose the subcommand shape this probe understands; refusing to guess flags');
+      return EXIT_UNUSABLE;
+    }
+    info(
+      'probe only: --detect reads `codex --version` and its help text and nothing else, so nothing was configured, ' +
+        'installed or written — rerun without --detect to drive one real session',
+    );
+    return EXIT_OK;
+  }
+
+  if (!options.baseUrl) {
+    throw new ConfigError('--base-url is required: the smoke test needs an endpoint to point the CLI at');
+  }
+
+  /*
+   * 0.1.6, four-way audit (6.3): `check` guarded its endpoint with the URL policy
+   * but this command did not, so `codex-smoke --base-url <anything>` handed the
+   * Codex CLI — and the operator's API key with it — to a host that `check` would
+   * have refused for want of `--allow-remote` or `--allow-private`.
+   *
+   * The classifier now runs here, and it runs *before* the CLI is looked for: the
+   * refusal is a property of the URL and nothing else. A machine without `codex`
+   * installed must not be able to mask it, and a test on such a machine must still
+   * be able to exercise the gate.
+   */
+  const config = buildConfig({
+    baseUrl: options.baseUrl,
+    model: options.model,
+    apiKeyEnv: options.apiKeyEnv,
+    timeout: numberOption(options.timeout),
+    allowRemote: options.allowRemote,
+    allowPrivate: options.allowPrivate,
+    quiet: true,
+    env: process.env,
+  });
+  const decision = config.urlDecision;
+  for (const note of decision?.notes ?? []) warn(note);
+  if (decision?.requiresConfirmation) {
+    // Exit 2: nothing was decided about any endpoint, the operator simply has not
+    // vouched for this one yet.
+    throw new ConfigError(
+      `refusing to point the Codex CLI at ${decision.normalizedUrl}: it is a ${decision.class.replace(/-/g, ' ')} endpoint. ${decision.notes.join(' ')}`,
+    );
+  }
+
+  const probe = probeCodexCli();
+  printProbeBlock(probe);
   if (!probe.found) {
     fail('the Codex CLI is not installed or not on PATH');
-    // The remediation goes to stderr with the error it belongs to: `info` writes to
-    // stdout, where it would be lost the moment anyone redirects the report stream.
     warn('the Codex CLI is not installed; install it with `npm i -g @openai/codex` (https://github.com/openai/codex) and rerun this command');
     return EXIT_UNUSABLE;
   }
@@ -758,24 +849,6 @@ async function commandCodexSmoke(options: SmokeOptions): Promise<number> {
     fail('the installed CLI does not expose the subcommand shape this probe understands; refusing to guess flags');
     return EXIT_UNUSABLE;
   }
-  if (options.detect) {
-    info(
-      'probe only: --detect reads `codex --version` and its help text and nothing else, so nothing was configured, ' +
-        'installed or written — rerun without --detect to drive one real session',
-    );
-    return EXIT_OK;
-  }
-  if (!options.baseUrl) {
-    throw new ConfigError('--base-url is required: the smoke test needs an endpoint to point the CLI at');
-  }
-  const config = buildConfig({
-    baseUrl: options.baseUrl,
-    model: options.model,
-    apiKeyEnv: options.apiKeyEnv,
-    timeout: numberOption(options.timeout),
-    quiet: true,
-    env: process.env,
-  });
   const redactor = new Redactor();
   if (config.apiKey) redactor.addLiteral(config.apiKey);
   const outcome = await runCodexSmoke({
@@ -871,7 +944,7 @@ function buildProgram(): Command {
     .option('--allow-remote', 'allow a public endpoint')
     .option('--min-level <level>', 'exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)')
     .option('--baseline <file>', 'compare this run against an earlier JSON report and exit 1 on a regression')
-    .option('--codex-smoke', 'also drive one real Codex CLI session and fold it into the verdict')
+    .option('--codex-smoke', 'also drive one real Codex CLI session and fold it into the verdict (cannot be combined with --mock)')
     .option('--keep-logs', "keep a smoke run's throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--dry-run', 'print what would be sent, then stop')
     .option('--verbose', 'print every assertion, not just failures and warnings')
@@ -903,6 +976,10 @@ function buildProgram(): Command {
     .option('--timeout <ms>', 'timeout for the CLI run in milliseconds')
     .option('--keep-logs', "keep the throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--out <file>', 'write the outcome as JSON to this file')
+    // The smoke path drives the real CLI at this endpoint, so it goes through the
+    // same consent gate `check` uses (0.1.6, four-way audit 6.3).
+    .option('--allow-private', 'allow a private-network (non-loopback) endpoint')
+    .option('--allow-remote', 'allow a public endpoint')
     .action(async (options: SmokeOptions) => {
       process.exitCode = await commandCodexSmoke(options);
     });

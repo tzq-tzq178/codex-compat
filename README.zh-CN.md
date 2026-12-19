@@ -69,6 +69,13 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 `Protocol: RESPONSES-COMPATIBLE · CLI: not verified` 的意思是「线上格式过了、但没人驱动过 Codex 会话」，
 两个半边谁也不能从对方推出来。
 
+**最终印出的档位取两个数的较低者：断言支持到哪里，本次运行的证据允许到哪里。** `evidenceCeiling` 就是后一个数，
+`scope` 说明这次到底谈了多少面：`complete`（完整）、`restricted`（`--only` 限定）、`partial`（场景或记录缺失）、
+`withheld`（检查器自身不自洽）。三种情况会压住档位，而且每种都会在 reasons 里自报：有意限定的运行不算完整通过；mock
+运行封在 `RESPONSES-COMPATIBLE` 且不发 CLI 结论 —— 内置假端点只能说明检查器与自己的 fixture 一致；而一次从没记录到
+某条注册表声明的 critical 检查的运行同样被封顶 —— 运行里没有任何东西说明那条检查成立。压顶只会把档位往下压，并且
+总会附上解释它的那句话。
+
 **三项能力分组分别点亮**（`Basic` / `Tool` / `Session`），所以「能流式返回文本、但交不出工具调用」的网关会
 直接显示成 `Tool: failed`，而不是藏在某一个档位背后：
 
@@ -83,8 +90,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 它们计入 `notApplicableCritical` 并写进该分组说明。
 
 **证据来源跟着结论一起走。** `source: mock` 表示回答的是内置假端点：它只说明检查器和自己的 fixture 一致，
-**不是**关于任何真实网关的证据。`PARTIAL` 标记这次没测完整个面 —— `--only`、场景被跳过、或本该测的 critical
-检查没测成（`criticalUnverified`）。部分结果仍然有用，只是绝不会被当成完整结论呈现。
+**不是**关于任何真实网关的证据。`PARTIAL` 标记这次没测完整个面 —— `--only`、场景被跳过、本该测的 critical
+检查没测成（`criticalUnverified`）、或一条记录都没产生（`criticalUnrecorded`）。部分结果仍然有用，只是绝不会被当成完整结论呈现。
 
 **从没跑过的检查不是通过。** `unrecordedIds` 列出声明的断言 id 里本次运行**一条记录都没产生**的那些，
 `criticalUnrecorded` 数出其中 critical 的数量。没执行的检查什么都不写：它既不是失败，也不是 `unverified` 跳过，
@@ -115,7 +122,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 
 这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
 一共 31 个条目，打包约 489 kB、解包约 1.76 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
-会打印当前值，2026-12-19 打的是 `32 entries, 538489 bytes packed, 1991939 bytes unpacked`；其中大半是
+会打印当前值，2026-12-19 打的是 `32 entries, 559449 bytes packed, 2069193 bytes unpacked`；其中大半是
 source map —— 故意保留：一个诊断工具的结论本该可审计）。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
@@ -145,9 +152,18 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 能连上那个地址的人都能看到它重放的报文，所以这种情况工具会显著警告，并在启动时把实际绑定的地址打出来。
 假端点永远不会收到真实密钥（它会拒绝调用方自己的 key）。用完 Ctrl-C 关掉，别挂在共享网络上。
 
+每种故障模式只作用在它声明的那几条报文上（`FAIL_MODE_TARGETS`，见 `src/mock/transforms.ts`），而且这个范围在变换
+执行之前就被强制：`fail-no-tools` 只打断场景 c 的强制工具调用，场景 d 的续接报文与 fixture 定义逐字一致；`fail-http`
+也只动一次请求，不是每个队列。所以读者看到的证据是"被测的那个缺陷"，而不是它加上模式顺手改到的一切。
+
 `codex-smoke --detect` 是更窄的一个问题，完全不碰端点：只读 `codex --version` 与它自己的 help 文本，把探测结果打出来；
 没有可驱动的 CLI 时退出码 2，并给出装法。它不安装任何东西、不发任何请求、也不写 `CODEX_HOME`——只有不加 `--detect`
 时才会真正驱动一次会话。
+
+`codex-smoke` 与 `check` 走同一套 URL 策略：公网端点要 `--allow-remote`、非 loopback 私网要 `--allow-private`，
+而且拒绝发生在**探测 CLI 之前**——机器上没装 `codex` 也掩盖不了它。`--mock` 与 `--codex-smoke` 不能同用：假端点由
+本进程自己服务、会话又是同步驱动的，同用会卡住它正在对话的那个服务器；何况拿 fixture 跑出来的会话本来就不说明任何
+网关的事。
 
 真正的会话是**实验性**的，而且需要你自己先装好 `codex`——本工具永远不会替你安装或升级 CLI。它会自建一次性
 `CODEX_HOME`，在里面写一份完整的 `config.toml`（一个 `wire_api = "responses"` 的 `codex-compat` provider，指向你给的
@@ -173,7 +189,8 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 - **密钥不进 argv**：只从 `CODEX_COMPAT_API_KEY` → `OPENAI_API_KEY` → `--api-key-env` 指定的变量读取；
   命令行里出现疑似密钥字面量时直接拒绝运行。报告里只记录用了哪个变量名。
 - **公网/私网端点必须显式放行**：公网缺 `--allow-remote`、非 loopback 私网缺 `--allow-private`，在发第一个请求**之前**
-  就以退出码 2 停下；loopback 与 `*.localhost` 不需要。工具只做分类，从不做探测发现。
+  就以退出码 2 停下；loopback 与 `*.localhost` 不需要。工具只做分类，从不做探测发现——这一点是双向的，每份报告都会写明：
+  主机名的 DNS 答案会变、或解析进 loopback/私网地址空间，都可能让这个分类失效；你给的名字就是你担保的名字。
 - **脱敏是有损的**：密钥替换成固定占位符（绝不保留片段），且在任何落盘之前完成；URL 按解析而非正则脱敏。
 - **只读**：只向你指定的端点发协议请求，不回写对端。
 - **无遥测、无账号、无联网检查**：运行时依赖只有 `commander` 与 `zod`。
@@ -184,7 +201,7 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 
 通过只说明报告里记录的那个端点、在那个时间点的报文格式成立。它**不**证明 Codex CLI 会话能完成（那要 `--codex-smoke`），
 也不涉及：工具实际执行、只有坏服务器才会产生的流形状、单轮以外的状态续接、长上下文/截断/延迟/成本、对别人端点的鉴权与限流、
-以及 Responses 之外的一切（Chat Completions、embeddings、Realtime）。
+主机名背后的 DNS 答案（URL 策略只按写下来的名字分类、从不解析）、以及 Responses 之外的一切（Chat Completions、embeddings、Realtime）。
 
 完整清单见 [docs/limitations.md](docs/limitations.md)；本仓库自身的验证现状也写在里面：**已实测 1 个公网网关（停在
 `NOT-READY`）、1 个回环代理（`RESPONSES-COMPATIBLE`）与 1 个自建网关（`CODEX-READY`，见[已测端点](#已测端点)），

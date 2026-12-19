@@ -73,6 +73,15 @@ passed one. A verdict is scoped to the model, endpoint and date printed in the r
 different evidence: `Protocol: RESPONSES-COMPATIBLE · CLI: not verified` says the wire format held and that
 nobody drove a Codex session, and neither half may be inferred from the other.
 
+**The published level is the lower of two numbers: what the assertions support and what the evidence in the run
+can justify.** `evidenceCeiling` is that second number, and `scope` says how much of the surface the run spoke
+about — `complete`, `restricted` (a `--only` run), `partial` (scenarios or records missing) or `withheld` (the
+checker's own inconsistency). Three things cap it, and each names itself in the reasons: a run restricted on
+purpose is not a complete pass; a mock run is capped at `RESPONSES-COMPATIBLE` with its CLI claim withheld,
+because the bundled fake server can only show that the checker and its fixture agree; and a run that never
+recorded a critical check the registry declares is capped the same way, because nothing in it says whether that
+check holds. The clamp only ever lowers the level, and it always ships the sentence that explains it.
+
 **Three capability groups are lit separately** (`Basic`, `Tool`, `Session`), so a gateway that streams text
 but cannot hand over a tool call is visible as `Tool: failed` instead of hiding behind one rung:
 
@@ -89,9 +98,9 @@ not unlight a group — it is counted as `notApplicableCritical` and named in th
 
 **Evidence source travels with the result.** `source: mock` means the bundled fake endpoint answered: it shows
 that the checker and its own fixture agree, which is not evidence about any real gateway. `PARTIAL` marks a run
-that did not measure the whole surface — `--only`, a skipped scenario, or a critical check the run was meant to
-grade and could not (`criticalUnverified`). A partial run is still a useful result; it is just never presented
-as a complete one.
+that did not measure the whole surface — `--only`, a skipped scenario, a critical check the run was meant to
+grade and could not (`criticalUnverified`), or one that produced no record at all (`criticalUnrecorded`). A
+partial run is still a useful result; it is just never presented as a complete one.
 
 **A check that never ran is not a pass.** `unrecordedIds` lists declared ids that produced no row at all in the
 run, and `criticalUnrecorded` counts the critical ones among them. A check that never executes writes nothing:
@@ -149,10 +158,16 @@ healthy run and `fail-no-tools`. See [examples/README.md](examples/README.md) fo
 the suggested fix; the other four run with the same command and CI asserts their exit codes. All of these
 come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
 
+Each mode is scoped to the traces it declares (`FAIL_MODE_TARGETS` in `src/mock/transforms.ts`), and the scope is
+enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced tool call and leaves scenario
+`d`'s continuation leg exactly as the fixture defines it, and `fail-http` touches one request rather than every
+queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
+to match.
+
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
 `docs/*.md` and the root documents — 32 entries, about 526 kB packed and 1.90 MB unpacked at the time of
 writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
-figures; as of 2026-12-19 it printed `32 entries, 538489 bytes packed, 1991939 bytes unpacked`), source maps included
+figures; as of 2026-12-19 it printed `32 entries, 559449 bytes packed, 2069193 bytes unpacked`), source maps included
 (they are most of that size, and a diagnostic tool's findings should stay auditable). A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
@@ -180,7 +195,8 @@ is documented in [docs/how-it-works.md](docs/how-it-works.md).
 --allow-remote            allow a public endpoint
 --min-level <level>       exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)
 --baseline <file>         compare this run against an earlier JSON report and exit 1 on a regression
---codex-smoke             also drive one real Codex CLI session and fold it into the verdict
+--codex-smoke             also drive one real Codex CLI session and fold it into the verdict (cannot be
+                          combined with --mock)
 --dry-run                 print what would be sent, then stop
 --verbose                 print every assertion, not just failures and warnings
 --quiet                   print one summary line instead of the full report (onto stderr in JSON mode)
@@ -199,6 +215,12 @@ leave it running on a shared network.
 CLI's own help text, prints what it found, and exits 2 when there is nothing drivable — along with how to
 install it. It never installs anything, never sends a request and never writes to `CODEX_HOME`; a real session
 runs only when you leave `--detect` off.
+
+`codex-smoke` goes through the same URL policy as `check`: a public endpoint needs `--allow-remote`, a
+non-loopback private one needs `--allow-private`, and the refusal happens **before the CLI is looked for**, so a
+machine without `codex` installed cannot mask it. `--mock` and `--codex-smoke` cannot be combined: the bundled
+fake endpoint is served by this same process and the session is driven synchronously, so the run would block the
+server it is talking to — and a session recorded against the fixture proves nothing about a gateway anyway.
 
 A real session is **experimental**, and it needs a `codex` binary you already installed — this tool never
 installs or upgrades the CLI for you. It creates its own throwaway `CODEX_HOME`, writes a complete `config.toml`
@@ -316,7 +338,9 @@ placeholder cannot reach the registry even if CI is skipped.
   and the report records only *which* variable was used.
 - **Public and private endpoints need an explicit opt-in.** A public host without `--allow-remote`, or a
   non-loopback private host without `--allow-private`, stops the run with exit code 2 before the first request.
-  Loopback and `*.localhost` need neither. The tool classifies; it never discovers.
+  Loopback and `*.localhost` need neither. The tool classifies; it never discovers — which cuts both ways, and
+  every report says so: a hostname whose DNS answer changes, or one that resolves into loopback or private
+  address space, can defeat the class it was given. The name you pass is the name you vouch for.
 - **Redaction is lossy by design.** Secrets become fixed placeholders — never partial values — and redaction
   happens before anything is stored, so report evidence is safe to paste into a public issue. URLs are redacted
   by parsing, not by regex.
@@ -338,6 +362,8 @@ establish that the Codex CLI completes a session (that needs `--codex-smoke`), a
 - long-context, truncation and token limits, latency and cost — none of these are thresholds anywhere in this
   tool;
 - authentication failures and rate limiting against somebody else's endpoint;
+- the DNS answer behind a hostname: the URL policy classifies the name as written and never resolves it, so a
+  name that resolves somewhere else is a name you vouched for rather than one the tool checked;
 - anything that is not the Responses API: Chat Completions, embeddings and Realtime are out of scope.
 
 The full list, plus the gaps specific to this checkout, is in [docs/limitations.md](docs/limitations.md).

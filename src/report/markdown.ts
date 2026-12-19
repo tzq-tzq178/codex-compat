@@ -90,12 +90,9 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   lines.push(`**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`);
   lines.push('');
   if (envelope.verdict.incomplete) {
+    // One line, because `completenessNote` already names every reason the run is
+    // a floor: a missing scenario, a missing record, or a restricted run.
     lines.push(`**PARTIAL** — ${cell(envelope.verdict.completenessNote)}`);
-    lines.push('');
-  } else if (envelope.verdict.criticalUnrecorded > 0) {
-    // Not partial — every scenario ran — but a declared critical check left no
-    // record, so the note still has to be read out (BUGHUNT R2).
-    lines.push(`**UNRECORDED CHECKS** — ${cell(envelope.verdict.completenessNote)}`);
     lines.push('');
   }
   /*
@@ -106,10 +103,14 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   lines.push(
     `Protocol: \`${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}\` · ` +
       `CLI: \`${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}\` · ` +
-      `Evidence: \`${envelope.verdict.source}\`` +
+      `Evidence: \`${envelope.verdict.source}\` · ` +
+      `Scope: \`${envelope.verdict.scope}\`` +
       (envelope.verdict.criticalUnverified > 0 ? ` · \`${envelope.verdict.criticalUnverified}\` critical check(s) not graded` : '') +
       (envelope.verdict.criticalNotApplicable > 0
         ? ` · \`${envelope.verdict.criticalNotApplicable}\` critical check(s) not applicable here (unverified)`
+        : '') +
+      (envelope.verdict.criticalUnrecorded > 0
+        ? ` · \`${envelope.verdict.criticalUnrecorded}\` critical check(s) left no record at all`
         : ''),
   );
   lines.push('');
@@ -139,6 +140,13 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
   if (envelope.verdict.protocolCeiling !== envelope.verdict.level) {
     lines.push(
       `Protocol-only evidence can justify at most \`${VERDICT_WORD[envelope.verdict.protocolCeiling]}\`; ` +
+        `the reported level is \`${VERDICT_WORD[envelope.verdict.level]}\`.`,
+    );
+    lines.push('');
+  }
+  if (envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
+    lines.push(
+      `The evidence in this run can justify at most \`${VERDICT_WORD[envelope.verdict.evidenceCeiling]}\`; ` +
         `the reported level is \`${VERDICT_WORD[envelope.verdict.level]}\`.`,
     );
     lines.push('');
