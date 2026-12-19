@@ -8,13 +8,13 @@
 
 **UNRECORDED CHECKS** — all five scenarios executed, and 1 declared check(s) — 1 of them critical — produced no record at all in this run, so nothing here says whether they hold
 
-Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `1` critical check(s) not graded · `11` critical check(s) not applicable here (unverified)
+Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `2` critical check(s) not graded · `11` critical check(s) not applicable here (unverified)
 
 | Capability | Status | Scenarios | What it means |
 | --- | --- | --- | --- |
 | Basic | `verified` | a, b | 4 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
 | Tool | `failed` | c, d | a critical check failed: C-FUNCTION-CALL-ITEM; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
-| Session | `unverified` | d | the run could not grade 1 critical check(s): D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
+| Session | `unverified` | d | the run could not grade 2 critical check(s): D-STATEFUL-CONTINUE, D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway |
 
 - the endpoint answered, but the Responses dialect is not fully met:
 - C-FUNCTION-CALL-ITEM (function_call item emitted) failed: no function_call item was emitted [no function_call items | events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1]
@@ -27,7 +27,7 @@ Protocol: `not established` · CLI: `not verified` · Evidence: `mock` · `1` cr
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.1.4 |
+| Tool | codex-compat 0.1.5 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |
@@ -211,14 +211,14 @@ Coverage: 2 pass · 0 warn · 1 fail · 5 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Continuation with previous_response_id | SKIP | — |
+| Streaming continuation with previous_response_id | SKIP | — |
 | Continuation by replaying the full input array | SKIP | — |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
 | `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/first-leg |
 | `D-STATELESS-INPUT-ECHO` | warning | FAIL | call_id preserved end to end | the first leg produced no call_id, so no continuation can be linked |
-| `D-STATEFUL-CONTINUE` | warning | SKIP | 2xx, a second assistant answer, and a successful terminal event | not verified |
+| `D-STATEFUL-CONTINUE` | critical | SKIP | 2xx on the streaming continuation leg, and a second assistant answer | not verified |
 | `D-STATELESS-CONTINUE` | warning | SKIP | 2xx, a second assistant answer, and a successful terminal event | not verified |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | SKIP | request echoes the tool output and the response answers it | not verified |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | SKIP | previous_response_id reflected in the response | not verified |

@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "tool": {
     "name": "codex-compat",
-    "version": "0.1.4"
+    "version": "0.1.5"
   },
   "generatedAt": "2026-01-01T00:00:00.000Z",
   "model": "gpt-5-codex",
@@ -158,8 +158,8 @@
       "requests": 3,
       "modes": [
         {
-          "id": "d/stateful",
-          "title": "Continuation with previous_response_id",
+          "id": "d/streaming-stateful",
+          "title": "Streaming continuation with previous_response_id",
           "status": "pass",
           "assertionIds": [
             "D-HTTP-STATUS",
@@ -751,17 +751,17 @@
       "level": "critical",
       "status": "pass",
       "expected": "HTTP 200 for each leg",
-      "actual": "HTTP 200 for scenario-d/stateful",
+      "actual": "HTTP 200 for scenario-d/streaming-stateful",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1683 bytes in 1ms",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
       "id": "D-STATEFUL-CONTINUE",
       "scenario": "d",
-      "name": "previous_response_id",
-      "level": "warning",
+      "name": "streaming previous_response_id continuation",
+      "level": "critical",
       "status": "pass",
-      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "expected": "2xx on the streaming continuation leg, and a second assistant answer",
       "actual": "HTTP 200 and a second answer of 31 chars",
       "evidence": "",
       "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
@@ -779,7 +779,7 @@
     {
       "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
       "scenario": "d",
-      "name": "tool output consumed (stateful)",
+      "name": "tool output consumed (streaming continuation)",
       "level": "warning",
       "status": "pass",
       "expected": "request echoes the tool output and the response answers it",
@@ -849,7 +849,7 @@
       "level": "critical",
       "status": "pass",
       "expected": "stateful OR stateless continuation passes",
-      "actual": "at least one continuation style works (previous_response_id=pass; stateless replay=pass)",
+      "actual": "at least one continuation style works (streaming continuation=pass; stateless replay=pass)",
       "evidence": ""
     },
     {
@@ -859,7 +859,7 @@
       "level": "critical",
       "status": "pass",
       "expected": "per-mode results reported separately",
-      "actual": "the two continuation styles were reported independently (previous_response_id=pass; stateless replay=pass)",
+      "actual": "the two continuation styles were reported independently (streaming continuation=pass; stateless replay=pass)",
       "evidence": ""
     },
     {

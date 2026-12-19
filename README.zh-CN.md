@@ -16,7 +16,7 @@
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版 —— `0.1.4` 已发布 npm**（2026-12-19）。Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> **预览版 —— `0.1.4` 已发布 npm**（2026-12-19）；本仓库当前是 `0.1.5`，尚未发布。Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
@@ -93,25 +93,28 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 
 ## 检查什么
 
-断言注册表共定义 **64 条断言 id**（32 critical / 32 warning）；一次正常跑完的运行会报出其中 **63 条**（31 critical / 32 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **50 of 66 assertions passed**（50 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
+断言注册表共定义 **64 条断言 id**（33 critical / 31 warning）；一次正常跑完的运行会报出其中 **63 条**（32 critical / 31 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **50 of 66 assertions passed**（50 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
 
 | # | 场景 | 检查内容 | 断言数（正常运行） | 内置 `pass` 结果（通过/警告/失败/跳过） |
 | --- | --- | --- | --- | --- |
 | a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
 | b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 23（12 / 11） | 18/1/0/4 |
 | c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 13（10 / 3） | 8/1/0/4 |
-| d | 工具往返 | 两种续接方式：重发全量上下文、`previous_response_id` | 12（7 / 5） | 12/0/0/0 |
+| d | 工具往返 | 两种续接方式：重发全量上下文、流式 `previous_response_id` | 12（8 / 4） | 12/0/0/0 |
 | e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
-| | **合计** | | **报出 66 条（34 critical / 32 warning）** | **50/4/0/12**，用掉 8 次请求里的 7 次 |
+| | **合计** | | **报出 66 条（35 critical / 31 warning）** | **50/4/0/12**，用掉 8 次请求里的 7 次 |
 
-五种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`。
-前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页）。其中两个模式的真实报告
+六种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`、
+`fail-streaming-continuation`。
+前四种是文档化形状，第五种是超出原始规格的补充（端点根本不讲 HTTP SSE，比如 404／登录页），第六种是流式续接被拒
+（首轮流式正常、带 `previous_response_id` 的续接 400、stateless 重放仍可用——0.1.4 会把这种网关判成
+`RESPONSES-COMPATIBLE`，0.1.5 起该腿按 critical 记为被拒）。其中两个模式的真实报告
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
-[examples/README.md](examples/README.md)；另外三个跑同一条命令即可，退出码由 CI 断言。
+[examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
 这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
 一共 31 个条目，打包约 489 kB、解包约 1.76 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
-会打印当前值，2026-12-19 打的是 `31 entries, 530291 bytes packed, 1961975 bytes unpacked`；其中大半是
+会打印当前值，2026-12-19 打的是 `32 entries, 538489 bytes packed, 1991939 bytes unpacked`；其中大半是
 source map —— 故意保留：一个诊断工具的结论本该可审计）。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
@@ -121,7 +124,7 @@ source map —— 故意保留：一个诊断工具的结论本该可审计）�
 ```
 --base-url <url>           Responses API 基址；缺 /responses 时自动补上
 --model <name>             请求使用的模型（默认 gpt-5-codex）
---mock <scenario>          pass | fail-missing-events | fail-no-tools | fail-bad-stream | fail-http | off
+--mock <scenario>          pass | fail-missing-events | fail-no-tools | fail-bad-stream | fail-http | fail-streaming-continuation | off
 --api-key-env <name>       持有密钥的环境变量名（密钥永远不作为参数传入）
 --max-requests <n>         本次运行的请求预算，硬上限 64（默认 8）
 --allow-private            允许私网（非 loopback）端点

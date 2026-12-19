@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 64 ids: 32 `critical` and 32 `warning`. The two tables at the end of
+aspirational. The registry holds 64 ids: 33 `critical` and 31 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -133,15 +133,24 @@ exercised; no tool was executed by a model". It exists so a PASS here can never 
 `D-...` assertions describe the two ways a client can feed a tool result back, and they are reported
 independently:
 
-- `D-STATEFUL-CONTINUE`, `D-STATEFUL-CONSUMES-TOOL-OUTPUT`, `D-STATEFUL-PREVIOUS-ID-ECHOED`: the
-  `previous_response_id` style.
+- `D-STATEFUL-CONTINUE` (**critical**), `D-STATEFUL-CONSUMES-TOOL-OUTPUT`,
+  `D-STATEFUL-PREVIOUS-ID-ECHOED`: the streaming `previous_response_id` style — the leg carries
+  `previous_response_id` plus the `function_call_output` on a stream, which is the shape Codex itself
+  sends. A refusal here is a refusal of the tool round trip, so `D-STATEFUL-CONTINUE` is critical and a
+  passing stateless replay does not average it away.
 - `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`: the style that replays the whole `input` array.
 - `D-AT-LEAST-ONE-CONTINUATION`: "at least one continuation style works", expected as "stateful OR
-  stateless continuation passes" (`src/validators/registry.ts:429-435`). One passing style is enough
-  for the scenario, even when the other fails.
+  stateless continuation passes" (`src/validators/registry.ts:429-435`). It reports whether *any* style
+  worked; it never cancels a critical failure recorded against one of them.
 - `D-NO-FALSE-GLOBAL-FAILURE`: the self-check assertion, critical, statement "A failure of one
   continuation mode is not generalised into 'all tool workflows are broken'", expected "per-mode
   results reported separately" (`src/validators/registry.ts:436-442`).
+
+A continuation leg that was attempted with real ids and answered with a non-2xx status is graded as a
+**rejection** of that style: `D-STATEFUL-CONTINUE` fails and carries the status in its evidence. A leg
+that could not be linked — the first leg returned no response id, or the first leg itself failed — stays
+an `unverified` skip, because a status problem in front of it is not evidence about continuation support.
+That is the same two-way split the transport gates use (`src/scenarios.ts:976-996`).
 
 `D-NO-FALSE-GLOBAL-FAILURE` is also listed in `SELF_CHECK_IDS` in `src/verdict.ts:73`. If it ever
 fails, the verdict fails closed with "the checker itself reported a self-consistency failure, so no
@@ -219,7 +228,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 ## Registry
 
-`critical` (32):
+`critical` (33):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -250,13 +259,14 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
 | `D-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
+| `D-STATEFUL-CONTINUE` | 2xx on the streaming continuation leg, and a second assistant answer | `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
 | `B-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `C-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (32):
+`warning` (31):
 
 | Id | Expected |
 | --- | --- |
@@ -280,7 +290,6 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |
 | `C-ARGUMENTS-AGREE` | `arguments.done` matches the assembled deltas (lengths only, never the payload) |
-| `D-STATEFUL-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | the request echoes the tool output and the response answers it |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | `previous_response_id` reflected in the response |
 | `D-STATELESS-CONTINUE` | 2xx, a second assistant answer, and a successful terminal event |

@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "tool": {
     "name": "codex-compat",
-    "version": "0.1.4"
+    "version": "0.1.5"
   },
   "generatedAt": "2026-01-01T00:00:00.000Z",
   "model": "gpt-5-codex",
@@ -23,7 +23,7 @@
     "source": "mock",
     "cliVerified": false,
     "cliLevel": null,
-    "criticalUnverified": 1,
+    "criticalUnverified": 2,
     "criticalNotApplicable": 11,
     "duplicateIdRows": 0,
     "unrecordedIds": [
@@ -68,10 +68,11 @@
           "d"
         ],
         "blockingIds": [
+          "D-STATEFUL-CONTINUE",
           "D-AT-LEAST-ONE-CONTINUATION"
         ],
         "notApplicableCritical": 0,
-        "note": "the run could not grade 1 critical check(s): D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+        "note": "the run could not grade 2 critical check(s): D-STATEFUL-CONTINUE, D-AT-LEAST-ONE-CONTINUATION; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
       }
     ],
     "warnings": 10,
@@ -168,8 +169,8 @@
       "requests": 1,
       "modes": [
         {
-          "id": "d/stateful",
-          "title": "Continuation with previous_response_id",
+          "id": "d/streaming-stateful",
+          "title": "Streaming continuation with previous_response_id",
           "status": "skip",
           "assertionIds": []
         },
@@ -762,10 +763,10 @@
     {
       "id": "D-STATEFUL-CONTINUE",
       "scenario": "d",
-      "name": "previous_response_id",
-      "level": "warning",
+      "name": "streaming previous_response_id continuation",
+      "level": "critical",
       "status": "skip",
-      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "expected": "2xx on the streaming continuation leg, and a second assistant answer",
       "actual": "not verified",
       "evidence": "the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)",
       "skipKind": "unverified",
@@ -786,7 +787,7 @@
     {
       "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
       "scenario": "d",
-      "name": "tool output consumed (stateful)",
+      "name": "tool output consumed (streaming continuation)",
       "level": "warning",
       "status": "skip",
       "expected": "request echoes the tool output and the response answers it",

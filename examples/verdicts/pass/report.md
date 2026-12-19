@@ -23,7 +23,7 @@ Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · `
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.1.4 |
+| Tool | codex-compat 0.1.5 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |
@@ -165,14 +165,14 @@ Coverage: 12 pass · 0 warn · 0 fail · 0 skip · 3 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Continuation with previous_response_id | PASS | `D-HTTP-STATUS`, `D-STATEFUL-CONTINUE`, `D-STATEFUL-PREVIOUS-ID-ECHOED`, `D-STATEFUL-CONSUMES-TOOL-OUTPUT`, `D-TERMINAL-STATE` |
+| Streaming continuation with previous_response_id | PASS | `D-HTTP-STATUS`, `D-STATEFUL-CONTINUE`, `D-STATEFUL-PREVIOUS-ID-ECHOED`, `D-STATEFUL-CONSUMES-TOOL-OUTPUT`, `D-TERMINAL-STATE` |
 | Continuation by replaying the full input array | PASS | `D-HTTP-STATUS`, `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`, `D-TERMINAL-STATE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
 | `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/first-leg |
-| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/stateful |
-| `D-STATEFUL-CONTINUE` | warning | PASS | 2xx, a second assistant answer, and a successful terminal event | HTTP 200 and a second answer of 31 chars |
+| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/streaming-stateful |
+| `D-STATEFUL-CONTINUE` | critical | PASS | 2xx on the streaming continuation leg, and a second assistant answer | HTTP 200 and a second answer of 31 chars |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | PASS | previous_response_id reflected in the response | previous_response_id="resp_fixture_0001" is the response id this run sent |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | PASS | request echoes the tool output and the response answers it | the answer reflects the tool output for call_fixture_0001 |
 | `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
@@ -180,8 +180,8 @@ Coverage: 12 pass · 0 warn · 0 fail · 0 skip · 3 request(s).
 | `D-STATELESS-CONTINUE` | warning | PASS | 2xx, a second assistant answer, and a successful terminal event | HTTP 200 and a second answer of 31 chars |
 | `D-STATELESS-INPUT-ECHO` | warning | PASS | call_id preserved end to end | the replayed function_call_output was consumed for call_fixture_0001 |
 | `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
-| `D-AT-LEAST-ONE-CONTINUATION` | critical | PASS | stateful OR stateless continuation passes | at least one continuation style works (previous_response_id=pass; stateless replay=pass) |
-| `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | the two continuation styles were reported independently (previous_response_id=pass; stateless replay=pass) |
+| `D-AT-LEAST-ONE-CONTINUATION` | critical | PASS | stateful OR stateless continuation passes | at least one continuation style works (streaming continuation=pass; stateless replay=pass) |
+| `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | the two continuation styles were reported independently (streaming continuation=pass; stateless replay=pass) |
 
 ### e — Error shapes (PASS)
 

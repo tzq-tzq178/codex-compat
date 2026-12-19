@@ -21,7 +21,7 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-"> **Preview — `0.1.4` is on npm** (published 2026-12-19). Mock evidence is not gateway evidence; the
+"> **Preview — `0.1.4` is on npm** (published 2026-12-19); this tree carries `0.1.5`, not published yet. Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -101,8 +101,8 @@ from `TRANSPORT_FAILURE_IDS`, not maintained by hand.
 
 ## What it checks
 
-The registry defines **64 assertion ids** (32 `critical`, 32 `warning`); a healthy run reports **63 of them**
-(31 `critical`, 32 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+The registry defines **64 assertion ids** (33 `critical`, 31 `warning`); a healthy run reports **63 of them**
+(32 `critical`, 31 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
 it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
 duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
 arrives at all. So the passing mock
@@ -117,9 +117,9 @@ older report as a critical failure (`tests/severity-guard.test.ts`).
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
 | b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 23 (12 critical, 11 warning) | 18/1/0/4 |
 | c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 13 (10 critical, 3 warning) | 8/1/0/4 |
-| d | Tool round trip | both continuation styles: resend the transcript, and `previous_response_id` | 12 (7 critical, 5 warning) | 12/0/0/0 |
+| d | Tool round trip | both continuation styles: replaying the transcript, and the streaming `previous_response_id` leg | 12 (8 critical, 4 warning) | 12/0/0/0 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **66 reported (34 critical, 32 warning)** | **50/4/0/12**, 7 of 8 requests |
+| | **total** | | **66 reported (35 critical, 31 warning)** | **50/4/0/12**, 7 of 8 requests |
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
 The 12 skips in a passing run are mostly structurally
@@ -132,7 +132,7 @@ event-light must not be killed by a diagnostic.
 
 ### Bundled failure modes
 
-`--mock` ships five behaviours so a failure can be read without breaking a real gateway:
+`--mock` ships six behaviours so a failure can be read without breaking a real gateway:
 
 | Mode | Knocks out | Verdict | Exit |
 | --- | --- | --- | --- |
@@ -141,16 +141,17 @@ event-light must not be killed by a diagnostic.
 | `fail-no-tools` | `function_call` items, so the round trip has no `call_id` | `NOT-READY` | 1 |
 | `fail-bad-stream` | the Responses envelope (`A-JSON-ENVELOPE`) and the terminal event | `NOT-READY` | 1 |
 | `fail-http` | the request itself (404 on the first call) | `NOT-READY` | 1 |
+| `fail-streaming-continuation` | the streaming continuation (`D-HTTP-STATUS`, `D-STATEFUL-CONTINUE`) | `NOT-READY` | 1 |
 
-Two of the five modes' real reports are checked in under [`examples/verdicts/`](examples/verdicts/) — a
+Two of the six modes' real reports are checked in under [`examples/verdicts/`](examples/verdicts/) — a
 healthy run and `fail-no-tools`. See [examples/README.md](examples/README.md) for the failing assertion and
-the suggested fix; the other three run with the same command and CI asserts their exit codes. All of these
+the suggested fix; the other four run with the same command and CI asserts their exit codes. All of these
 come from the bundled fake server, so they are evidence about the checker, not about any real endpoint.
 
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 31 entries, about 489 kB packed and 1.76 MB unpacked at the time of
+`docs/*.md` and the root documents — 32 entries, about 526 kB packed and 1.90 MB unpacked at the time of
 writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
-figures; as of 2026-12-19 it printed `31 entries, 530291 bytes packed, 1961975 bytes unpacked`), source maps included
+figures; as of 2026-12-19 it printed `32 entries, 538489 bytes packed, 1991939 bytes unpacked`), source maps included
 (they are most of that size, and a diagnostic tool's findings should stay auditable). A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
@@ -161,7 +162,8 @@ is documented in [docs/how-it-works.md](docs/how-it-works.md).
 --base-url <url>          Responses API base URL; the /responses path is appended when missing
 --model <name>            model to request (default gpt-5-codex)
 --mock <scenario>         use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools,
-                          fail-bad-stream, fail-http, or off (pass is used when no --base-url is given)
+                          fail-bad-stream, fail-http, fail-streaming-continuation, or off (pass is used when
+                          no --base-url is given)
 --format <formats>        terminal, md, html or json; repeatable and comma-separated both work (default terminal)
 --out <dir>               write the non-terminal formats into this directory
 --out-base <name>         base file name for written reports

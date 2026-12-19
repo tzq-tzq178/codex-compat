@@ -142,7 +142,7 @@ rather than by pattern-matching a human-readable string (`src/validators/assert.
 | a `Non-streaming text` | does a plain Responses call return the documented envelope and a text item | `a1-non-stream-text` | 1 |
 | b `Streaming text` | does streaming arrive as SSE and assemble across chunk boundaries | `b1-stream-text-full-events` | 1 |
 | c `Tool call` | does a forced tool call produce a well-formed `function_call` item | `c1-single-tool-call` | 1 |
-| d `Tool round trip` | do both continuation styles work: `previous_response_id` and a stateless replay | `d0-first-leg-tool-call`, `d1-stateful-continuation`, `d2-stateless-continuation` | 3 |
+| d `Tool round trip` | do both continuation styles work: a **streaming** `previous_response_id` leg and a stateless replay | `d0-first-leg-tool-call`, `d1-stateful-continuation`, `d2-stateless-continuation` | 3 |
 | e `Error shapes` | is a deliberately invalid request rejected in a parseable way | `e1-bad-request` | 1 |
 
 That is 7 planned requests against a default ceiling of 8, one request of headroom
@@ -151,6 +151,13 @@ d costs three because it is three genuinely different requests (first leg, state
 stateless continuation), not one request inspected three ways. The extended traces are not replayed live
 because a healthy endpoint cannot be asked to lose a `call_id` or truncate a stream, so testing those
 over the wire would test the mock rather than the endpoint.
+
+The stateful leg is sent as a **stream**: it carries `previous_response_id` plus the `function_call_output`
+on a `text/event-stream` request, which is the shape Codex itself uses for a tool round trip. A leg that
+was attempted with real ids and answered with a non-2xx status is graded as a **rejection** of that style
+(`D-STATEFUL-CONTINUE` is critical, so a 400 there ends the run at `NOT-READY` and a passing stateless
+replay cannot average it away). A leg that could not be linked to a real first leg stays an `unverified`
+skip, because a status problem in front of it is not evidence about continuation support.
 
 A budget stop is detected from the reason a scenario was skipped, not from its status, and is reported
 as a gap in coverage rather than as a defect (`src/cli.ts:277-281`, `src/scenarios.ts:166`).
