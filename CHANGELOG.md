@@ -12,9 +12,9 @@ released version with evidence in the repository.
 
 ## [0.1.5] — 2026-12-19
 
-Published on npm and tagged with a GitHub Release. Judgment-correctness round: the streaming
-continuation leg a tool-using session actually sends is graded now, and a gateway that refuses it ends at
-`NOT-READY` instead of `RESPONSES-COMPATIBLE`.
+Judgment-correctness round: the streaming continuation leg a tool-using session actually sends is graded
+now, and a gateway that refuses it ends at `NOT-READY` instead of `RESPONSES-COMPATIBLE`. The version is
+tagged `v0.1.5`; the publication record for each round lives in `docs/release-checklist.md`.
 
 ### Fixed and Added in `0.1.5`
 
