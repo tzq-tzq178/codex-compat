@@ -49,6 +49,19 @@ released version with evidence in the repository.
   classification. Every report now carries that sentence in its scope list; resolving the name and gating on
   the answer is a separate decision with its own consent model, and it needs the maintainer's sign-off.
 
+### Grading changes in the tree for `0.1.6` (unreleased)
+
+- **A late `response.created` is graded as metadata, not as a missing event.** One critical id
+  (`B-FIRST-EVENT-CREATED`) covered two different claims: that the stream carries `response.created` at all, and
+  that the frame is the first one. A gateway that opens with another event and sends `response.created` a frame
+  later was failed for a defect it does not have, and a stream that never carried the event failed for exactly the
+  same reason, so the two were indistinguishable in a report. They are split now: `B-CREATED-EVENT-MISSING`
+  (critical) asserts the event arrived somewhere in the stream, `B-FIRST-EVENT-CREATED` is a warning that grades
+  position only, and scenario `b` skips the position check when the event never arrived, because then there is no
+  ordering to judge. The registry, both assertion tables, the published split and the bundled samples move with
+  it: 65 registered ids (33 critical, 32 warning), a healthy run reports 64 of them (32 critical, 32 warning) over
+  67 rows (51 pass / 4 warn / 12 skip). Regression: `tests/created-event-split.test.ts`.
+
 ### Fixed in the tree after `0.1.5` (unreleased)
 
 - **The strict `get_weather` tool schema was invalid, and the report blamed gateways for it.**

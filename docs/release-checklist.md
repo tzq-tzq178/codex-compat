@@ -147,6 +147,11 @@ check:pack` printed `31 entries, 477400 bytes packed, 1758018 bytes unpacked; 10
 `477341 / 1757847` — same entry count, tens of bytes apart, because every shipped page moves the total). The
 name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
 
+The `0.1.6` tree measures `32 entries, 561101 bytes packed, 2075789 bytes unpacked; 11 docs/*.md pages` with
+the same command (2026-12-20, after that day's 0.1.6 documentation edits), so its tarball is
+`codex-compat-cli-0.1.6.tgz` with `dist.shasum 715c11c427384af62072f4158d3ba778179b4dd2`. Same entry count as
+`0.1.5`: the release-gate round added documentation pages, not shipped entries.
+
 The `0.1.5` tree measures `32 entries, 538489 bytes packed, 1991939 bytes unpacked; 11 docs/*.md pages` with
 the same command (2026-12-19, after that day's 0.1.5 documentation edits), so its tarball is
 `codex-compat-cli-0.1.5.tgz`. One entry more than `0.1.4`: the streamed-continuation case page moved the
