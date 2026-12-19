@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>codex-compat 检测结果（D03）</title>
+<!--
+  D03 template. `scripts/build-gui.mjs` fills the four markers below and writes
+  `gui/d03/index.html`. The page is opened straight from disk (file://): it embeds its
+  own CSS, its own bundle and its fixed sample reports, so it has no network access,
+  no fetch, and no access to the filesystem beyond the file it was opened from.
+-->
+<style>
+/*{{CSS}}*/
+</style>
+</head>
+<body>
+<div class="page">
+  <main id="d03-body">
+    <!--{{BODY}}-->
+  </main>
+</div>
+<script id="d03-samples" type="application/json">/*{{SAMPLES}}*/</script>
+<script>/*{{JS}}*/</script>
+</body>
+</html>

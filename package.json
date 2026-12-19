@@ -54,6 +54,7 @@
     "inventory": "node scripts/inventory.mjs",
     "check:placeholders": "node scripts/check-placeholders.mjs",
     "check:pack": "node scripts/check-pack.mjs",
+    "build:gui": "node scripts/build-gui.mjs",
     "examples": "node scripts/make-examples.mjs",
     "demo": "tsx src/cli.ts check --mock pass --format terminal",
     "demo:fail": "tsx src/cli.ts check --mock fail-missing-events --format terminal",

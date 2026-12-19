@@ -1,0 +1,338 @@
+/**
+ * D03 page renderer — turns the view model into HTML, and nothing else.
+ *
+ * WHY a pure string builder: the page must be testable without a browser, and the
+ * frozen package forbids guessing at what a value means. `renderD03Page(view)` is a
+ * function of the view model alone, so `tests/gui-d03-render.test.ts` can assert the
+ * exact wording rules (four questions in order, no bare PASS, "未提供" instead of a
+ * fabricated zero, mock banner on every screen) without a DOM.
+ *
+ * The page never recomputes: every number and word below is read from `D03View`, which
+ * in turn only reads the report JSON.
+ */
+
+import { esc, scalar, statusDisplay, yesNo, MISSING_TEXT } from '../shared/view-helpers.js';
+import type { D03Failure, D03View } from '../d03-view.js';
+
+const QUESTION_INDEX = ['①', '②', '③', '④'];
+
+function bannerFor(view: D03View): string {
+  if (view.error !== null) {
+    const kindWord =
+      view.error.kind === 'empty' ? '文件为空' : view.error.kind === 'unreadable-json' ? '无法解析' : '不是报告';
+    const detail = view.error.detail === null ? '' : `<span class="source-line">${esc(view.error.detail)}</span>`;
+    return `<div class="banner error"><span class="glyph">✕</span><div><strong>${esc(kindWord)}：</strong>${esc(
+      view.error.message,
+    )}${detail}</div></div>`;
+  }
+  if (view.mock) {
+    return `<div class="banner mock"><span class="glyph">模拟</span><div>${esc(view.sourceLabel)}</div></div>`;
+  }
+  if (view.sourceLabel.startsWith('真实来源')) {
+    return `<div class="banner live"><span class="glyph">真实</span><div>${esc(view.sourceLabel)}</div></div>`;
+  }
+  return `<div class="banner unknown"><span class="glyph">?</span><div>${esc(view.sourceLabel)}</div></div>`;
+}
+
+function headerBlock(view: D03View): string {
+  const meta = [
+    `${esc(view.identity.tool.display)} ${esc(view.identity.version.display)}`,
+    `生成时间 ${esc(view.identity.generatedAt.display)}`,
+    `schemaVersion ${esc(view.identity.schemaVersion.display)}`,
+    `mode ${esc(view.identity.mode.display)}`,
+  ].join(' · ');
+  return `<header class="header">
+  <h1>codex-compat 检测结果（D03）</h1>
+  <span class="meta">${meta}</span>
+  <label class="sample-picker">报告样本
+    <select id="sample-select"></select>
+  </label>
+</header>`;
+}
+
+function verdictTitle(view: D03View): string {
+  const badges = [
+    `<span class="badge">范围：${esc(view.verdict.scope.display)}</span>`,
+    `<span class="badge">完整性：${view.verdict.incomplete.value === true ? '不完整' : yesNo(view.verdict.incomplete.value)}</span>`,
+    `<span class="badge">真实 Codex CLI：${yesNo(view.verdict.realCliTested.value)}</span>`,
+  ];
+  if (view.verdict.cliVerified.value !== null) {
+    badges.push(`<span class="badge">CLI 会话：${yesNo(view.verdict.cliVerified.value)}</span>`);
+  }
+  return `<div class="verdict-title">
+  <h2>判定：${esc(view.verdict.levelLabel)}</h2>
+  ${badges.join('\n  ')}
+</div>
+<p class="verdict-sub">等级原样引用报告字段 <code>verdict.level</code>，本页不重新计算、不提升也不降低结论${
+    view.verdict.completenessNote.missing
+      ? ''
+      : `；报告自述：${esc(view.verdict.completenessNote.display)}`
+  }。</p>`;
+}
+
+function questionsBlock(view: D03View): string {
+  return `<section class="q-grid">
+${view.questions
+  .map(
+    (q, index) => `  <div class="q-card">
+    <span class="q-index">${QUESTION_INDEX[index] ?? ''}</span>
+    <span class="q-question">${esc(q.question)}</span>
+    <div class="q-answer">${esc(q.answer)}</div>
+    ${q.boundary === null ? '' : `<div class="q-boundary">${esc(q.boundary)}</div>`}
+    <span class="q-source">来源：${esc(q.source)}</span>
+  </div>`,
+  )
+  .join('\n')}
+</section>`;
+}
+
+function ceilingsBlock(view: D03View): string {
+  const rungs = (active: string | null): string =>
+    ['NOT-READY', 'RESPONSES-COMPATIBLE', 'CODEX-SMOKE-TESTED', 'CODEX-READY']
+      .map((rung) => `<span class="rung${rung === active ? ' active' : ''}">${esc(rung)}</span>`)
+      .join('<span class="arrow">→</span>');
+  const relationWord: Record<D03View['ceilings']['relation'], string> = {
+    equal: '等级相同',
+    'evidence-lower': '证据上限更低',
+    'evidence-higher': '证据上限更高',
+    unknown: '无法比较',
+  };
+  return `<section class="panel">
+  <h3>结论的上限：协议能力 vs 本次证据</h3>
+  <div class="ladder"><span class="rung">协议上限</span>${rungs(view.ceilings.protocol.value)}</div>
+  <div class="ladder"><span class="rung">证据上限</span>${rungs(view.ceilings.evidence.value)}</div>
+  <p><strong>${esc(relationWord[view.ceilings.relation])}</strong>：${esc(view.ceilings.explanation)}</p>
+  <p class="note">两个 ceiling 是阶梯上的等级，本页不做数值相减、不算百分比、不给综合评分。来源：<code>${esc(
+    view.ceilings.protocol.source,
+  )}</code> / <code>${esc(view.ceilings.evidence.source)}</code>。</p>
+</section>`;
+}
+
+function countCell(label: string, value: number | null, tone: string, hint: string): string {
+  return `<div class="count ${value === null ? 'missing' : tone}">
+    <span class="k">${esc(label)}</span>
+    <span class="v">${value === null ? MISSING_TEXT : value}</span>
+    <span class="k">${esc(hint)}</span>
+  </div>`;
+}
+
+function countsBlock(view: D03View): string {
+  const c = view.counts;
+  return `<section class="panel">
+  <h3>四类计数（按断言行自身的 status）</h3>
+  <div class="counts">
+    ${countCell('通过 pass', c.passed, 'pass', '✓')}
+    ${countCell('注意 warn', c.warned, 'warn', '!')}
+    ${countCell('失败 fail', c.failed, 'fail', '✕')}
+    ${countCell('跳过 skip', c.skipped, 'skip', `不适用 ${c.skippedNotApplicable ?? MISSING_TEXT} / 未验证 ${c.skippedUnverified ?? MISSING_TEXT}`)}
+  </div>
+  <p class="note">${esc(c.note)} 同一报告内重复出现的检查项行数：${scalar(c.duplicateIdRows.value, { mono: true })}（来源 <code>${esc(
+    c.duplicateIdRows.source,
+  )}</code>）。</p>
+</section>`;
+}
+
+function notTestedBlock(view: D03View): string {
+  if (view.notTested.items.length === 0) {
+    return `<section class="panel not-tested">
+  <h3>未测试清单（scope.notTested）</h3>
+  <p class="note">报告没有给出未测试清单（<code>${esc(view.notTested.source)}</code> 为空或缺失）；本页不把它当成"全部已测"。</p>
+</section>`;
+  }
+  return `<section class="panel not-tested">
+  <h3>未测试清单（${view.notTested.items.length} 条，与 skipped 分开呈现）</h3>
+  <ul class="list">
+${view.notTested.items.map((item) => `    <li>${esc(item)}</li>`).join('\n')}
+  </ul>
+  <p class="note">来源 <code>${esc(view.notTested.source)}</code>。这一栏不是第五种计数，也不等于 skipped：它说明"本次运行根本没有覆盖这件事"。</p>
+</section>`;
+}
+
+function unverifiedBlock(view: D03View): string {
+  const rows = view.unverified.rows;
+  const table =
+    rows.length === 0
+      ? `<p class="note">没有"跳过 · 未验证"的行。</p>`
+      : `<table class="detail">
+  <thead><tr><th>场景</th><th>检查项</th><th>等级</th><th>状态</th><th>依据</th></tr></thead>
+  <tbody>
+${rows
+  .map((row) => {
+    const status = statusDisplay(row.status, row.skipKind);
+    return `    <tr><td class="mono">${esc(row.scenario)}</td><td class="mono">${esc(row.id)}</td><td class="mono">${esc(
+      row.level,
+    )}</td><td><span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span></td><td>${esc(
+      row.evidence,
+    )}</td></tr>`;
+  })
+  .join('\n')}
+  </tbody>
+</table>`;
+  return `<section class="panel unverified">
+  <h3>未验证与未记录</h3>
+  <ul class="list">
+    <li>关键项未验证数：${scalar(view.unverified.criticalUnverified.value)}（来源 <code>${esc(
+      view.unverified.criticalUnverified.source,
+    )}</code>）</li>
+    <li>关键项无记录数：${scalar(view.unverified.criticalUnrecorded.value)}（来源 <code>${esc(
+      view.unverified.criticalUnrecorded.source,
+    )}</code>）</li>
+    <li>关键项不适用数：${scalar(view.unverified.notApplicable.value)} —— 不适用 ≠ 已验证</li>
+    ${
+      view.unverified.unrecordedIds.length === 0
+        ? '<li>无记录的声明检查项：无</li>'
+        : `<li>无记录的声明检查项：${esc(view.unverified.unrecordedIds.join('、'))}</li>`
+    }
+  </ul>
+  ${table}
+</section>`;
+}
+
+function failureBlock(failure: D03Failure): string {
+  const status = statusDisplay(failure.status);
+  const part = (label: string, value: string, unknown: boolean): string =>
+    `      <div class="part${unknown ? ' unknown' : ''}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
+  return `  <article class="failure ${status.tone}">
+    <div class="head">
+      <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
+      <strong>${esc(failure.scenario)} / ${esc(failure.id)}</strong>
+      <span class="badge">${esc(failure.level)}</span>
+    </div>
+    <div class="parts">
+${part('预期', failure.expected, failure.expected === MISSING_TEXT)}
+${part('实际', failure.actual, failure.actual === MISSING_TEXT)}
+${part('原因', failure.cause, failure.cause.startsWith('原因未确定'))}
+${part('影响', failure.impact, failure.impact.startsWith('影响未提供'))}
+${part('复现建议', failure.remediation, failure.remediation.startsWith('复现建议未提供'))}
+    </div>
+  </article>`;
+}
+
+function failuresBlock(view: D03View): string {
+  if (view.failures.length === 0) {
+    return `<section class="panel">
+  <h3>失败与注意事项</h3>
+  <p class="note">本次没有任何 fail 或 warn 行。</p>
+</section>`;
+  }
+  return `<section class="panel">
+  <h3>失败与注意事项（${view.failures.length} 条）</h3>
+${view.failures.map(failureBlock).join('\n')}
+  <p class="note">"原因未确定 / 影响未提供 / 复现建议未提供"表示报告里没有可以核对的依据，本页不把推测写成事实。</p>
+</section>`;
+}
+
+function scenariosBlock(view: D03View): string {
+  if (view.scenarios.length === 0) {
+    return `<section class="panel">
+  <h3>逐场景明细</h3>
+  <p class="note">报告里没有断言行，因此没有可展开的场景。</p>
+</section>`;
+  }
+  return `<section class="panel">
+  <h3>逐场景明细（${view.scenarios.length} 个场景）</h3>
+${view.scenarios
+  .map(
+    (scenario) => `  <details class="scenario">
+    <summary>场景 ${esc(scenario.id)} · ${esc(scenario.title)}（${scenario.rows.length} 行）</summary>
+    <table class="detail">
+      <thead><tr><th>检查项</th><th>名称</th><th>等级</th><th>状态</th><th>HTTP</th><th>预期</th><th>实际</th><th>依据</th></tr></thead>
+      <tbody>
+${scenario.rows
+  .map((row) => {
+    const status = statusDisplay(row.status, row.skipKind);
+    return `        <tr${row.duplicateId ? ' class="dup"' : ''}><td class="mono">${esc(row.id)}</td><td>${esc(
+      row.name,
+    )}</td><td class="mono">${esc(row.level)}</td><td><span class="status-pill ${status.tone}">${status.glyph} ${esc(
+      status.text,
+    )}</span></td><td class="mono">${esc(row.httpStatus)}</td><td>${esc(row.expected)}</td><td>${esc(
+      row.actual,
+    )}</td><td>${esc(row.evidence)}</td></tr>`;
+  })
+  .join('\n')}
+      </tbody>
+    </table>
+  </details>`,
+  )
+  .join('\n')}
+  <p class="note">底纹行表示同一检查项在同一份报告里出现了多行：本页逐行呈现，不合并、不吞掉任何一行。</p>
+</section>`;
+}
+
+function fixesBlock(view: D03View): string {
+  if (view.fixes.length === 0) {
+    return `<section class="panel">
+  <h3>处置条目（fixes）</h3>
+  <p class="note">报告没有给出处置条目，因此失败行的"影响 / 复现建议"显示为未提供。</p>
+</section>`;
+  }
+  return `<section class="panel">
+  <h3>处置条目（${view.fixes.length} 条）</h3>
+${view.fixes
+  .map(
+    (fix) => `  <article class="failure">
+    <div class="head"><strong>${esc(fix.id)}</strong><span class="badge">${esc(fix.confidence)}</span></div>
+    <div class="parts">
+      <div class="part"><span class="k">标题</span>${esc(fix.title)}</div>
+      <div class="part"><span class="k">建议动作</span>${esc(fix.action)}</div>
+      <div class="part"><span class="k">触发检查项</span>${esc(fix.triggeredBy.join('、') || MISSING_TEXT)}</div>
+    </div>
+  </article>`,
+  )
+  .join('\n')}
+</section>`;
+}
+
+function countersBlock(view: D03View): string {
+  return `<section class="panel">
+  <h3>请求计数</h3>
+  <div class="counts">
+    ${countCell('实际请求', view.counters.requests.value, 'skip', 'counters.requests')}
+    ${countCell('上限', view.counters.maxRequests.value, 'skip', 'counters.maxRequests')}
+    ${countCell('超时', view.counters.timeouts.value, 'skip', 'counters.timeouts')}
+    ${countCell('跳过场景', view.counters.skippedScenarios.value, 'skip', 'counters.skippedScenarios')}
+  </div>
+</section>`;
+}
+
+function warningsBlock(view: D03View): string {
+  if (view.warnings.length === 0) return '';
+  return `<section class="panel">
+  <h3>阅读这份报告时要注意的事（${view.warnings.length} 条）</h3>
+  <ul class="warning-list">
+${view.warnings.map((warning) => `    <li>${esc(warning)}</li>`).join('\n')}
+  </ul>
+</section>`;
+}
+
+/**
+ * Render the whole page body. `manifest` carries the sample's provenance (path and
+ * SHA-256 recorded by the build script) so the footer can name the exact bytes.
+ */
+export function renderD03Page(view: D03View, manifest?: { samples?: Record<string, { path: string; sha256: string }>; active?: string }): string {
+  const entry = manifest?.samples?.[manifest.active ?? ''] ?? null;
+  const provenance =
+    entry === null
+      ? `<p class="note">样本来源：见构建清单（未随此页给出）。</p>`
+      : `<p class="note">样本来源（构建时记录）：<code>${esc(entry.path)}</code><br>SHA-256：<code>${esc(
+          entry.sha256,
+        )}</code></p>`;
+  return `${headerBlock(view)}
+${bannerFor(view)}
+${verdictTitle(view)}
+${questionsBlock(view)}
+${ceilingsBlock(view)}
+${countsBlock(view)}
+${notTestedBlock(view)}
+${unverifiedBlock(view)}
+${failuresBlock(view)}
+${scenariosBlock(view)}
+${fixesBlock(view)}
+${countersBlock(view)}
+${warningsBlock(view)}
+<footer class="footer">
+  <p>本页只呈现报告里已有的字段：不重算判定、不推断原因、不把缺失值写成 0 或默认值。字段与来源对照见 <code>docs/gui-d03-field-map.md</code>。</p>
+  <p>端点为报告原文（已在报告生成阶段脱敏）；本页不解析 DNS，也不改写报告内容。</p>
+  ${provenance}
+</footer>`;
+}

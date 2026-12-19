@@ -1,0 +1,556 @@
+/**
+ * D03 view model — the read-only lens the GUI puts on a report JSON.
+ *
+ * WHY this is a module and not inline page code: the frozen GUI order requires the
+ * result page to render only fields that exist, to never recompute a verdict, and
+ * to keep every claim traceable. That is a mapping contract, so it is written here
+ * once, driven by `tests/gui-d03-view.test.ts` against fixed samples, and the page
+ * (and the built `gui/d03/view.js` bundle) is a thin shell over it.
+ *
+ * The rules this module encodes, all of them from the frozen review (line-level
+ * citations live in `docs/gui-d03-field-map.md`):
+ *
+ * - The four first-screen questions are answered in a fixed order, and the
+ *   conclusion question is never answered with a bare PASS.
+ * - `protocolCeiling` and `evidenceCeiling` are ladder positions, compared as
+ *   ranks: no numeric difference, no percentage, no invented composite score.
+ * - The four counters map to the assertion rows' own `status` values
+ *   (pass / warn / fail / skip). `scope.notTested` is presented separately and is
+ *   never folded into `skip`.
+ * - A field the report does not carry renders as "未提供" — never as a default
+ *   value, and never as a zero invented for a missing counter.
+ * - A mock run says so on every screen, in words, not only in colour.
+ * - A failure row's cause, impact and remediation hint are each shown as
+ *   "原因未确定 / 影响未提供 / 复现建议未提供" when the report has nothing to back them.
+ */
+
+import { REPORT_SCHEMA_VERSION } from '../constants.js';
+import type { VerdictLevel } from '../types.js';
+
+/** The verdict ladder, in rank order. A rung is never skipped. */
+export const LADDER: readonly VerdictLevel[] = [
+  'NOT-READY',
+  'RESPONSES-COMPATIBLE',
+  'CODEX-SMOKE-TESTED',
+  'CODEX-READY',
+];
+
+export const MISSING_TEXT = '未提供';
+
+/** Rank of a ladder position, or `null` when the value is not on the ladder. */
+export function ladderIndex(level: unknown): number | null {
+  if (typeof level !== 'string') return null;
+  const index = LADDER.indexOf(level as VerdictLevel);
+  return index === -1 ? null : index;
+}
+
+/**
+ * A single displayed fact plus where it came from. `source` is the JSON path
+ * (`verdict.level`) or a sentence saying the report does not carry the field, so
+ * provenance can be shown without a second lookup table.
+ */
+export interface Field<T> {
+  value: T | null;
+  display: string;
+  source: string;
+  missing: boolean;
+}
+
+/** Wrap a maybe-present value; absent values become an explicit "未提供". */
+export function field<T>(
+  value: T | null | undefined,
+  source: string,
+  format: (value: T) => string = (v) => String(v),
+): Field<T> {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
+    return { value: null, display: MISSING_TEXT, source: `${source}（报告未提供该字段）`, missing: true };
+  }
+  return { value, display: format(value), source, missing: false };
+}
+
+export interface D03Question {
+  question: string;
+  answer: string;
+  /** Fields the answer was read from. */
+  source: string;
+  /** Extra line when the answer only holds inside a stated boundary. */
+  boundary: string | null;
+}
+
+export interface D03Failure {
+  scenario: string;
+  id: string;
+  level: string;
+  status: string;
+  /** Fixed five-part block: expected / actual / cause / impact / remediation. */
+  expected: string;
+  actual: string;
+  cause: string;
+  impact: string;
+  remediation: string;
+}
+
+export interface D03DetailRow {
+  scenario: string;
+  id: string;
+  name: string;
+  level: string;
+  status: string;
+  skipKind: string | null;
+  httpStatus: string;
+  duplicateId: boolean;
+  expected: string;
+  actual: string;
+  evidence: string;
+}
+
+export interface D03Scenario {
+  id: string;
+  title: string;
+  rows: D03DetailRow[];
+}
+
+export interface D03View {
+  ok: boolean;
+  error: { kind: 'empty' | 'unreadable-json' | 'not-a-report'; message: string; detail: string | null } | null;
+  warnings: string[];
+  identity: {
+    tool: Field<string>;
+    version: Field<string>;
+    generatedAt: Field<string>;
+    schemaVersion: Field<string>;
+    mode: Field<string>;
+    endpointDisplay: Field<string>;
+    endpointClass: Field<string>;
+  };
+  /** Words-first source label; colour is never the only signal. */
+  sourceLabel: string;
+  mock: boolean;
+  questions: D03Question[];
+  verdict: {
+    level: Field<string>;
+    levelLabel: string;
+    scope: Field<string>;
+    incomplete: Field<boolean>;
+    completenessNote: Field<string>;
+    realCliTested: Field<boolean>;
+    cliVerified: Field<boolean>;
+    cliLevel: Field<string>;
+  };
+  ceilings: {
+    protocol: Field<string>;
+    evidence: Field<string>;
+    /** `equal` / `evidence-lower` / `evidence-higher` / `unknown`. */
+    relation: 'equal' | 'evidence-lower' | 'evidence-higher' | 'unknown';
+    explanation: string;
+  };
+  counts: {
+    passed: number | null;
+    warned: number | null;
+    failed: number | null;
+    skipped: number | null;
+    skippedNotApplicable: number | null;
+    skippedUnverified: number | null;
+    totalRows: number | null;
+    distinctIds: number | null;
+    duplicateIdRows: Field<number>;
+    note: string;
+  };
+  /** `scope.notTested`, presented as its own list — never as a fifth counter. */
+  notTested: { items: string[]; source: string };
+  unverified: {
+    criticalUnverified: Field<number>;
+    criticalUnrecorded: Field<number>;
+    unrecordedIds: string[];
+    notApplicable: Field<number>;
+    rows: D03DetailRow[];
+    summary: string;
+  };
+  failures: D03Failure[];
+  scenarios: D03Scenario[];
+  fixes: { id: string; title: string; action: string; confidence: string; triggeredBy: string[]; appliesTo: string[] }[];
+  counters: {
+    requests: Field<number>;
+    maxRequests: Field<number>;
+    timeouts: Field<number>;
+    skippedScenarios: Field<number>;
+  };
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+const asString = (value: unknown): string | null => {
+  if (typeof value === 'string' && value.trim() !== '') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+};
+
+const asNumber = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const asBool = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
+
+const text = (value: unknown): string => asString(value) ?? MISSING_TEXT;
+
+const scenarioOf = (row: Record<string, unknown>): string => text(row.scenario);
+const idOf = (row: Record<string, unknown>): string => text(row.id);
+
+function toDetailRow(row: Record<string, unknown>, duplicateIds: Set<string>): D03DetailRow {
+  const id = idOf(row);
+  return {
+    scenario: scenarioOf(row),
+    id,
+    name: text(row.name),
+    level: text(row.level),
+    status: text(row.status),
+    skipKind: asString(row.skipKind),
+    httpStatus: asString(row.httpStatus) ?? MISSING_TEXT,
+    duplicateId: duplicateIds.has(id),
+    expected: text(row.expected),
+    actual: text(row.actual),
+    evidence: text(row.evidence),
+  };
+}
+
+function sortRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  return [...rows].sort((a, b) => {
+    const s = scenarioOf(a).localeCompare(scenarioOf(b));
+    if (s !== 0) return s;
+    return idOf(a).localeCompare(idOf(b));
+  });
+}
+
+function describeCeilings(protocol: unknown, evidence: unknown): D03View['ceilings'] {
+  const p = ladderIndex(protocol);
+  const e = ladderIndex(evidence);
+  let relation: D03View['ceilings']['relation'] = 'unknown';
+  let explanation: string;
+  if (p === null || e === null) {
+    explanation = '报告里的 ceiling 不在判定阶梯上，无法说明两者关系；本页不推断数值差。';
+  } else if (p === e) {
+    relation = 'equal';
+    explanation = `协议上限与证据上限同为第 ${p + 1} 级（${LADDER[p]}）：本次运行的证据刚好支持协议能力所能支持的最高等级。`;
+  } else if (e < p) {
+    relation = 'evidence-lower';
+    explanation =
+      `证据上限低于协议上限：协议本身最多可支持 ${LADDER[p]}，而本次运行的证据只支持 ${LADDER[e]}。` +
+      '两者是等级关系，不做数值相减；缺的是证据，不是协议能力。';
+  } else {
+    relation = 'evidence-higher';
+    explanation =
+      `证据上限高于协议上限（${LADDER[e]} > ${LADDER[p]}）：这是报告自身的等级关系，本页按原样呈现并标注，` +
+      '不把它合并成单一结论，也不推断原因。';
+  }
+  return {
+    protocol: field(asString(protocol), 'verdict.protocolCeiling'),
+    evidence: field(asString(evidence), 'verdict.evidenceCeiling'),
+    relation,
+    explanation,
+  };
+}
+
+export function buildD03ViewFromReport(input: unknown): D03View {
+  const report = asRecord(input);
+  const v = asRecord(report.verdict);
+  const tool = asRecord(report.tool);
+  const endpoint = asRecord(report.endpoint);
+  const scopeBlock = asRecord(report.scope);
+  const countersBlock = asRecord(report.counters);
+  const warnings: string[] = [];
+
+  const rows = asArray(report.assertions).map(asRecord);
+  const duplicateIds = new Set<string>();
+  const seenIds = new Map<string, number>();
+  for (const row of rows) {
+    const id = idOf(row);
+    if (id === MISSING_TEXT) continue;
+    const seen = (seenIds.get(id) ?? 0) + 1;
+    seenIds.set(id, seen);
+    if (seen > 1) duplicateIds.add(id);
+  }
+  for (const id of duplicateIds) {
+    warnings.push(`检查项 ${id} 在同一份报告里出现多行：本页按行计数并逐行标注，另记去重后的检查项条数。`);
+  }
+
+  const schemaVersion = asString(report.schemaVersion);
+  if (schemaVersion !== null && schemaVersion !== REPORT_SCHEMA_VERSION) {
+    warnings.push(
+      `报告 schemaVersion=${schemaVersion}，本页按 ${REPORT_SCHEMA_VERSION} 的字段口径解读：字段可能已变化。`,
+    );
+  }
+  if (rows.length === 0) {
+    warnings.push('报告里没有任何断言行（assertions 为空）：本页不把它当作"全部通过"。');
+  }
+
+  const mode = asString(report.mode);
+  const sourceRaw = asString(v.source);
+  const mock = mode === 'mock' || sourceRaw === 'mock';
+  let sourceLabel: string;
+  if (mock) sourceLabel = '模拟来源：内置假端点。它是检查器与自带样本的一致，不是关于真实网关的证据。';
+  else if (sourceRaw === 'live')
+    sourceLabel = '真实来源：本次运行确实向报告所列端点发送了真实请求。';
+  else sourceLabel = '来源未确认：报告没有给出可识别的来源字段，本页不把它当作真实验证。';
+
+  const realCliTested = asBool(v.realCliTested);
+  const cliVerified = asBool(v.cliVerified);
+  const cliLevel = asString(v.cliLevel);
+  const criticalUnverified = asNumber(v.criticalUnverified);
+  const criticalNotApplicable = asNumber(v.criticalNotApplicable);
+  const criticalUnrecorded = asNumber(v.criticalUnrecorded);
+  const unrecordedIds = asArray(v.unrecordedIds)
+    .map((item) => text(item))
+    .filter((item) => item !== MISSING_TEXT);
+  const scopeRaw = asString(v.scope);
+  const incomplete = asBool(v.incomplete);
+  const completenessNote = asString(v.completenessNote);
+
+  const verdictLevel = asString(v.level);
+  const levelText = verdictLevel ?? MISSING_TEXT;
+  const boundaryBits: string[] = [];
+  if (scopeRaw !== null && scopeRaw !== 'complete') boundaryBits.push(`本次运行范围：${scopeRaw}`);
+  if (incomplete === true) boundaryBits.push('本次运行不完整（incomplete=true）');
+  if (completenessNote !== null) boundaryBits.push(completenessNote);
+  if (realCliTested !== true) boundaryBits.push('真实 Codex CLI 未验证');
+  const boundary = boundaryBits.length > 0 ? boundaryBits.join('；') : null;
+
+  const ceilings = describeCeilings(v.protocolCeiling, v.evidenceCeiling);
+
+  const passed = countStatus(rows, 'pass');
+  const warned = countStatus(rows, 'warn');
+  const failed = countStatus(rows, 'fail');
+  const skipped = countStatus(rows, 'skip');
+  const skippedUnverified = rows.filter((row) => row.status === 'skip' && row.skipKind === 'unverified').length;
+  const skippedNotApplicable = rows.filter((row) => row.status === 'skip' && row.skipKind !== 'unverified').length;
+  const distinctIds = rows.length > 0 ? new Set(rows.map((row) => idOf(row))).size : null;
+  const notTested = asArray(scopeBlock.notTested)
+    .map((item) => text(item))
+    .filter((item) => item !== MISSING_TEXT);
+  const testedEntries = asArray(scopeBlock.tested).map((item) => text(item));
+
+  const unverifiedRows = sortRows(rows.filter((row) => row.status === 'skip' && row.skipKind === 'unverified')).map(
+    (row) => toDetailRow(row, duplicateIds),
+  );
+
+  const fixes = asArray(report.fixes).map((entry) => {
+    const fx = asRecord(entry);
+    return {
+      id: text(fx.id),
+      title: text(fx.title),
+      action: text(fx.action),
+      confidence: text(fx.confidence),
+      triggeredBy: asArray(fx.triggeredBy).map((item) => text(item)),
+      appliesTo: asArray(fx.appliesTo).map((item) => text(item)),
+    };
+  });
+  const fixById = new Map(fixes.map((fx) => [fx.id, fx]));
+
+  const failures: D03Failure[] = sortRows(rows.filter((row) => row.status === 'fail' || row.status === 'warn')).map(
+    (row) => {
+      const detail = toDetailRow(row, duplicateIds);
+      const fixId = asString(row.fixId);
+      const fix = fixId === null ? undefined : fixById.get(fixId);
+      return {
+        scenario: detail.scenario,
+        id: detail.id,
+        level: detail.level,
+        status: detail.status,
+        expected: detail.expected,
+        actual: detail.actual,
+        cause: detail.evidence === MISSING_TEXT ? '原因未确定：报告没有给出可以核对的依据。' : detail.evidence,
+        impact: fix ? `${fix.title}（置信度：${fix.confidence}）` : '影响未提供：报告没有对应的处置条目。',
+        remediation: fix ? fix.action : '复现建议未提供：报告没有对应的处置条目。',
+      };
+    },
+  );
+
+  const scenarioIds = new Set<string>(rows.map(scenarioOf));
+  for (const entry of testedEntries) {
+    const id = entry.trim().charAt(0);
+    if (id !== '') scenarioIds.add(id);
+  }
+  const scenarios: D03Scenario[] = [...scenarioIds]
+    .filter((id) => id !== MISSING_TEXT && id !== '')
+    .sort()
+    .map((id) => ({
+      id,
+      title: scenarioTitle(id, testedEntries),
+      rows: sortRows(rows.filter((row) => scenarioOf(row) === id)).map((row) => toDetailRow(row, duplicateIds)),
+    }));
+
+  const unverifiedBits: string[] = [];
+  unverifiedBits.push(
+    criticalUnverified === null ? '关键项未验证数：未提供' : `关键项未验证数：${criticalUnverified}`,
+  );
+  if (criticalUnrecorded !== null && criticalUnrecorded > 0) {
+    unverifiedBits.push(`关键项无记录数：${criticalUnrecorded}`);
+  }
+  if (unrecordedIds.length > 0) unverifiedBits.push(`无记录的声明检查项：${unrecordedIds.join('、')}`);
+  if (criticalNotApplicable !== null && criticalNotApplicable > 0) {
+    unverifiedBits.push(`关键项不适用数：${criticalNotApplicable}（不适用不等于已验证）`);
+  }
+  if (realCliTested === null) unverifiedBits.push('真实 Codex CLI：报告未提供该字段');
+  else if (realCliTested === false) unverifiedBits.push('真实 Codex CLI：未验证');
+  if (cliLevel === null && realCliTested === true) unverifiedBits.push('cliLevel：报告未提供');
+  if (cliVerified === false) unverifiedBits.push('cliVerified=false：没有真实 CLI 会话作为证据');
+
+  const questions: D03Question[] = [
+    {
+      question: '这次得出了什么结论？',
+      answer: mock
+        ? `模拟运行的判定：${levelText}（模拟证据的结论，不是真实网关的结论）`
+        : `判定：${levelText}（原样引用 verdict.level，本页不重新计算）`,
+      source: mock ? 'verdict.level / mode' : 'verdict.level',
+      boundary,
+    },
+    {
+      question: '这个结论基于什么证据？',
+      answer: sourceLabel,
+      source: 'verdict.source / mode / tool.version',
+      boundary:
+        asString(endpoint.display) !== null
+          ? `端点（报告原文，已脱敏）：${text(endpoint.display)}；分类：${text(endpoint.class)}（字面分类，不是 DNS 解析结果）`
+          : null,
+    },
+    {
+      question: '结论最多能说明什么？',
+      answer: ceilings.explanation,
+      source: 'verdict.protocolCeiling / verdict.evidenceCeiling',
+      boundary: '本页不使用"兼容性检测通过"作为无条件总标题：标题与徽章都带等级与来源。',
+    },
+    {
+      question: '还有什么没有验证？',
+      answer: unverifiedBits.join('；'),
+      source: 'verdict.criticalUnverified / criticalUnrecorded / criticalNotApplicable / realCliTested / cliVerified',
+      boundary:
+        notTested.length > 0
+          ? `未测试清单（${notTested.length} 条，与 skipped 分开呈现）：${notTested.slice(0, 3).join('；')}${notTested.length > 3 ? ' …' : ''}`
+          : '本次运行没有给出未测试清单（scope.notTested 为空或缺失）。',
+    },
+  ];
+
+  const warningsExtra: string[] = [];
+  if (Object.keys(countersBlock).length === 0) warningsExtra.push('counters 整块缺失：请求计数显示"未提供"，不显示 0。');
+  if (schemaVersion === null) warningsExtra.push('schemaVersion 缺失：无法核对报告字段口径。');
+  if (asString(report.generatedAt) === null) warningsExtra.push('generatedAt 缺失。');
+
+  return {
+    ok: true,
+    error: null,
+    warnings: [...warnings, ...warningsExtra],
+    identity: {
+      tool: field(asString(tool.name), 'tool.name'),
+      version: field(asString(tool.version), 'tool.version'),
+      generatedAt: field(asString(report.generatedAt), 'generatedAt'),
+      schemaVersion: field(schemaVersion, 'schemaVersion'),
+      mode: field(mode, 'mode'),
+      endpointDisplay: field(asString(endpoint.display), 'endpoint.display'),
+      endpointClass: field(asString(endpoint.class), 'endpoint.class'),
+    },
+    sourceLabel,
+    mock,
+    questions,
+    verdict: {
+      level: field(verdictLevel, 'verdict.level'),
+      levelLabel: mock ? `${levelText}（模拟）` : levelText,
+      scope: field(scopeRaw, 'verdict.scope'),
+      incomplete: field(incomplete, 'verdict.incomplete'),
+      completenessNote: field(completenessNote, 'verdict.completenessNote'),
+      realCliTested: field(realCliTested, 'verdict.realCliTested'),
+      cliVerified: field(cliVerified, 'verdict.cliVerified'),
+      cliLevel: field(cliLevel, 'verdict.cliLevel'),
+    },
+    ceilings,
+    counts: {
+      passed,
+      warned,
+      failed,
+      skipped,
+      skippedNotApplicable: rows.length > 0 ? skippedNotApplicable : null,
+      skippedUnverified: rows.length > 0 ? skippedUnverified : null,
+      totalRows: rows.length > 0 ? rows.length : null,
+      distinctIds,
+      duplicateIdRows: field(asNumber(v.duplicateIdRows), 'verdict.duplicateIdRows'),
+      note:
+        rows.length === 0
+          ? '报告没有断言行：四类计数一律显示"未提供"。'
+          : `按断言行自身的 status 计数（pass/warn/fail/skip）；同一 id 的多行分别计数，去重后共 ${distinctIds} 条检查项。`,
+    },
+    notTested: { items: notTested, source: 'scope.notTested' },
+    unverified: {
+      criticalUnverified: field(criticalUnverified, 'verdict.criticalUnverified'),
+      criticalUnrecorded: field(criticalUnrecorded, 'verdict.criticalUnrecorded'),
+      unrecordedIds,
+      notApplicable: field(criticalNotApplicable, 'verdict.criticalNotApplicable'),
+      rows: unverifiedRows,
+      summary: unverifiedBits.join('；'),
+    },
+    failures,
+    scenarios,
+    fixes,
+    counters: {
+      requests: field(asNumber(countersBlock.requests), 'counters.requests'),
+      maxRequests: field(asNumber(countersBlock.maxRequests), 'counters.maxRequests'),
+      timeouts: field(asNumber(countersBlock.timeouts), 'counters.timeouts'),
+      skippedScenarios: field(asNumber(countersBlock.skippedScenarios), 'counters.skippedScenarios'),
+    },
+  };
+}
+
+function countStatus(rows: Record<string, unknown>[], status: string): number | null {
+  if (rows.length === 0) return null;
+  return rows.filter((row) => row.status === status).length;
+}
+
+/**
+ * Scenario titles come from `scope.tested`, whose entries look like
+ * `a — Non-streaming text (10 assertion(s) over 1 request(s))`. Only the human
+ * title is kept; the counts stay in the counts block so they are not restated.
+ */
+function scenarioTitle(id: string, entries: string[]): string {
+  const entry = entries.find((item) => item.trim().startsWith(id));
+  if (entry === undefined) return `${id} 场景（scope.tested 未提供标题）`;
+  const match = entry.match(/^[a-z]\s*[—–-]\s*(.+?)\s*(\(|$)/);
+  return match === null ? entry : match[1] ?? entry;
+}
+
+/** Parse-then-render entry point: a broken file is a state the page must show. */
+export function buildD03View(raw: string): D03View {
+  const broken = (
+    kind: 'empty' | 'unreadable-json' | 'not-a-report',
+    message: string,
+    detail: string | null,
+  ): D03View => ({
+    ...buildD03ViewFromReport({}),
+    ok: false,
+    error: { kind, message, detail },
+    warnings: [],
+  });
+
+  if (raw.trim() === '') return broken('empty', '文件是空的：没有可以展示的报告内容。', null);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    return broken(
+      'unreadable-json',
+      '这个文件不是合法 JSON，无法作为报告读取。',
+      String(error instanceof Error ? error.message : error),
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    return broken('not-a-report', '这是一个 JSON 值，但不是报告对象。', null);
+  }
+  const report = asRecord(parsed);
+  if (!('verdict' in report) && !('assertions' in report)) {
+    return broken(
+      'not-a-report',
+      '这份 JSON 里既没有 verdict 也没有 assertions，看起来不是 codex-compat 报告。',
+      `顶层字段：${Object.keys(report).join('、') || '（无）'}`,
+    );
+  }
+  return buildD03ViewFromReport(parsed);
+}

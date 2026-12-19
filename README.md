@@ -27,6 +27,13 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
 
+`0.1.6` was run against two independent third-party gateways in their own environments (AI Callbox and API易);
+both were judged `RESPONSES-COMPATIBLE`, covering protocol requests, streaming responses and tool-call
+continuation, with the raw JSON reports archived. API易 is a `0.1.6` re-test record, filed separately from the
+earlier judgment. Limits: the result reflects those gateways, models and configurations at test time; a real
+end-to-end Codex CLI session has not been verified, and `RESPONSES-COMPATIBLE` is not a full Codex CLI
+compatibility certification.
+
 ![codex-compat check --mock pass, --mock pass --verbose, then --mock fail-no-tools](docs/assets/demo.gif)
 
 *Real terminal output from `npx codex-compat-cli@0.1.0` (the published npm package), recorded offline on

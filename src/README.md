@@ -34,10 +34,15 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `validators/assert.ts` | The collector that resolves every id against the registry and audits both directions of drift. | Collection or the drift audit changes. |
 | `validators/schemas.ts` | Deliberately permissive zod schemas for the envelopes actually inspected. | A gateway field must become required. |
 | `validators/state.ts` | The event state machine answering "Responses stream, or merely SSE?" | Event handling or the tool-call accumulator changes. |
+| `gui/d03-view.ts` | The D03 view model: a verdict report in, a page-shaped structure out — level quoted not recomputed, absent fields as `未提供`, counters straight from the assertion rows. | The page must show a field differently, or a report field is renamed. |
+| `gui/d03/render.ts` | The D03 renderer: pure string → HTML, four questions in a fixed order, source badge, rank-only ceiling comparison, exception banners. | The page's wording, order or markup changes. |
+| `gui/d03/main.ts` | The browser entry point: sample selection, the DOM shim (this project has no DOM lib), container fill. | Sample switching or the page's bootstrapping changes. |
+| `gui/shared/view-helpers.ts` | Escaping, status words (`通过` / `注意` / `失败` / `跳过 · 不适用` / `跳过 · 未验证`) and the yes/no rendering shared by the GUI pages. | A status needs a different word or glyph. |
 
 Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `mock/` (the
 offline endpoint), `report/` (the four renderers), `security/` (limits, redaction, URL policy), `validators/`
-(registry, collector, schemas, state machine).
+(registry, collector, schemas, state machine), `gui/` (the local result pages and their fixture samples — built
+into `gui/` at the repository root by `scripts/build-gui.mjs`, and kept out of the npm tarball).
 
 Line numbers in `docs/` point into these files, so a change that inserts or removes lines here has to update the
 `src/<file>.ts:<line>` citations in `docs/*.md` with it.

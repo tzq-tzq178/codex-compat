@@ -10,7 +10,8 @@ under the Node the tool already requires, with no build step and no dependency o
 | `inventory.mjs` | Prints the file/line/byte totals, the assertion counts and the fix counts the documents quote. | `npm run inventory` |
 | `check-placeholders.mjs` | Fails when a publishing placeholder — the owner token or the private scope — is still in a file we ship, naming the file and the line. | `npm run check:placeholders` (also in `prepublishOnly`) |
 | `check-pack.mjs` | Asks npm which files the tarball would contain and asserts the shape: the CLI's `dist/` entry with its shebang, the docs pages, and nothing that should have stayed local. | `npm run check:pack` (also in CI's release-gate job) |
-| `stalling-server.mjs` | A server that accepts a request and then never sends anything — the fixture the timeout tests and the acceptance job drive. | Started by `tests/timeout.test.ts` and by CI, not by hand. |
+| `stalling-server.mjs` | A server that accepts a request and then sends nothing — the fixture the timeout tests and the acceptance job drive. | Started by `tests/timeout.test.ts` and by CI, not by hand. |
+| `build-gui.mjs` | Builds the local result pages: bundles the TypeScript renderer, inlines CSS/bundle/samples, bakes the default sample's body into the HTML, copies the samples and writes their sha256 manifest. Refuses samples that match a secret pattern, and records provenance as a repository-relative path rather than an absolute one. | `npm run build:gui` (after changing `src/gui/**` or a sample) |
 
 Rules these scripts follow:
 

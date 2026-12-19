@@ -1,0 +1,428 @@
+/*
+ * GUI components — the shared visual layer, not shared business logic.
+ *
+ * WHY plain CSS classes instead of a component framework: the frozen work-order keeps
+ * the two products separate and forbids pulling either side into a new stack, so the
+ * shared layer stays declarative CSS + string builders. Anything page-specific lives
+ * in the page's own renderer.
+ *
+ * Every status element carries a word and a glyph as well as a colour: the design
+ * review requires the mock/real distinction (and the whole status set) to survive
+ * being screenshotted out of context, and to stay readable without colour.
+ */
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.header h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.header .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.sample-picker {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.sample-picker select {
+  font: inherit;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.sample-picker select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Source banner: words first, colour second. */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+
+.banner .glyph {
+  flex: none;
+  font-weight: 700;
+}
+
+.banner.mock {
+  border-left-color: var(--color-not-tested);
+  background: var(--color-not-tested-soft);
+}
+
+.banner.live {
+  border-left-color: var(--color-pass);
+  background: var(--color-pass-soft);
+}
+
+.banner.unknown {
+  border-left-color: var(--color-warn);
+  background: var(--color-warn-soft);
+}
+
+.banner.error {
+  border-left-color: var(--color-fail);
+  background: var(--color-fail-soft);
+}
+
+/* The verdict title never appears as a bare PASS: it always carries the level and the
+   source qualification. */
+.verdict-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.verdict-title h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.verdict-sub {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-alt);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.q-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  margin: var(--space-4) 0;
+}
+
+.q-card {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.q-card .q-index {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-accent);
+  letter-spacing: 0.04em;
+}
+
+.q-card .q-question {
+  display: block;
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.q-card .q-answer {
+  font-size: var(--text-sm);
+}
+
+.q-card .q-boundary {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+/* Provenance line: every fact on the page can name where it came from. */
+.q-card .q-source,
+.source-line {
+  display: block;
+  margin-top: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+  word-break: break-all;
+}
+
+.panel {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.panel h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.panel .note {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.ladder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.ladder .rung {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+}
+
+.ladder .rung.active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.ladder .arrow {
+  color: var(--color-text-faint);
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.count {
+  min-width: 96px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+}
+
+.count .k {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.count .v {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.count.pass { border-color: var(--color-pass); background: var(--color-pass-soft); }
+.count.warn { border-color: var(--color-warn); background: var(--color-warn-soft); }
+.count.fail { border-color: var(--color-fail); background: var(--color-fail-soft); }
+.count.skip { border-color: var(--color-skip); background: var(--color-skip-soft); }
+.count.missing { border-style: dashed; }
+
+.list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+}
+
+.list li {
+  margin-bottom: var(--space-1);
+}
+
+.not-tested {
+  border-left: 4px solid var(--color-not-tested);
+  background: var(--color-not-tested-soft);
+}
+
+.unverified {
+  border-left: 4px solid var(--color-skip);
+}
+
+.failure {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+}
+
+.failure.fail { border-left-color: var(--color-fail); }
+.failure.warn { border-left-color: var(--color-warn); }
+
+.failure .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.failure .parts {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.failure .part {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+
+.failure .part .k {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.failure .part.unknown {
+  border-style: dashed;
+  color: var(--color-text-muted);
+}
+
+table.detail {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+table.detail th,
+table.detail td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.detail th {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  background: var(--color-surface-alt);
+  position: sticky;
+  top: 0;
+}
+
+table.detail td.mono {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+table.detail tr.dup td {
+  background: var(--color-warn-soft);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid currentColor;
+  font-size: var(--text-xs);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.status-pill.pass { color: var(--color-pass); background: var(--color-pass-soft); }
+.status-pill.warn { color: var(--color-warn); background: var(--color-warn-soft); }
+.status-pill.fail { color: var(--color-fail); background: var(--color-fail-soft); }
+.status-pill.skip { color: var(--color-skip); background: var(--color-skip-soft); }
+.status-pill.not-tested { color: var(--color-not-tested); background: var(--color-not-tested-soft); }
+.status-pill.unknown { color: var(--color-text-muted); background: var(--color-skip-soft); }
+
+.scenario {
+  margin-top: var(--space-4);
+}
+
+.scenario summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: var(--space-2) 0;
+}
+
+.warning-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--color-warn);
+}
+
+.footer {
+  margin-top: var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.footer code {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.missing {
+  color: var(--color-text-muted);
+  font-style: italic;
+}

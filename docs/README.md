@@ -1,6 +1,6 @@
 # `docs/`
 
-The reference pages, plus the images the README embeds. Eleven files — the eight pages below, this index and the
+The reference pages, plus the images the README embeds. Twelve files — the nine pages below, this index and the
 two case pages — each with one job; nothing here is a tutorial for its own sake.
 
 | Page | What it answers | Read it when |
@@ -13,6 +13,7 @@ two case pages — each with one job; nothing here is a tutorial for its own sak
 | [limitations.md](limitations.md) | What a clean run still does not prove, in the same words every report ships. | You are about to quote a verdict to someone else. |
 | [release-checklist.md](release-checklist.md) | The step from "the local build is green" to "the package is published", with the decisions only the repository owner can make. | You are cutting a release. |
 | [good-first-issues.md](good-first-issues.md) | Five ready-to-file starter tasks, each checkable from the repository alone. | You want to help and do not know where to start. |
+| [gui-d03-field-map.md](gui-d03-field-map.md) | The D03 result page element by element: which report field each element quotes, what it prints when the field is absent, and the three exception states. | You are reviewing the local GUI page, or changing one of its elements. |
 | [cases/](cases/l2-self-hosted-gateway.md) | Redacted end-to-end captures of real runs: what was pointed at what, the verdict, the warnings it raised, the defect the run exposed and what it still does not prove. Two pages: [l2](cases/l2-self-hosted-gateway.md) (a gateway that reaches `CODEX-READY`) and [l3](cases/l3-streamed-continuation.md) (a gateway that refuses the streamed continuation, with the local reproducer). | You want evidence instead of a claim, or you are writing your own case. |
 
 `assets/` holds the images the README embeds — `demo.gif` (the zero-config run, three frames), `terminal-report.png`

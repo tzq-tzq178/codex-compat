@@ -22,6 +22,8 @@
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
 
+**codex-compat 0.1.6 已在两个独立第三方网关（AI Callbox、API易）真实环境测试，判定 RESPONSES-COMPATIBLE，覆盖协议请求、流式响应与工具调用续接，原始 JSON 报告留档（API易为 0.1.6 复测补证记录，与历史判定分开归档）。限制：结果反映测试时网关/模型/配置下的协议行为；真实 Codex CLI 端到端尚未验证，RESPONSES-COMPATIBLE 不等同完整 Codex CLI 兼容认证。**
+
 ![codex-compat check --mock pass、--mock pass --verbose，然后 --mock fail-no-tools](docs/assets/demo.gif)
 
 *来自已发布 npm 包 `npx codex-compat-cli@0.1.0` 的真实终端输出（离线录制，2026-12-18）：一次通过的 mock 运行、同一次加 `--verbose`、以及以 `NOT-READY` 收尾的

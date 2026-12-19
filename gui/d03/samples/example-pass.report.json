@@ -1,0 +1,1006 @@
+{
+  "schemaVersion": "1.0",
+  "tool": {
+    "name": "codex-compat",
+    "version": "0.1.6"
+  },
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "model": "gpt-5-codex",
+  "mode": "mock",
+  "endpoint": {
+    "display": "http://127.0.0.1:8790/v1/responses",
+    "normalized": "http://127.0.0.1:8790/v1/responses",
+    "class": "localhost-http",
+    "notes": [
+      "bundled fake Responses endpoint (mode pass); it never talks to the internet",
+      "point a client at http://127.0.0.1:8790/v1 as its base URL"
+    ]
+  },
+  "verdict": {
+    "level": "RESPONSES-COMPATIBLE",
+    "protocolCeiling": "RESPONSES-COMPATIBLE",
+    "evidenceCeiling": "RESPONSES-COMPATIBLE",
+    "scope": "complete",
+    "realCliTested": false,
+    "source": "mock",
+    "cliVerified": false,
+    "cliLevel": null,
+    "criticalUnverified": 0,
+    "criticalNotApplicable": 7,
+    "duplicateIdRows": 3,
+    "unrecordedIds": [],
+    "criticalUnrecorded": 0,
+    "tiers": [
+      {
+        "tier": "basic",
+        "name": "Basic",
+        "status": "verified",
+        "evidence": "mock",
+        "scenarios": [
+          "a",
+          "b"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 4,
+        "note": "4 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      },
+      {
+        "tier": "tool",
+        "name": "Tool",
+        "status": "verified",
+        "evidence": "mock",
+        "scenarios": [
+          "c",
+          "d"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 3,
+        "note": "3 conditional critical check(s) had no occasion to run; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      },
+      {
+        "tier": "session",
+        "name": "Session",
+        "status": "unverified",
+        "evidence": "mock",
+        "scenarios": [
+          "d"
+        ],
+        "blockingIds": [],
+        "notApplicableCritical": 0,
+        "note": "no real Codex CLI session was driven, so this group rests on wire-format evidence alone; the evidence came from the bundled fake endpoint: this group shows the checker and its fixture agree, which is not evidence about a real gateway"
+      }
+    ],
+    "warnings": 4,
+    "criticalFailures": [],
+    "incomplete": false,
+    "completenessNote": "all five scenarios executed",
+    "reasons": [
+      "every scenario completed and no critical check failed",
+      "the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED",
+      "this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint",
+      "12 assertion(s) could not be evaluated in this run: 12 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped",
+      "all five scenarios executed",
+      "7 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "a",
+      "title": "Non-streaming text",
+      "status": "pass",
+      "requests": 1
+    },
+    {
+      "id": "b",
+      "title": "Streaming text",
+      "status": "pass",
+      "requests": 1,
+      "modes": [
+        {
+          "id": "b/full-events",
+          "title": "Stream carrying the full event set (UTF-8 split across chunks)",
+          "status": "pass",
+          "assertionIds": [
+            "B-HTTP-STATUS",
+            "B-CONTENT-TYPE",
+            "B-EMPTY-STREAM",
+            "B-CREATED-EVENT-MISSING",
+            "B-FIRST-EVENT-CREATED",
+            "B-AT-LEAST-ONE-OUTPUT-ITEM",
+            "B-TERMINAL-SUCCESS",
+            "B-DELTA-ASSEMBLY",
+            "B-MULTI-BYTE-UTF8",
+            "B-INTERMEDIATE-EVENTS",
+            "B-DONE-SENTINEL",
+            "B-UNKNOWN-EVENT-TOLERATED",
+            "B-DUPLICATE-EVENTS",
+            "B-OUTPUT-ITEM-DONE",
+            "B-TERMINAL-CONFLICT",
+            "B-OUT-OF-ORDER-EVENTS",
+            "B-SEQ-INDEX-MONOTONIC",
+            "B-MULTILINE-DATA",
+            "B-EVENT-NAME-FIELD",
+            "B-TERMINAL-FAILED-SHAPE",
+            "B-TERMINAL-INCOMPLETE-SHAPE",
+            "B-ERROR-EVENT-SHAPE",
+            "B-TRUNCATED-STREAM"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "title": "Tool call",
+      "status": "pass",
+      "requests": 1,
+      "modes": [
+        {
+          "id": "c/single",
+          "title": "Single forced tool call",
+          "status": "pass",
+          "assertionIds": [
+            "C-HTTP-STATUS",
+            "C-FUNCTION-CALL-ITEM",
+            "C-TOOL-NAME",
+            "C-MISSING-TOOL-NAME",
+            "C-CALL-ID-PRESENT",
+            "C-MISSING-CALL-ID",
+            "C-ARGUMENTS-JSON",
+            "C-INVALID-JSON-ARGS",
+            "C-ARGUMENTS-INCREMENTAL",
+            "C-ARGUMENTS-AGREE",
+            "C-TERMINAL-STATE"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "title": "Tool round trip",
+      "status": "pass",
+      "requests": 3,
+      "modes": [
+        {
+          "id": "d/streaming-stateful",
+          "title": "Streaming continuation with previous_response_id",
+          "status": "pass",
+          "assertionIds": [
+            "D-HTTP-STATUS",
+            "D-STATEFUL-CONTINUE",
+            "D-STATEFUL-PREVIOUS-ID-ECHOED",
+            "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
+            "D-TERMINAL-STATE"
+          ]
+        },
+        {
+          "id": "d/stateless",
+          "title": "Continuation by replaying the full input array",
+          "status": "pass",
+          "assertionIds": [
+            "D-HTTP-STATUS",
+            "D-STATELESS-CONTINUE",
+            "D-STATELESS-INPUT-ECHO",
+            "D-TERMINAL-STATE"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e",
+      "title": "Error shapes",
+      "status": "pass",
+      "requests": 1
+    }
+  ],
+  "assertions": [
+    {
+      "id": "A-HTTP-STATUS",
+      "scenario": "a",
+      "name": "non-stream HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200 for scenario-a/a1-non-stream-text",
+      "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 471 bytes in 1ms",
+      "httpStatus": 200,
+      "fixId": "F-V1-RESPONSES-ROUTE"
+    },
+    {
+      "id": "A-JSON-ENVELOPE",
+      "scenario": "a",
+      "name": "JSON envelope",
+      "level": "critical",
+      "status": "pass",
+      "expected": "JSON object with id/object/status",
+      "actual": "object=\"response\"",
+      "evidence": "top-level keys: id, object, created_at, status, model, output, output_text, usage",
+      "httpStatus": 200,
+      "fixId": "F-CHAT-COMPLETIONS-ONLY"
+    },
+    {
+      "id": "A-RESPONSE-FIELDS",
+      "scenario": "a",
+      "name": "response fields",
+      "level": "warning",
+      "status": "pass",
+      "expected": "model and created_at present",
+      "actual": "model=\"gpt-5-codex\", created_at=1700000000",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "A-OUTPUT-ITEM-TYPE",
+      "scenario": "a",
+      "name": "output item shape",
+      "level": "critical",
+      "status": "pass",
+      "expected": "output[0].type is a known Responses item type",
+      "actual": "output[0].type=\"message\"",
+      "evidence": "items=1",
+      "httpStatus": 200,
+      "fixId": "F-ITEM-TYPES-REWRITTEN"
+    },
+    {
+      "id": "A-REFUSAL-OUTPUT",
+      "scenario": "a",
+      "name": "refusal item recognised",
+      "level": "warning",
+      "status": "skip",
+      "expected": "refusal detected and surfaced",
+      "actual": "not applicable",
+      "evidence": "no refusal content in scenario-a/a1-non-stream-text",
+      "httpStatus": 200,
+      "skipKind": "not-applicable"
+    },
+    {
+      "id": "A-TEXT-CONTENT-TYPE",
+      "scenario": "a",
+      "name": "message content type",
+      "level": "critical",
+      "status": "pass",
+      "expected": "content[0].type === \"output_text\"",
+      "actual": "content[0].type=\"output_text\" with a string text",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-ITEM-TYPES-REWRITTEN"
+    },
+    {
+      "id": "A-EMPTY-OUTPUT",
+      "scenario": "a",
+      "name": "empty output detected",
+      "level": "warning",
+      "status": "pass",
+      "expected": "empty output produces a warning, not a critical failure",
+      "actual": "text is 51 visible character(s)",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "A-TEXT-NONTRAILING-WHITESPACE-OK",
+      "scenario": "a",
+      "name": "text non-empty",
+      "level": "warning",
+      "status": "pass",
+      "expected": "at least one non-whitespace character",
+      "actual": "the assistant text is non-empty",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "A-USAGE-PRESENT",
+      "scenario": "a",
+      "name": "usage block",
+      "level": "warning",
+      "status": "pass",
+      "expected": "usage.input_tokens/output_tokens present",
+      "actual": "input_tokens=21, output_tokens=12",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-USAGE-MISSING"
+    },
+    {
+      "id": "A-ITEM-ID-STABLE",
+      "scenario": "a",
+      "name": "item ids present",
+      "level": "warning",
+      "status": "pass",
+      "expected": "item.id is a non-empty string",
+      "actual": "every output item carries an id",
+      "evidence": "items=1",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-HTTP-STATUS",
+      "scenario": "b",
+      "name": "streaming HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each transcript",
+      "actual": "HTTP 200 for scenario-b/full-events",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 4149 bytes in 1ms",
+      "httpStatus": 200,
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "B-CONTENT-TYPE",
+      "scenario": "b",
+      "name": "SSE content-type",
+      "level": "critical",
+      "status": "pass",
+      "expected": "content-type: text/event-stream",
+      "actual": "content-type: text/event-stream; charset=utf-8",
+      "evidence": "status=200",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
+      "id": "B-EMPTY-STREAM",
+      "scenario": "b",
+      "name": "empty stream detected",
+      "level": "critical",
+      "status": "pass",
+      "expected": "empty stream classified as failure",
+      "actual": "18 frame(s) received",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-TERMINAL-EVENT-MISSING"
+    },
+    {
+      "id": "B-CREATED-EVENT-MISSING",
+      "scenario": "b",
+      "name": "response.created present",
+      "level": "critical",
+      "status": "pass",
+      "expected": "response.created observed somewhere in the stream",
+      "actual": "response.created arrived",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-CHAT-COMPLETIONS-ONLY"
+    },
+    {
+      "id": "B-FIRST-EVENT-CREATED",
+      "scenario": "b",
+      "name": "response.created first",
+      "level": "warning",
+      "status": "pass",
+      "expected": "first parsed frame is response.created",
+      "actual": "the first event is response.created",
+      "evidence": "frames=18",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
+      "id": "B-AT-LEAST-ONE-OUTPUT-ITEM",
+      "scenario": "b",
+      "name": "output item streamed",
+      "level": "critical",
+      "status": "pass",
+      "expected": "response.output_item.added observed",
+      "actual": "output_item.added x1",
+      "evidence": "items=[message]",
+      "httpStatus": 200,
+      "fixId": "F-OUTPUT-ITEM-DROPPED"
+    },
+    {
+      "id": "B-TERMINAL-SUCCESS",
+      "scenario": "b",
+      "name": "terminal response.completed",
+      "level": "critical",
+      "status": "pass",
+      "expected": "response.completed after at least one output item",
+      "actual": "response.completed",
+      "evidence": "terminal=response.completed",
+      "httpStatus": 200,
+      "fixId": "F-TERMINAL-EVENT-MISSING"
+    },
+    {
+      "id": "B-DELTA-ASSEMBLY",
+      "scenario": "b",
+      "name": "deltas assemble",
+      "level": "critical",
+      "status": "pass",
+      "expected": "delta assembly === final output text",
+      "actual": "delta assembly equals the reported text (27 chars)",
+      "evidence": "deltas=11, assembled=streaming answer: 网关兼容性检查通过",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
+      "id": "B-MULTI-BYTE-UTF8",
+      "scenario": "b",
+      "name": "UTF-8 across chunks",
+      "level": "critical",
+      "status": "pass",
+      "expected": "no U+FFFD replacement characters",
+      "actual": "multi-byte text was reassembled with no replacement characters",
+      "evidence": "assembled=streaming answer: 网关兼容性检查通过",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
+      "id": "B-INTERMEDIATE-EVENTS",
+      "scenario": "b",
+      "name": "intermediate events",
+      "level": "warning",
+      "status": "pass",
+      "expected": "at least one optional intermediate event",
+      "actual": "response.content_part.added, response.output_text.done",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-DONE-SENTINEL",
+      "scenario": "b",
+      "name": "[DONE] tolerated",
+      "level": "warning",
+      "status": "warn",
+      "expected": "sentinel recognised and not treated as an error",
+      "actual": "no [DONE] sentinel",
+      "evidence": "the Responses API does not require it; Chat-Completions-style relays add one",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-UNKNOWN-EVENT-TOLERATED",
+      "scenario": "b",
+      "name": "unknown events tolerated",
+      "level": "warning",
+      "status": "pass",
+      "expected": "unknown event types do not break the stream",
+      "actual": "every event type was recognised",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-DUPLICATE-EVENTS",
+      "scenario": "b",
+      "name": "duplicate events flagged",
+      "level": "warning",
+      "status": "pass",
+      "expected": "duplicates counted and reported",
+      "actual": "no repeated events",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-OUTPUT-ITEM-DONE",
+      "scenario": "b",
+      "name": "items closed",
+      "level": "warning",
+      "status": "pass",
+      "expected": "item closes === item opens",
+      "actual": "1 item(s) opened and closed",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-OUTPUT-ITEM-DROPPED"
+    },
+    {
+      "id": "B-TERMINAL-CONFLICT",
+      "scenario": "b",
+      "name": "single terminal event",
+      "level": "warning",
+      "status": "pass",
+      "expected": "one terminal event: response.completed, response.failed, response.incomplete or error",
+      "actual": "exactly one terminal event: response.completed",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "B-OUT-OF-ORDER-EVENTS",
+      "scenario": "b",
+      "name": "out-of-order flagged",
+      "level": "warning",
+      "status": "pass",
+      "expected": "ordering anomaly reported",
+      "actual": "event order is consistent",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-SEQ-INDEX-MONOTONIC",
+      "scenario": "b",
+      "name": "sequence_number monotonic",
+      "level": "warning",
+      "status": "pass",
+      "expected": "monotonic sequence_number",
+      "actual": "sequence_number is non-decreasing, or absent",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-MULTILINE-DATA",
+      "scenario": "b",
+      "name": "multi-line data join",
+      "level": "warning",
+      "status": "pass",
+      "expected": "data lines joined with \"\n\"",
+      "actual": "no multi-line data frames in this transcript",
+      "evidence": "",
+      "httpStatus": 200
+    },
+    {
+      "id": "B-EVENT-NAME-FIELD",
+      "scenario": "b",
+      "name": "frames carry event: names",
+      "level": "warning",
+      "status": "pass",
+      "expected": "event: field present on every data frame",
+      "actual": "every data frame carried an event: field",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-SSE-BUFFERED"
+    },
+    {
+      "id": "B-TERMINAL-FAILED-SHAPE",
+      "scenario": "b",
+      "name": "response.failed shape",
+      "level": "critical",
+      "status": "skip",
+      "expected": "failed terminal detected with an error payload",
+      "actual": "not applicable",
+      "evidence": "this stream did not carry a response.failed event (trace b1-stream-text-full-events)",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "B-TERMINAL-INCOMPLETE-SHAPE",
+      "scenario": "b",
+      "name": "response.incomplete shape",
+      "level": "critical",
+      "status": "skip",
+      "expected": "incomplete terminal detected",
+      "actual": "not applicable",
+      "evidence": "this stream did not carry a response.incomplete event (trace b1-stream-text-full-events)",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "B-ERROR-EVENT-SHAPE",
+      "scenario": "b",
+      "name": "error event shape",
+      "level": "critical",
+      "status": "skip",
+      "expected": "error event detected",
+      "actual": "not applicable",
+      "evidence": "this stream did not carry an error event (trace b1-stream-text-full-events)",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "B-TRUNCATED-STREAM",
+      "scenario": "b",
+      "name": "truncated stream detected",
+      "level": "critical",
+      "status": "skip",
+      "expected": "missing terminal classified as failure",
+      "actual": "not applicable",
+      "evidence": "the stream reached a terminal event, so truncation was not exercised",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-TERMINAL-EVENT-MISSING"
+    },
+    {
+      "id": "B-HEARTBEAT-TOLERATED",
+      "scenario": "b",
+      "name": "comment heartbeats",
+      "level": "warning",
+      "status": "pass",
+      "expected": "comment frames produce no event",
+      "actual": "comment-only heartbeat frames are skipped by the parser",
+      "evidence": "parser treats \":\" lines as comments"
+    },
+    {
+      "id": "C-HTTP-STATUS",
+      "scenario": "c",
+      "name": "tool-call HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each request",
+      "actual": "HTTP 200 for scenario-c/single",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 2216 bytes in 1ms",
+      "httpStatus": 200,
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "C-FUNCTION-CALL-ITEM",
+      "scenario": "c",
+      "name": "function_call item emitted",
+      "level": "critical",
+      "status": "pass",
+      "expected": "output item of type function_call",
+      "actual": "output item type=\"function_call\", name=\"get_weather\"",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-TOOL-PARSER-DISABLED"
+    },
+    {
+      "id": "C-TOOL-NAME",
+      "scenario": "c",
+      "name": "tool name present",
+      "level": "critical",
+      "status": "pass",
+      "expected": "name === the tool forced by the fixture",
+      "actual": "name=\"get_weather\"",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-TOOL-PARSER-DISABLED"
+    },
+    {
+      "id": "C-MISSING-TOOL-NAME",
+      "scenario": "c",
+      "name": "missing tool name detected",
+      "level": "critical",
+      "status": "skip",
+      "expected": "detected as protocol failure",
+      "actual": "not applicable",
+      "evidence": "the function_call carries a name in trace c1-single-tool-call",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-TOOL-PARSER-DISABLED"
+    },
+    {
+      "id": "C-CALL-ID-PRESENT",
+      "scenario": "c",
+      "name": "call_id present",
+      "level": "critical",
+      "status": "pass",
+      "expected": "non-empty call_id string",
+      "actual": "call_id=\"call_fixture_0001\"",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-CALL-ID-LOST"
+    },
+    {
+      "id": "C-MISSING-CALL-ID",
+      "scenario": "c",
+      "name": "missing call_id detected",
+      "level": "critical",
+      "status": "skip",
+      "expected": "detected as protocol failure",
+      "actual": "not applicable",
+      "evidence": "the function_call carries a call_id in trace c1-single-tool-call",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-CALL-ID-LOST"
+    },
+    {
+      "id": "C-ARGUMENTS-JSON",
+      "scenario": "c",
+      "name": "arguments parse as JSON",
+      "level": "critical",
+      "status": "pass",
+      "expected": "JSON.parse(arguments) succeeds",
+      "actual": "arguments parse as JSON (35 chars): {\"city\":\"Beijing\",\"unit\":\"celsius\"}",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
+    },
+    {
+      "id": "C-INVALID-JSON-ARGS",
+      "scenario": "c",
+      "name": "invalid JSON args detected",
+      "level": "critical",
+      "status": "skip",
+      "expected": "JSON parse error surfaced",
+      "actual": "not applicable",
+      "evidence": "the arguments in trace c1-single-tool-call are valid JSON",
+      "httpStatus": 200,
+      "skipKind": "not-applicable",
+      "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
+    },
+    {
+      "id": "C-ARGUMENTS-INCREMENTAL",
+      "scenario": "c",
+      "name": "argument deltas assembled",
+      "level": "critical",
+      "status": "pass",
+      "expected": "assembled === concatenation of deltas",
+      "actual": "2 delta(s) concatenated to 35 chars",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
+    },
+    {
+      "id": "C-ARGUMENTS-AGREE",
+      "scenario": "c",
+      "name": "annotated arguments agree",
+      "level": "warning",
+      "status": "pass",
+      "expected": "annotated arguments === assembled deltas (differing lengths are reported without quoting the payload)",
+      "actual": "the annotated arguments match the 2 delta(s) (35 chars)",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
+    },
+    {
+      "id": "C-TERMINAL-STATE",
+      "scenario": "c",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.in_progress, response.output_item.added, response.function_call_arguments.delta, response.function_call_arguments.done, response.output_item.done, response.completed], item.added=1",
+      "httpStatus": 200,
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "C-MULTI-TOOL",
+      "scenario": "c",
+      "name": "parallel tool calls",
+      "level": "warning",
+      "status": "skip",
+      "expected": "two function_call items with distinct call_ids",
+      "actual": "not applicable",
+      "evidence": "this run issued a single-call request; the two-call shape is replayed by the extended fixture in the unit tests",
+      "skipKind": "not-applicable"
+    },
+    {
+      "id": "C-PROTOCOL-VS-EXECUTION",
+      "scenario": "c",
+      "name": "protocol vs execution split",
+      "level": "warning",
+      "status": "warn",
+      "expected": "report states that tool execution was not performed",
+      "actual": "the tool-call wire format was exercised; no tool was executed by a model",
+      "evidence": "a PASS means the protocol is correct, not that tools run end to end"
+    },
+    {
+      "id": "D-HTTP-STATUS",
+      "scenario": "d",
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/first-leg",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1463 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "D-HTTP-STATUS",
+      "scenario": "d",
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/streaming-stateful",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1683 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "D-STATEFUL-CONTINUE",
+      "scenario": "d",
+      "name": "streaming previous_response_id continuation",
+      "level": "critical",
+      "status": "pass",
+      "expected": "2xx on the streaming continuation leg, and a second assistant answer",
+      "actual": "HTTP 200 and a second answer of 31 chars",
+      "evidence": "",
+      "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
+    },
+    {
+      "id": "D-STATEFUL-PREVIOUS-ID-ECHOED",
+      "scenario": "d",
+      "name": "previous_response_id echoed",
+      "level": "warning",
+      "status": "pass",
+      "expected": "previous_response_id reflected in the response",
+      "actual": "previous_response_id=\"resp_fixture_0001\" is the response id this run sent",
+      "evidence": ""
+    },
+    {
+      "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
+      "scenario": "d",
+      "name": "tool output consumed (streaming continuation)",
+      "level": "warning",
+      "status": "pass",
+      "expected": "request echoes the tool output and the response answers it",
+      "actual": "the answer reflects the tool output for call_fixture_0001",
+      "evidence": "",
+      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
+    },
+    {
+      "id": "D-TERMINAL-STATE",
+      "scenario": "d",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "D-HTTP-STATUS",
+      "scenario": "d",
+      "name": "round-trip HTTP 2xx",
+      "level": "critical",
+      "status": "pass",
+      "expected": "HTTP 200 for each leg",
+      "actual": "HTTP 200 for scenario-d/stateless",
+      "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1640 bytes in 1ms",
+      "fixId": "F-ENDPOINT-BASE-URL"
+    },
+    {
+      "id": "D-STATELESS-CONTINUE",
+      "scenario": "d",
+      "name": "stateless input array",
+      "level": "warning",
+      "status": "pass",
+      "expected": "2xx, a second assistant answer, and a successful terminal event",
+      "actual": "HTTP 200 and a second answer of 31 chars",
+      "evidence": "",
+      "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
+    },
+    {
+      "id": "D-STATELESS-INPUT-ECHO",
+      "scenario": "d",
+      "name": "stateless linkage intact",
+      "level": "warning",
+      "status": "pass",
+      "expected": "call_id preserved end to end",
+      "actual": "the replayed function_call_output was consumed for call_fixture_0001",
+      "evidence": "",
+      "fixId": "F-CALL-ID-LOST"
+    },
+    {
+      "id": "D-TERMINAL-STATE",
+      "scenario": "d",
+      "name": "successful terminal event",
+      "level": "critical",
+      "status": "pass",
+      "expected": "the stream ends in response.completed",
+      "actual": "terminal=response.completed (status=completed)",
+      "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "fixId": "F-FAILED-TREATED-AS-SUCCESS"
+    },
+    {
+      "id": "D-AT-LEAST-ONE-CONTINUATION",
+      "scenario": "d",
+      "name": "one continuation works",
+      "level": "critical",
+      "status": "pass",
+      "expected": "stateful OR stateless continuation passes",
+      "actual": "at least one continuation style works (streaming continuation=pass; stateless replay=pass)",
+      "evidence": ""
+    },
+    {
+      "id": "D-NO-FALSE-GLOBAL-FAILURE",
+      "scenario": "d",
+      "name": "no false global failure",
+      "level": "critical",
+      "status": "pass",
+      "expected": "per-mode results reported separately",
+      "actual": "the two continuation styles were reported independently (streaming continuation=pass; stateless replay=pass)",
+      "evidence": ""
+    },
+    {
+      "id": "E-BAD-REQUEST-STATUS",
+      "scenario": "e",
+      "name": "bad request status",
+      "level": "warning",
+      "status": "pass",
+      "expected": "HTTP 400-499",
+      "actual": "HTTP 400 (as this fixture expects)",
+      "evidence": "HTTP 400 Bad Request | content-type=application/json; charset=utf-8 | 2 bytes in 1ms",
+      "httpStatus": 400,
+      "fixId": "F-ERROR-SHAPE-INCONSISTENT"
+    },
+    {
+      "id": "E-BAD-REQUEST-JSON-ERROR",
+      "scenario": "e",
+      "name": "error body is JSON",
+      "level": "warning",
+      "status": "pass",
+      "expected": "content-type json and a parseable body",
+      "actual": "content-type: application/json; charset=utf-8",
+      "evidence": "",
+      "httpStatus": 400,
+      "fixId": "F-ERROR-SHAPE-INCONSISTENT"
+    },
+    {
+      "id": "E-ERROR-OBJECT-SHAPE",
+      "scenario": "e",
+      "name": "error object shape",
+      "level": "warning",
+      "status": "warn",
+      "expected": "{\"error\":{\"message\":...,\"type\":...}}",
+      "actual": "no nested error object; only a top-level message",
+      "evidence": "top-level keys: (none)",
+      "httpStatus": 400,
+      "fixId": "F-ERROR-SHAPE-INCONSISTENT"
+    },
+    {
+      "id": "E-ERROR-MESSAGE-PRESENT",
+      "scenario": "e",
+      "name": "error message present",
+      "level": "warning",
+      "status": "warn",
+      "expected": "non-empty error.message",
+      "actual": "no human-readable error message",
+      "evidence": "top-level keys: (none)",
+      "httpStatus": 400
+    },
+    {
+      "id": "E-MODEL-NOT-FOUND-ERROR-CLASS",
+      "scenario": "e",
+      "name": "model error classified",
+      "level": "warning",
+      "status": "skip",
+      "expected": "404 with a model-related message classified as model-not-found",
+      "actual": "not applicable",
+      "evidence": "no model-not-found response in scenario-e/e1-bad-request",
+      "httpStatus": 400,
+      "skipKind": "not-applicable",
+      "fixId": "F-MODEL-ROUTING"
+    },
+    {
+      "id": "E-ERROR-NOT-LEAKING-SECRETS",
+      "scenario": "e",
+      "name": "errors do not leak secrets",
+      "level": "critical",
+      "status": "pass",
+      "expected": "no key material in the error body",
+      "actual": "no credential material appeared in the error response",
+      "evidence": "",
+      "httpStatus": 400,
+      "fixId": "F-ERROR-LEAKS-KEY"
+    },
+    {
+      "id": "E-AUTH-ERROR-CLASS",
+      "scenario": "e",
+      "name": "auth error classified",
+      "level": "warning",
+      "status": "skip",
+      "expected": "401/403 classified as auth",
+      "actual": "not applicable",
+      "evidence": "no 401/403 was observed in this run, so the auth classifier was not exercised (statuses seen: 400)",
+      "skipKind": "not-applicable",
+      "fixId": "F-AUTH-CLASSIFICATION"
+    },
+    {
+      "id": "E-RATE-LIMIT-ERROR-CLASS",
+      "scenario": "e",
+      "name": "rate limit classified",
+      "level": "warning",
+      "status": "skip",
+      "expected": "429 classified as rate-limit",
+      "actual": "not applicable",
+      "evidence": "no 429 was observed in this run, so the rate-limit classifier was not exercised (statuses seen: 400)",
+      "skipKind": "not-applicable",
+      "fixId": "F-AUTH-CLASSIFICATION"
+    }
+  ],
+  "fixes": [],
+  "scope": {
+    "endpointType": "local mock/loopback endpoint over plain HTTP",
+    "tested": [
+      "a — Non-streaming text (10 assertion(s) over 1 request(s))",
+      "b — Streaming text (24 assertion(s) over 1 request(s))",
+      "c — Tool call (13 assertion(s) over 1 request(s))",
+      "d — Tool round trip (12 assertion(s) over 3 request(s))",
+      "e — Error shapes (8 assertion(s) over 1 request(s))"
+    ],
+    "notTested": [
+      "Gateway-side streaming shapes that only a broken server can produce (a stream with no terminal event, a lost call_id, malformed SSE framing). Those are replayed against the bundled fake endpoint, which is how the detectors themselves are verified.",
+      "Tool execution: this tool never runs a tool, it only checks that the protocol hands a well-formed call over.",
+      "Stateful continuation beyond the single round scenario d exercises.",
+      "Long-context, truncation and token-limit behaviour: responses are judged by shape, not by size.",
+      "Authentication failures and rate limiting: those cannot be produced on demand against somebody else's endpoint, so they are modelled in the bundled fake server only.",
+      "Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.",
+      "DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.",
+      "A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.",
+      "Assertion ids that did not apply to this run are reported as SKIP rather than as passes; 0 configuration note(s) sit with the endpoint section."
+    ],
+    "cliSmoke": null
+  },
+  "counters": {
+    "requests": 7,
+    "maxRequests": 8,
+    "timeouts": 0,
+    "skippedScenarios": 0
+  }
+}

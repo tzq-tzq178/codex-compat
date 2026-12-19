@@ -10,6 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+### Stage 1 of the local GUI in the tree after `0.1.6` (unreleased)
+
+- **`gui/d03/` renders a committed verdict report as a page a reviewer can read.** It is a view over the
+  report and never over the run: the level, the ceilings, the counters and the failure blocks are quoted with
+  the field they came from, and the page recomputes, promotes and demotes nothing.
+- **The four questions are answered in a fixed order** — conclusion, evidence, what the conclusion at most
+  supports, what is still unverified — with the source badge (`模拟来源` / `真实来源`) above the level, so a
+  mock run cannot be mistaken for a gateway run.
+- **The two ceilings are shown as a rank comparison, never as a number.** No subtraction, no percentage, no
+  combined score; the ladder marks which rung is active and says when only one of them is.
+- **Four counters come from the assertion rows themselves** (`pass` / `warn` / `fail` / `skip`), and
+  `scope.notTested` stays a separate list: not applicable is not a fifth counter and not a pass.
+- **Failure blocks keep the fixed five parts** (expected, actual, cause, impact, remediation); a field the
+  report does not carry reads `未提供` instead of a plausible value.
+- **Exception states are distinguishable and never blank.** An empty file, bytes that are not JSON and valid
+  JSON that is not a report each render their own banner, keep every answer at `未提供`, and ship a rendered
+  body in the HTML so a reader without JavaScript still sees the page (`tests/gui-page.test.ts`).
+- **The page opens from `file://` and makes no network request**, and the build refuses to embed samples that
+  match a secret pattern. Sample provenance is recorded as a repository-relative path or an external label,
+  never an absolute path from the machine that built it.
+- **Not in the published `0.1.6` tarball.** `gui/` and `scripts/build-gui.mjs` are outside `files[]`, so the
+  packaged entries are unchanged for this round; the tree's own tarball grows by the one docs page this round
+  adds. Neither a version bump nor a publish belongs to this round.
+- Field-by-field mapping, sample hashes and replay commands: [`docs/gui-d03-field-map.md`](docs/gui-d03-field-map.md).
+
 ## [0.1.6] — 2026-12-20
 
 Published on npm as `codex-compat-cli@0.1.6` (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files,

@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-19T19:54:11.425Z",
+  "generator": "scripts/build-gui.mjs",
+  "page": "gui/d03/index.html",
+  "bundle": "gui/d03/d03.js",
+  "samples": [
+    {
+      "key": "example-pass",
+      "label": "示例 · 内置假端点全部通过（mock）",
+      "file": "gui/d03/samples/example-pass.report.json",
+      "origin": "examples/verdicts/pass/report.json",
+      "sha256": "19657bce735276da0bdfe18bc54ffd721228da4a43b08c7f5b5d8122abaa9265",
+      "bytes": 34373
+    },
+    {
+      "key": "example-fail-no-tools",
+      "label": "示例 · 工具调用缺失（mock，NOT-READY）",
+      "file": "gui/d03/samples/example-fail-no-tools.report.json",
+      "origin": "examples/verdicts/fail-no-tools/report.json",
+      "sha256": "aa3f57a6952b0f777848ca09eb12d23ad8f76d4226da77a58ac16c9b022ff1f7",
+      "bytes": 35879
+    },
+    {
+      "key": "real-callbox",
+      "label": "真实网关 · AI Callbox（0.1.6 判定 RESPONSES-COMPATIBLE）",
+      "file": "gui/d03/samples/real-callbox.report.json",
+      "origin": "外部原始报告：AI Callbox 正样本（2026-12-19）；仓库内归档 src/gui/d03/samples/real-callbox.report.json",
+      "sha256": "7686d20c2674a675d4354ae3e12b2d68e2ecc1d0553ed782f204f5a722b1c519",
+      "bytes": 35393
+    },
+    {
+      "key": "real-apiyi",
+      "label": "真实网关 · API易（0.1.6 复测，判定 RESPONSES-COMPATIBLE）",
+      "file": "gui/d03/samples/real-apiyi.report.json",
+      "origin": "外部原始报告：API易 0.1.6 复测样本（2026-12-19）；仓库内归档 src/gui/d03/samples/real-apiyi.report.json",
+      "sha256": "5b7dff0d451e7c4dbd5c5e468a2d76ef81b8f11c156e58e039197ad3774b3224",
+      "bytes": 37399
+    },
+    {
+      "key": "malformed-empty",
+      "label": "异常态 · 空文件",
+      "file": "gui/d03/samples/malformed-empty.json",
+      "origin": "src/gui/d03/fixtures/empty.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "key": "malformed-junk",
+      "label": "异常态 · 非法 JSON",
+      "file": "gui/d03/samples/malformed-junk.json",
+      "origin": "src/gui/d03/fixtures/junk.json",
+      "sha256": "b63b691c38d46c9b2895871c0fb826bdee4b239577d6432d8509df0dd0665c90",
+      "bytes": 24
+    },
+    {
+      "key": "malformed-wrong-shape",
+      "label": "异常态 · 合法 JSON 但不是报告",
+      "file": "gui/d03/samples/malformed-wrong-shape.json",
+      "origin": "src/gui/d03/fixtures/wrong-shape.json",
+      "sha256": "d29abd6f9282e44b454ea59c67318454a665818be6fcd1e1a04d35f3b34b66c0",
+      "bytes": 53
+    }
+  ]
+}
