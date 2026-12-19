@@ -9,9 +9,11 @@ import type { D02View } from '../d02-view.js';
 export interface D02RenderOptions {
   css: string;
   /** Absolute JSON path the page polls; the runner serves it. */
-  pollPath: string;
+  /** null when the record came from disk: there is no live process to poll. */
+  pollPath: string | null;
   /** Absolute path the stop form posts to. */
-  stopPath: string;
+  /** null when the record came from disk: there is nothing left to stop. */
+  stopPath: string | null;
   /** Where to read the rendered report from, when one exists. */
   reportHref: string;
   /** Where the "run again" link goes. */
@@ -68,7 +70,7 @@ export function renderD02Page(view: D02View, options: D02RenderOptions): string 
           .map((note) => `<p class="entry"><span class="at">${esc(note.at)}</span>${esc(note.text)}</p>`)
           .join('\n      ')}\n    </div>`;
 
-  const stopForm = view.canStop
+  const stopForm = view.canStop && options.stopPath !== null
     ? `<form method="post" action="${esc(options.stopPath)}"><button type="submit">请求停止</button></form>`
     : `<button type="submit" disabled>请求停止</button>`;
 
@@ -138,8 +140,10 @@ ${disconnected}
 <script>
 (function () {
   var state = ${JSON.stringify(view.state)};
+  var pollPath = ${JSON.stringify(options.pollPath)};
   function probe() {
-    fetch(${JSON.stringify(options.pollPath)}, { cache: 'no-store' })
+    if (pollPath === null) { return; }
+    fetch(pollPath, { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (snapshot) {
         if (!snapshot) { document.body.dataset.poll = 'unavailable'; return; }
@@ -148,7 +152,7 @@ ${disconnected}
       })
       .catch(function () { document.body.dataset.poll = 'unavailable'; });
   }
-  if (state === 'running' || state === 'stopping' || state === 'pending') {
+  if (pollPath !== null && (state === 'running' || state === 'stopping' || state === 'pending')) {
     setInterval(probe, 1500);
     probe();
   }

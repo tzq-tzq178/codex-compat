@@ -14,7 +14,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -179,8 +179,146 @@ function snapshotOf(run) {
   };
 }
 
+/**
+ * A run has to outlive the page that started it: leaving, reloading, or opening the list
+ * from another window must find the same record. Every transition writes the snapshot
+ * into the run's report directory, and `/runs` reads those files back — the page never
+ * invents a state that was not persisted.
+ */
+const RUN_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+function persistRun(run) {
+  try {
+    const dir = runDirFor(run.id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'run.json'), `${JSON.stringify(snapshotOf(run), null, 2)}\n`, 'utf8');
+  } catch (error) {
+    if (run.persistFailureNoted !== true) {
+      run.persistFailureNoted = true;
+      note(run, `运行状态未能写入磁盘（执行不受影响）：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+/** The on-disk record of a run, as the history list and the reconnect path read it. */
+function readRunRecord(runId) {
+  const file = join(runDirFor(runId), 'run.json');
+  if (!existsSync(file)) return null;
+  try {
+    const record = JSON.parse(readFileSync(file, 'utf8'));
+    if (typeof record?.runId !== 'string') return null;
+    return {
+      ...record,
+      notes: [
+        ...(Array.isArray(record.notes) ? record.notes : []),
+        { at: now(), text: '本页显示的是磁盘上的运行记录（离开页面后重连或服务器重启）：不会再启动任何进程。' },
+      ],
+      live: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every run record on disk, newest first. A file that cannot be parsed is counted rather
+ * than skipped silently: the list page has to be able to say that something is wrong.
+ */
+function listRuns() {
+  const list = [];
+  let unreadable = 0;
+  if (!existsSync(REPORT_ROOT)) return { runs: list, unreadable };
+  for (const name of readdirSync(REPORT_ROOT)) {
+    const file = join(REPORT_ROOT, name, 'run.json');
+    if (!existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (typeof parsed?.runId === 'string') list.push(parsed);
+      else unreadable += 1;
+    } catch {
+      unreadable += 1;
+    }
+  }
+  list.sort((left, right) => String(right.startedAt ?? '').localeCompare(String(left.startedAt ?? '')));
+  return { runs: list, unreadable };
+}
+
+function runIsStale(run) {
+  const started = typeof run.startedAt === 'string' ? Date.parse(run.startedAt) : Number.NaN;
+  if (Number.isNaN(started)) return false;
+  return Date.now() - started > RUN_STALE_AFTER_MS;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * The workspace list the frozen matrix asks for: existing runs, their state, and a
+ * reconnect entry — except for a record past its window, which is kept for the archive
+ * and explicitly offers no way back in.
+ */
+function renderRunsPage(runs, unreadable) {
+  const rows = runs
+    .map((run) => {
+      const stale = runIsStale(run);
+      const report = typeof run.reportPath === 'string' && run.reportPath !== ''
+        ? `<a class="link" href="/report/${escapeHtml(run.runId)}">打开报告</a>`
+        : '<span class="hint">没有报告</span>';
+      const entry = stale
+        ? '<span class="hint">记录已超过 24 小时：只做留档显示，不提供重连</span>'
+        : `<a class="link" href="/run/${escapeHtml(run.runId)}">重连查看这次运行</a>`;
+      return `      <tr>
+        <td>${escapeHtml(run.runId)}</td>
+        <td>${escapeHtml(run.state ?? '未知')}${stale ? '（已过期）' : ''}</td>
+        <td>${escapeHtml(run.mode ?? '未知')}</td>
+        <td>${escapeHtml(run.startedAt ?? '未提供')}</td>
+        <td>${escapeHtml(String(run.cliExitCode ?? '未提供'))}</td>
+        <td>${report} · ${entry}</td>
+      </tr>`;
+    })
+    .join('\n');
+  const body = runs.length === 0
+    ? '  <p class="note">磁盘上还没有运行记录。新建检测（D01）跑一次之后，这里会出现它。</p>'
+    : `  <table class="dim-table">
+    <thead>
+      <tr><th>运行编号</th><th>状态</th><th>模式</th><th>开始时间</th><th>退出码</th><th>入口</th></tr>
+    </thead>
+    <tbody>
+${rows}
+    </tbody>
+  </table>`;
+  const unreadableNote = unreadable === 0
+    ? ''
+    : `  <p class="banner error">有 ${unreadable} 份运行记录无法解析：列表不展示它们，也不推测其状态。</p>\n`;
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作区 · 已有运行 (R01)</title>
+<style>${CSS}</style>
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <h2>工作区（R01）</h2>
+    <p class="source-line">只读列出 ${REPORT_ROOT.replace(REPO, '.').replace(/\\/g, '/')} 下的运行记录；本页不启动、不重跑任何检测。</p>
+  </header>
+${unreadableNote}${body}
+  <div class="action-bar">
+    <a class="link" href="/">回到新建检测（D01）</a>
+    <span class="hint">刷新即重新读取磁盘；运行记录由执行侧在每次状态变化时写入。</span>
+  </div>
+</div>
+</body>
+</html>
+`;
+}
+
 function note(run, text) {
   run.notes.push({ at: now(), text });
+  persistRun(run);
 }
 
 /** Reads the report the run wrote, if any, and folds it into the run record. */
@@ -421,14 +559,19 @@ const server = createServer(async (request, response) => {
 
     const runMatch = /^\/run\/([A-Za-z0-9_-]+)$/.exec(path);
     if (request.method === 'GET' && runMatch) {
-      const run = runs.get(runMatch[1]);
-      if (!run) return send(response, 404, 'text/plain; charset=utf-8', '没有这次运行。\n');
-      const view = buildD02View(snapshotOf(run), { connected: true });
+      const live = runs.get(runMatch[1]) ?? null;
+      const record = live === null ? readRunRecord(runMatch[1]) : snapshotOf(live);
+      if (record === null) {
+        return send(response, 404, 'text/plain; charset=utf-8', '没有这次运行，磁盘上也没有它的记录。\n');
+      }
+      const view = buildD02View(record, { connected: true });
       const page = renderD02Page(view, {
         css: CSS,
-        pollPath: `/api/run/${run.id}`,
-        stopPath: `/api/run/${run.id}/stop`,
-        reportHref: `/report/${run.id}`,
+        // A record read from disk has no live process to poll or to stop, so the page
+        // must not offer either; the report link stays usable.
+        pollPath: live === null ? null : `/api/run/${runMatch[1]}`,
+        stopPath: live === null ? null : `/api/run/${runMatch[1]}/stop`,
+        reportHref: `/report/${runMatch[1]}`,
         newRunHref: '/',
       });
       return send(response, 200, 'text/html; charset=utf-8', page);
@@ -436,28 +579,45 @@ const server = createServer(async (request, response) => {
 
     const apiRunMatch = /^\/api\/run\/([A-Za-z0-9_-]+)$/.exec(path);
     if (request.method === 'GET' && apiRunMatch) {
-      const run = runs.get(apiRunMatch[1]);
-      if (!run) return send(response, 404, 'application/json; charset=utf-8', '{"error":"unknown run"}');
-      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(snapshotOf(run), null, 2));
+      const live = runs.get(apiRunMatch[1]) ?? null;
+      const record = live === null ? readRunRecord(apiRunMatch[1]) : { ...snapshotOf(live), live: true };
+      if (record === null) return send(response, 404, 'application/json; charset=utf-8', '{"error":"unknown run"}');
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(record, null, 2));
     }
 
     const stopMatch = /^\/api\/run\/([A-Za-z0-9_-]+)\/stop$/.exec(path);
     if (request.method === 'POST' && stopMatch) {
       const run = runs.get(stopMatch[1]);
-      if (!run) return send(response, 404, 'text/plain; charset=utf-8', '没有这次运行。\n');
+      if (!run) {
+        const record = readRunRecord(stopMatch[1]);
+        return record === null
+          ? send(response, 404, 'text/plain; charset=utf-8', '没有这次运行。\n')
+          : send(response, 409, 'text/plain; charset=utf-8', '这次运行已经结束（历史记录），不能停止。\n');
+      }
       stopRun(run);
       return redirect(response, `/run/${run.id}`);
     }
 
     const reportMatch = /^\/report\/([A-Za-z0-9_-]+)$/.exec(path);
     if (request.method === 'GET' && reportMatch) {
-      const run = runs.get(reportMatch[1]);
-      if (!run || run.reportPath === null || !existsSync(run.reportPath)) {
+      const live = runs.get(reportMatch[1]) ?? null;
+      const record = live === null ? readRunRecord(reportMatch[1]) : snapshotOf(live);
+      if (record === null || typeof record.reportPath !== 'string' || !existsSync(record.reportPath)) {
         return send(response, 404, 'text/plain; charset=utf-8', '这次运行还没有报告。\n');
       }
-      const report = JSON.parse(readFileSync(run.reportPath, 'utf8'));
+      const report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
       const view = buildD03ViewFromReport(report);
       return send(response, 200, 'text/html; charset=utf-8', renderD03Page(view, {}));
+    }
+
+    if (request.method === 'GET' && (path === '/runs' || path === '/runs/')) {
+      const { runs: list, unreadable } = listRuns();
+      return send(response, 200, 'text/html; charset=utf-8', renderRunsPage(list, unreadable));
+    }
+
+    if (request.method === 'GET' && path === '/api/runs') {
+      const { runs: list, unreadable } = listRuns();
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ unreadable, runs: list }, null, 2));
     }
 
     if (request.method === 'GET' && (path === '/d03' || path === '/d03/')) {

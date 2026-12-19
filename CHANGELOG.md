@@ -57,6 +57,18 @@ the npm tarball, and the CLI's own behaviour is untouched by all of it.
   last one driving a real server on loopback.
 - **Docs**: `docs/gui-local.md` describes starting the page, its dependencies, the call boundary and the page map.
 
+### R01: the workspace list and the reconnect path (unreleased, closes stage 2)
+
+- **A run survives the page that started it.** Every transition writes `gui-reports/<runId>/run.json`; `/runs` reads
+  those files and lists each run with its state, mode, start time, exit code and a way back in. A file that cannot be
+  parsed is counted and reported on the list page rather than hidden.
+- **An expired record is kept, not offered.** A record past its 24-hour window is marked expired and trails
+  "archive only, no reconnect": the rule is that an expired or evicted task must not still look continuable.
+- **Reconnecting reads from disk.** `/run/<runId>`, `/api/run/<runId>` and `/report/<runId>` fall back to the record
+  when no live process holds the run, say so on the page, offer no poll and no stop, and a stop request against a
+  finished record answers 409 instead of pretending to cancel something.
+- **Tests**: `tests/gui-runs-history.test.ts` (10 cases) drives a real server against seeded records.
+
 ### R01: the cross-project view (unreleased, second half of stage 2)
 
 - **`/projects` reads a snapshot; it never collects one.** `scripts/project-snapshot.mjs` (new, `npm run
