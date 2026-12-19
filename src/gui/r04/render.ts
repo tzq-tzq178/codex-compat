@@ -20,7 +20,9 @@ export interface R04RenderOptions {
 }
 
 function evidenceBlock(step: R04Step): string {
-  if (step.evidence === null) {
+  // A step whose evidence key is missing counts as "no evidence": a reader must never meet a
+  // blank area where the evidence line belongs.
+  if (step.evidence === null || step.evidence === undefined) {
     return '<p class="evidence missing">该步没有证据：不指向任何画面，也不代替性地指向相近画面。</p>';
   }
   const legacy = step.evidence.legacyFields.length === 0 ? '' : `<p class="evidence legacy">文件里还有当前 schema 未定义的证据字段（原样保留，未被改写）：${esc(step.evidence.legacyFields.join('、'))}</p>`;
@@ -36,9 +38,17 @@ function verificationBlock(step: R04Step): string {
   return `<div class="verification"><p class="verification-line">核验：<span class="state-pill ${esc(step.verification.status)}">${esc(step.verification.status)}</span>${invalidated}${step.manualEdit ? '<span class="state-pill other">含人工编辑</span>' : ''}</p>${reasons}</div>`;
 }
 
-function stepCard(step: R04Step, location: { matched: number[]; message: string } | null): string {
+/**
+ * A3: each card carries both entries — the edit form and the rebind form — and both print the
+ * record they act on (position, title, current frame) so a reader can see which record and
+ * which frame they are about. Neither entry can silently point somewhere else: an empty
+ * rebind means "no evidence", not "the nearest frame".
+ */
+function stepCard(step: R04Step, location: { matched: number[]; message: string } | null, target: string): string {
   const shared = location !== null && location.matched.length > 1 ? `<p class="loc-shared">同一画面被 ${location.matched.length} 步引用（第 ${location.matched.join('、')} 步）：一帧多步不做自动归属。</p>` : '';
-  return `    <article class="step-card" data-position="${step.position}">
+  const frameValue = step.evidence?.frameIndex ?? '';
+  const frameIdValue = step.evidence?.frameId ?? '';
+  return `    <article class="step-card" id="step-${step.position}" data-position="${step.position}">
       <header class="step-head">
         <span class="step-no">第 ${step.position} 步</span>
         <h4>${esc(step.title === '' ? '（无标题）' : step.title)}</h4>
@@ -48,7 +58,64 @@ function stepCard(step: R04Step, location: { matched: number[]; message: string 
 ${evidenceBlock(step)}
       <p class="loc-line">${esc(location === null ? '未提供定位信息' : location.message)}</p>
 ${shared}${verificationBlock(step)}
+      <div class="step-edit">
+        <form class="inline-form" method="post" action="${esc(target)}">
+          <input type="hidden" name="op" value="edit">
+          <input type="hidden" name="at" value="${step.position}">
+          <label for="title-${step.position}">编辑第 ${step.position} 步</label>
+          <input id="title-${step.position}" name="title" value="${esc(step.title)}" maxlength="200" placeholder="标题">
+          <input name="detail" value="${esc(step.detail)}" maxlength="1000" placeholder="说明">
+          <button type="submit">应用文字修改</button>
+        </form>
+        <form class="inline-form" method="post" action="${esc(target)}">
+          <input type="hidden" name="op" value="rebind">
+          <input type="hidden" name="at" value="${step.position}">
+          <label for="frame-${step.position}">重绑定第 ${step.position} 步证据</label>
+          <input id="frame-${step.position}" name="frame" type="number" min="1" value="${frameValue}" placeholder="画面号">
+          <input name="frame_id" value="${esc(frameIdValue)}" placeholder="帧 id（可空）">
+          <button type="submit">应用重绑定</button>
+          <span class="hint">画面号与帧 id 都留空＝解绑（该步显示"无证据"，不会改指相近画面）。</span>
+        </form>
+      </div>
     </article>`;
+}
+
+/**
+ * A3's other direction: 画面 → 步骤. Each frame lists the steps that cite it, so a reviewer can
+ * start from a frame and land on the records; the step cards carry the reverse line. Frames
+ * nobody cites are absent on purpose — this table does not invent an owner for them.
+ */
+function frameIndexBlock(view: R04View): string {
+  const byFrame = new Map<number, number[]>();
+  for (const step of view.steps) {
+    const frameIndex = step.evidence?.frameIndex ?? null;
+    if (frameIndex === null) continue;
+    byFrame.set(frameIndex, [...(byFrame.get(frameIndex) ?? []), step.position]);
+  }
+  const heading = '画面索引（画面 ↔ 步骤）';
+  if (byFrame.size === 0) {
+    return `  <section class="panel">
+    <h3>${heading}</h3>
+    <p class="note">这份文档里的步骤都没有引用画面：没有可定位的画面，也不推测归属。</p>
+  </section>`;
+  }
+  const rows = [...byFrame.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(
+      ([frameIndex, positions]) =>
+        `      <tr><td>画面 ${frameIndex}</td><td>${positions.map((position) => `<a class="link" href="#step-${position}">第 ${position} 步</a>`).join('、')}</td><td>${positions.length > 1 ? '一帧多步：需要人工确认，不做自动归属' : '唯一引用'}</td></tr>`,
+    )
+    .join('\n');
+  return `  <section class="panel">
+    <h3>${heading}</h3>
+    <table class="dim-table">
+      <thead><tr><th>画面</th><th>引用它的步骤</th><th>说明</th></tr></thead>
+      <tbody>
+${rows}
+      </tbody>
+    </table>
+    <p class="note">点步骤号跳到该步卡片；卡片里的「定位」一行给出反向结果（第 N 步 → 画面 M）。没有画面引用的步骤不在此表出现。</p>
+  </section>`;
 }
 
 function controls(view: R04View, options: R04RenderOptions): string {
@@ -68,6 +135,15 @@ function controls(view: R04View, options: R04RenderOptions): string {
     </form>`;
   return `  <section class="panel controls">
 ${samplePicker}
+    <form class="inline-form" method="post" action="${esc(target)}">
+      <input type="hidden" name="op" value="add">
+      <label for="add-at">新增步骤</label>
+      <input id="add-at" name="at" type="number" min="1" max="${view.bounds.max}" placeholder="插入位置（留空＝追加）">
+      <input name="title" maxlength="200" placeholder="标题">
+      <input name="detail" maxlength="1000" placeholder="说明">
+      <input name="frame" type="number" min="1" placeholder="画面号（留空＝无证据）">
+      <button type="submit">新增</button>
+    </form>
     <form class="inline-form" method="post" action="${esc(target)}">
       <input type="hidden" name="op" value="move-up">
       <label for="move-from">排序</label>
@@ -101,7 +177,7 @@ export function renderR04Page(view: R04View, options: R04RenderOptions): string 
   const bounds = `${view.bounds.atMax ? '<p class="banner warn">已达上限 500 步：新增会被拒绝，超出有效范围不提交非法结果。</p>' : ''}${view.bounds.atMin ? '<p class="banner warn">当前只有 1 步：再删除会被拒绝，低于有效范围不提交非法结果。</p>' : ''}`;
   const body = view.empty
     ? '  <section class="panel"><p class="note">这份文档没有任何步骤：不显示占位步骤，也不推测内容。</p></section>'
-    : view.steps.map((step) => stepCard(step, stepLocation(view, step.position))).join('\n');
+    : view.steps.map((step) => stepCard(step, stepLocation(view, step.position), options.actionHref ?? '/api/r04/op')).join('\n');
   const filePanel = `  <section class="panel">
     <p class="source-line">文件自带的质量结果：${view.file.qualityScore ?? MISSING_TEXT} / ${esc(view.file.qualityGrade ?? MISSING_TEXT)} · 画面数 ${view.file.frames ?? MISSING_TEXT} · 模型调用 ${view.file.modelCalls ?? MISSING_TEXT} · 模拟调用 ${view.file.mockCalls ?? MISSING_TEXT}${view.file.mock ? ' <span class="state-pill warn">模拟运行（未调用模型）</span>' : ''}</p>
     <p class="note">${esc(view.fileNote)}</p>
@@ -128,6 +204,7 @@ ${refusal}
     <p class="note">${esc(view.qualityNote)}</p>
 ${bounds}  </section>
 ${controls(view, options)}
+${frameIndexBlock(view)}
   <section class="panel">
     <p class="source-line">画面使用：首帧 ${summary.first ?? MISSING_TEXT} · 末帧 ${summary.last ?? MISSING_TEXT} · 精修帧步骤 ${summary.refined.length === 0 ? '无' : `第 ${summary.refined.join('、')} 步`} · 生成帧步骤 ${summary.generated.length === 0 ? '无' : `第 ${summary.generated.join('、')} 步`}</p>
 ${shared}${legacy}  </section>

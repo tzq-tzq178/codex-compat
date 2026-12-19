@@ -126,6 +126,8 @@ export interface R02View {
   modelCallsLine: string;
   defectNotes: string[];
   mockNote: string;
+  /** A2: states plainly that this page runs on a demonstration seed, not on rec2sop's chain. */
+  boundaryNote: string;
   refused: string | null;
 }
 
@@ -146,6 +148,8 @@ export interface R03View {
   modelCallsLine: string;
   defectNotes: string[];
   mockNote: string;
+  /** A2: states plainly that this page runs on a demonstration seed, not on rec2sop's chain. */
+  boundaryNote: string;
   refused: string | null;
 }
 
@@ -179,6 +183,15 @@ function countOrMissing(value: number | null): string {
  * The confirmation label spells out what confirming does. A button that says only
  * "下一步" does not express that the content leaves the machine.
  */
+/**
+ * A2: R02/R03 run on a demonstration seed, not on rec2sop's real import/preview/confirm/jobs
+ * chain. The page has to say that in words — a demo that reads like a wired-up feature is
+ * exactly what this round corrects. The real chain needs the rec2sop API and an approved scope.
+ */
+export const BOUNDARY_NOTE =
+  '静态边界：本页数据来自演示种子（demo/recording.mp4），未接 rec2sop 的真实导入 / 预览 / 确认 / 处理接口；' +
+  '页面上的操作只改变本进程内的演示状态，不落盘、不外发、不调用模型。真实接口缺口已登记，待范围批准后再接。';
+
 export function confirmActionLabel(state: WorkflowState): string {
   return `确认并发送到 ${state.outbound.endpoint}（会外发：${state.outbound.sentItems}）`;
 }
@@ -233,6 +246,7 @@ export function buildR02View(state: WorkflowState): R02View {
     modelCallsLine: `预览/编辑/取消路径的模型调用：${state.modelCalls} 次（必须始终为 0）`,
     defectNotes: state.openDefects.map((defect) => `${defect.id}「${defect.title}」：${defect.whyStatusIsNotEnough}`),
     mockNote: state.mockRun ? '本状态由本地 mock 流程产生（模拟数据，不外发）。' : '本状态由真实流程产生。',
+    boundaryNote: BOUNDARY_NOTE,
     refused: state.refused,
   };
 }
@@ -260,6 +274,7 @@ export function buildR03View(state: WorkflowState): R03View {
     modelCallsLine: `预览/编辑/取消路径的模型调用：${state.modelCalls} 次（必须始终为 0）`,
     defectNotes: state.openDefects.map((defect) => `${defect.id}「${defect.title}」：${defect.whyStatusIsNotEnough}`),
     mockNote: state.mockRun ? '本状态由本地 mock 流程产生（模拟数据，不外发）。' : '本状态由真实流程产生。',
+    boundaryNote: BOUNDARY_NOTE,
     refused: state.refused,
   };
 }

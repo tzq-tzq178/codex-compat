@@ -89,4 +89,26 @@ describe('the R06 view never claims an unchecked format', () => {
     expect(view.empty).toBe(true);
     expect(view.emptyNote).toContain('不显示占位格式');
   });
+
+  it('carries the three confirmation lines as data, all of them (A4)', () => {
+    const view = buildR06View({ source: 'unit', formats: [format()] });
+    expect(view.confirmation.target).not.toBe('');
+    expect(view.confirmation.formatScope).not.toBe('');
+    expect(view.confirmation.afterExport).not.toBe('');
+    expect(view.confirmation.formatScope).toContain('只产出一种格式');
+    expect(view.confirmation.afterExport).toContain('保持不变');
+  });
+
+  it('offers no export button when no execution side is configured (A4)', () => {
+    const view = buildR06View({ source: 'unit', formats: [format()] });
+    expect(view.exportRunner.configured).toBe(false);
+    expect(view.exportRunner.display).toContain('不提供导出按钮');
+    expect(view.exportRunner.note).toContain('REC2SOP_PYTHON');
+  });
+
+  it('keeps one privacy fact from being read as the other (A4)', () => {
+    const view = buildR06View({ source: 'unit', formats: [format()] });
+    expect(view.privacyDependencyNote).toContain('无法确立');
+    expect(view.privacyDependencyNote).toContain('两项都确立之前');
+  });
 });

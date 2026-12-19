@@ -34,20 +34,26 @@ function bannerFor(view: D03View): string {
   return `<div class="banner unknown"><span class="glyph">?</span><div>${esc(view.sourceLabel)}</div></div>`;
 }
 
-function headerBlock(view: D03View): string {
+function headerBlock(view: D03View, withSamplePicker: boolean): string {
   const meta = [
     `${esc(view.identity.tool.display)} ${esc(view.identity.version.display)}`,
     `生成时间 ${esc(view.identity.generatedAt.display)}`,
     `schemaVersion ${esc(view.identity.schemaVersion.display)}`,
     `mode ${esc(view.identity.mode.display)}`,
   ].join(' · ');
+  // A1: the picker exists for the built page, where `d03.js` fills the options and reacts to
+  // `location.hash`. A page served without that script would show an empty control, so the
+  // picker is only rendered when the caller brings the sample list with it.
+  const picker = withSamplePicker
+    ? `  <label class="sample-picker">报告样本
+    <select id="sample-select"></select>
+  </label>
+`
+    : '';
   return `<header class="header">
   <h1>codex-compat 检测结果（D03）</h1>
   <span class="meta">${meta}</span>
-  <label class="sample-picker">报告样本
-    <select id="sample-select"></select>
-  </label>
-</header>`;
+${picker}</header>`;
 }
 
 function verdictTitle(view: D03View): string {
@@ -317,7 +323,7 @@ export function renderD03Page(view: D03View, manifest?: { samples?: Record<strin
       : `<p class="note">样本来源（构建时记录）：<code>${esc(entry.path)}</code><br>SHA-256：<code>${esc(
           entry.sha256,
         )}</code></p>`;
-  return `${headerBlock(view)}
+  return `${headerBlock(view, manifest?.samples !== undefined)}
 ${bannerFor(view)}
 ${verdictTitle(view)}
 ${questionsBlock(view)}

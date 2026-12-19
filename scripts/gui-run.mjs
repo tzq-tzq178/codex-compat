@@ -13,7 +13,7 @@
  * Prints `GUI_PORT=<n>` once listening so a caller (or a test) can find it.
  */
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
@@ -41,6 +41,50 @@ import { renderR02Page, renderR03Page } from '../src/gui/r02r03/render.js';
 import { buildD04View, configSnapshotFrom, reportFactsFrom, selectedEntry } from '../src/gui/d04-view.js';
 import { renderD04Page } from '../src/gui/d04/render.js';
 
+/**
+ * A4: the export execution side is opt-in. When it is not configured the page says so and
+ * offers no button, and the endpoint refuses instead of reporting a success that never happened.
+ */
+function r06ExportRunner() {
+  const python = process.env.REC2SOP_PYTHON ?? '';
+  const root = process.env.REC2SOP_ROOT ?? '';
+  const sample = process.env.REC2SOP_EXPORT_SAMPLE ?? '';
+  const configured =
+    python !== '' && root !== '' && sample !== '' && existsSync(python) && existsSync(sample) && existsSync(root);
+  return {
+    configured,
+    display: configured
+      ? `已配置导出执行端：${python}`
+      : '未配置导出执行端：本页不提供导出按钮，也不以页面状态代替真实导出',
+    note: configured
+      ? `导出在检出 ${root} 上执行，样本 SOP：${sample}；一次提交只跑一次。`
+      : '配置 REC2SOP_PYTHON / REC2SOP_ROOT / REC2SOP_EXPORT_SAMPLE 之后，本页才会真的执行一次导出。',
+  };
+}
+
+/** sha256 of a file, uppercase hex — the export result page prints it verbatim. */
+function sha256Of(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex').toUpperCase();
+}
+
+/** Files and bytes under a directory, for the before/after check on the sample SOP. */
+function treeSize(dir) {
+  let files = 0;
+  let bytes = 0;
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const target = join(current, entry.name);
+      if (entry.isDirectory()) walk(target);
+      else {
+        files += 1;
+        bytes += readFileSync(target).length;
+      }
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return { files, bytes };
+}
+
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = resolve(HERE, '..');
 
@@ -50,7 +94,9 @@ function argValue(name, fallback) {
 }
 
 const PORT = Number(argValue('--port', '0'));
-const REPORT_ROOT = join(REPO, 'gui-reports');
+// A6: the run history root is overridable so a test suite can point it at a temporary
+// directory and then assert the workspace's own history was never touched.
+const REPORT_ROOT = process.env.GUI_REPORT_ROOT ? resolve(process.env.GUI_REPORT_ROOT) : join(REPO, 'gui-reports');
 
 /** Everything the page needs, read once at startup. */
 const CSS = [
@@ -126,7 +172,7 @@ function inputFor(config) {
     ...config,
     // Forward slashes on purpose: the preview must read the same on every platform,
     // and the CLI accepts this form on Windows too.
-    outDir: `gui-reports/${config.runId}`,
+    outDir: reportPathArg(config.runId),
   };
 }
 
@@ -194,6 +240,7 @@ function snapshotOf(run) {
     resumedFrom: null,
     cliExitCode: run.cliExitCode,
     lastError: run.lastError,
+    stderrTail: run.stderrTail,
     config: run.config ?? null,
   };
 }
@@ -521,6 +568,24 @@ function absorbReport(run) {
   }
 }
 
+/**
+ * The CLI prints progress and `note:` lines on stderr as well, so "the last line" is no
+ * error channel. Only a line that announces a failure is allowed into `lastError`; everything
+ * else stays in `stderrTail`, which the diagnostics show without claiming it is a cause.
+ */
+function looksLikeCliError(line) {
+  return /^(error|Error|Traceback|RuntimeError|FileNotFoundError|PermissionError|TypeError|ValueError)/.test(line);
+}
+
+/**
+ * The path handed to the CLI: relative while the history lives inside the repository (so no
+ * record carries a machine-specific absolute path), absolute once the root was overridden.
+ */
+function reportPathArg(runId) {
+  const dir = runDirFor(runId);
+  return dir.startsWith(REPO) ? dir.slice(REPO.length + 1).replace(/\\/g, '/') : dir;
+}
+
 function spawnRun(run) {
   // A stop that arrived while the run was still queued must win: the process then
   // never starts, and the page says so instead of pretending a run took place.
@@ -548,15 +613,20 @@ function spawnRun(run) {
 
   child.stdout.on('data', () => {});
   child.stderr.on('data', (chunk) => {
-    // Keep the last line only: the page shows the failure, not the transcript.
-    const line = String(chunk)
+    // `stderrTail` keeps the last line for diagnostics; `lastError` is reserved for real
+    // failures. Before this split the last line ("note: wrote …html") landed in
+    // `lastError`, so a successful run reported an error and a failed one lost its cause.
+    const lines = String(chunk)
       // Strip ANSI colour codes: the page shows the failure line, not terminal escape noise.
       // eslint-disable-next-line no-control-regex
       .replace(/\u001b\[[0-9;]*m/g, '')
       .split('\n')
-      .filter((part) => part.trim() !== '')
-      .pop();
-    if (line) run.lastError = line.trim();
+      .filter((part) => part.trim() !== '');
+    for (const raw of lines) {
+      const line = raw.trim();
+      run.stderrTail = line;
+      if (run.lastError === null && looksLikeCliError(line)) run.lastError = line;
+    }
   });
 
   child.on('error', (error) => {
@@ -570,6 +640,8 @@ function spawnRun(run) {
     run.child = null;
     run.cliExitCode = typeof code === 'number' ? code : null;
     run.endedAt = now();
+    // A run that exited 0 has no error, whatever the CLI printed on the way out.
+    if (run.cliExitCode === 0) run.lastError = null;
     absorbReport(run);
     for (const id of run.selection) {
       if (!run.scenarioStatus[id] || run.scenarioStatus[id] === 'running') run.scenarioStatus[id] = 'done';
@@ -721,6 +793,7 @@ const server = createServer(async (request, response) => {
         stopRequestedAt: null,
         cliExitCode: null,
         lastError: null,
+        stderrTail: null,
         startedAt: null,
         endedAt: null,
         config: d01ConfigSnapshot(config),
@@ -784,7 +857,36 @@ const server = createServer(async (request, response) => {
       }
       const report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
       const view = buildD03ViewFromReport(report);
-      return send(response, 200, 'text/html; charset=utf-8', renderD03Page(view, {}));
+      // A1: `renderD03Page` returns a fragment because the built page carries its own shell,
+      // so serving it bare produced an unstyled document. The dynamic route wraps it in the
+      // same shell (and the same CSS) the static page uses.
+      const fragment = renderD03Page(view, {});
+      const relativeReportPath = String(record.reportPath).replace(REPO, '.').replace(/\\/g, '/');
+      const document = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>检测结果（D03） · 运行 ${escapeHtml(reportMatch[1])}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <h2>检测结果（D03）</h2>
+    <p class="source-line">运行 <code>${escapeHtml(reportMatch[1])}</code> 的报告，直接读取 <code>${escapeHtml(relativeReportPath)}</code>；本页不改写结论、不重新判定。</p>
+  </header>
+${fragment}
+  <div class="action-bar">
+    <a class="link" href="/run/${escapeHtml(reportMatch[1])}">回到这次运行（D02）</a>
+    <a class="link" href="/runs">工作区（R01）</a>
+    <a class="link" href="/">新建检测（D01）</a>
+  </div>
+</div>
+</body>
+</html>
+`;
+      return send(response, 200, 'text/html; charset=utf-8', document);
     }
 
     if (request.method === 'GET' && (path === '/runs' || path === '/runs/')) {
@@ -826,8 +928,16 @@ const server = createServer(async (request, response) => {
           ),
         );
       } else if (op === 'confirm') {
-        if (workflowState.stage !== 'previewed') {
+        // A2: the UI disables 确认 while the privacy blockers are open, but the API used to
+        // check only the stage, so a direct POST could confirm behind the UI's back. The
+        // handler now asks the same view the page renders, and refuses when it is blocked.
+        const view = buildR02View(workflowState);
+        if (!view.confirmable) {
+          workflowState = { ...workflowState, refused: `确认被拒绝：${view.confirmBlockers.join('；')}` };
+          return send(response, 409, 'text/plain; charset=utf-8', `${workflowState.refused}\n`);
+        } else if (workflowState.stage !== 'previewed') {
           workflowState = { ...workflowState, refused: '任务不在"等待确认"状态：确认被拒绝' };
+          return send(response, 409, 'text/plain; charset=utf-8', `${workflowState.refused}\n`);
         } else {
           workflowState = {
             ...workflowState,
@@ -854,13 +964,87 @@ const server = createServer(async (request, response) => {
       const fixture = JSON.parse(
         readFileSync(join(REPO, 'src/gui/r06/fixtures/export-evidence.json'), 'utf8'),
       );
-      const view = buildR06View(fixture);
+      const view = buildR06View({ ...fixture, exportRunner: r06ExportRunner() });
       return send(
         response,
         200,
         'text/html; charset=utf-8',
         renderR06Page(view, { css: CSS, homeHref: '/', live: true }),
       );
+    }
+
+    if (request.method === 'POST' && path === '/api/r06/export') {
+      const form = new URLSearchParams(await readBody(request));
+      const runner = r06ExportRunner();
+      if (form.get('confirm') !== 'on') {
+        return send(response, 400, 'text/plain; charset=utf-8', '没有勾选确认：未执行导出。\n');
+      }
+      if (!runner.configured) {
+        return send(response, 409, 'text/plain; charset=utf-8', '未配置导出执行端：拒绝执行，也不会报告成功。\n');
+      }
+      const format = (form.get('format') ?? '').trim();
+      if (!['md', 'html', 'pdf', 'zip'].includes(format)) {
+        return send(response, 400, 'text/plain; charset=utf-8', '未知的导出格式。\n');
+      }
+      const sample = process.env.REC2SOP_EXPORT_SAMPLE ?? '';
+      const before = treeSize(sample);
+      const outDir = reportPathArg(`r06-export-${randomUUID().slice(0, 8)}`);
+      mkdirSync(outDir, { recursive: true });
+      const outFile = join(outDir, `sop.${format}`);
+      const result = await new Promise((resolvePromise) => {
+        const child = spawn(process.env.REC2SOP_PYTHON ?? '', ['-m', 'rec2sop', 'export', '--format', format, '-o', outFile, sample], {
+          cwd: process.env.REC2SOP_ROOT ?? REPO,
+          windowsHide: true,
+        });
+        let stderrText = '';
+        child.stdout.on('data', () => {
+          // A4: the CLI prints a JSON line naming the file it wrote; the result page reads that
+          // file itself, so stdout is not accumulated here.
+        });
+        child.stderr.on('data', (chunk) => {
+          stderrText += chunk;
+        });
+        child.on('error', (error) => resolvePromise({ code: -1, stderrText: `${stderrText}${error.message}` }));
+        child.on('close', (code) => resolvePromise({ code: code ?? -1, stderrText }));
+      });
+      const after = treeSize(sample);
+      const exists = existsSync(outFile);
+      const size = exists ? readFileSync(outFile).length : 0;
+      const hash = exists ? sha256Of(outFile) : '未提供（没有产出文件）';
+      const rows = [
+        ['导出对象', 'sample SOP 目录（' + sample + '）'],
+        ['格式与范围', `本次只导出 ${format} 一种格式`],
+        ['导出后的处理', '写入下面的文件；源 SOP 目录不做改动（下面给出前后文件数与字节数）'],
+      ];
+      const body = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>导出结果（R06）· codex-compat</title>
+<style>${CSS}</style>
+</head>
+<body>
+<div class="page">
+  <header class="header">
+    <h2>导出结果（R06）</h2>
+    <p class="source-line">三行确认（提交前在 /r06 页可见）：</p>
+  </header>
+  <section class="panel">
+    <ol class="confirm-lines">${rows.map((row) => `<li><strong>${row[0]}</strong>：${row[1]}</li>`).join('')}</ol>
+    <p class="note">执行端：${runner.display}</p>
+    <p class="note">退出码：${result.code}${result.code === 0 ? '' : '（未成功：下面是 CLI 自己的输出，页面不做成功判断）'}</p>
+    <p class="note">产出文件：${exists ? relative(REPO, outFile).replaceAll('\\\\', '/') : '未产出'}</p>
+    <p class="note">大小：${exists ? size + ' B' : '未提供'}</p>
+    <p class="note">sha256：${hash}</p>
+    <p class="note">源 SOP 目录：导出前 ${before.files} 文件 / ${before.bytes} 字节 → 导出后 ${after.files} 文件 / ${after.bytes} 字节${before.files === after.files && before.bytes === after.bytes ? '（未改动）' : '（发生变化，请人工核对）'}</p>
+    ${result.stderrText.trim() === '' ? '' : `<p class="note">CLI stderr：<span class="mono">${result.stderrText.trim().slice(0, 600)}</span></p>`}
+    <div class="action-bar"><a class="link" href="/r06">回到导出确认（R06）</a><a class="link" href="/">回到新建检测（D01）</a></div>
+  </section>
+</div>
+</body>
+</html>
+`;
+      return send(response, 200, 'text/html; charset=utf-8', body);
     }
 
     if (request.method === 'GET' && (path === '/r04' || path === '/r04/')) {
@@ -885,7 +1069,38 @@ const server = createServer(async (request, response) => {
       const op = form.get('op');
       const session = currentR04(form.get('sample'));
       const position = wholeNumberOrNull(form.get('at'));
-      if (op === 'move') {
+      if (op === 'add') {
+        // A3: the page can add a step now, not only move and delete one. `R04StepInput` carries
+        // the whole step shape — the model reads every field — so a new step is written out in
+        // full, as 待核验 with no reasons, rather than left partially filled.
+        const frameIndex = wholeNumberOrNull(form.get('frame'));
+        const frameId = (form.get('frame_id') ?? '').trim();
+        const timestampSeconds = numberOr(form.get('timestamp_s'));
+        session.doc.addStep(
+          {
+            title: (form.get('title') ?? '').trim(),
+            detail: (form.get('detail') ?? '').trim(),
+            frameIndex,
+            rawFrameIndex: frameIndex,
+            click: (form.get('click') ?? '').trim() === '' ? null : (form.get('click') ?? '').trim(),
+            timestampSeconds,
+            evidence:
+              frameIndex === null
+                ? null
+                : {
+                    kind: 'keyframe',
+                    frameIndex,
+                    frameId: frameId === '' ? null : frameId,
+                    timestampSeconds,
+                    source: 'manual',
+                    legacyFields: [],
+                  },
+            status: 'pending',
+            statusReasons: [],
+          },
+          wholeNumberOrNull(form.get('at')) ?? undefined,
+        );
+      } else if (op === 'move') {
         session.doc.moveStep(wholeNumberOrNull(form.get('from')) ?? 0, wholeNumberOrNull(form.get('to')) ?? 0);
       } else if (op === 'delete') {
         session.doc.deleteStep(position ?? 0);

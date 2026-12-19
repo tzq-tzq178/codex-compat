@@ -386,20 +386,21 @@
     }
     return `<div class="banner unknown"><span class="glyph">?</span><div>${esc(view.sourceLabel)}</div></div>`;
   }
-  function headerBlock(view) {
+  function headerBlock(view, withSamplePicker) {
     const meta = [
       `${esc(view.identity.tool.display)} ${esc(view.identity.version.display)}`,
       `\u751F\u6210\u65F6\u95F4 ${esc(view.identity.generatedAt.display)}`,
       `schemaVersion ${esc(view.identity.schemaVersion.display)}`,
       `mode ${esc(view.identity.mode.display)}`
     ].join(" \xB7 ");
+    const picker = withSamplePicker ? `  <label class="sample-picker">\u62A5\u544A\u6837\u672C
+    <select id="sample-select"></select>
+  </label>
+` : "";
     return `<header class="header">
   <h1>codex-compat \u68C0\u6D4B\u7ED3\u679C\uFF08D03\uFF09</h1>
   <span class="meta">${meta}</span>
-  <label class="sample-picker">\u62A5\u544A\u6837\u672C
-    <select id="sample-select"></select>
-  </label>
-</header>`;
+${picker}</header>`;
   }
   function verdictTitle(view) {
     const badges = [
@@ -623,7 +624,7 @@ ${view.warnings.map((warning) => `    <li>${esc(warning)}</li>`).join("\n")}
     const provenance = entry === null ? `<p class="note">\u6837\u672C\u6765\u6E90\uFF1A\u89C1\u6784\u5EFA\u6E05\u5355\uFF08\u672A\u968F\u6B64\u9875\u7ED9\u51FA\uFF09\u3002</p>` : `<p class="note">\u6837\u672C\u6765\u6E90\uFF08\u6784\u5EFA\u65F6\u8BB0\u5F55\uFF09\uFF1A<code>${esc(entry.path)}</code><br>SHA-256\uFF1A<code>${esc(
       entry.sha256
     )}</code></p>`;
-    return `${headerBlock(view)}
+    return `${headerBlock(view, manifest?.samples !== void 0)}
 ${bannerFor(view)}
 ${verdictTitle(view)}
 ${questionsBlock(view)}

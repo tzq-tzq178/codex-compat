@@ -1,33 +1,69 @@
 {
-  "generatedAt": "2026-12-20T06:06:00.000Z",
-  "source": "rec2sop 检出 30387ed（fix(audit): rollback failed reruns, persist pre-redaction, guard preview race, paginate PDF）+ tests/test_audit_fix_20261219.py 于 2026-12-20 本机实跑 8 passed in 2.57s（工作树未变）；导出件留档取自黑盒实验的前置基线 _lab/rec2sop-bb/run/battery-b/base-dir（2026-12-19 21:45）",
+  "generatedAt": "2026-12-20T07:24:00.000Z",
+  "source": "rec2sop 检出 30387ed（fix(audit): rollback failed reruns, persist pre-redaction, guard preview race, paginate PDF）+ tests/test_audit_fix_20261219.py 于 2026-12-20 本机实跑 8 passed in 2.57s（工作树未变）；四种格式于 2026-12-20 07:24 在本机对 mock SOP 的副本（run/mock-out → run/a4-src）逐个重跑导出（见下表「本版已复核」行），源副本导出前后均为 22 文件 / 788,090 字节",
   "formats": [
     {
       "key": "md",
       "label": "Markdown",
-      "measured": false,
-      "basis": "生成逻辑在树内；本版没有重新执行一次导出，因此不给「可用」结论"
+      "measured": true,
+      "available": true,
+      "basis": "本轮实跑：export --format md exit 0、steps 10 / frames 10、warnings 为空、产出 a4-md.md 2,513 B"
     },
     {
       "key": "zip",
       "label": "ZIP 包",
-      "measured": false,
-      "basis": "同上；打包与相对链接由既有实现提供，本版未复核，故不写可用"
+      "measured": true,
+      "available": true,
+      "basis": "本轮实跑：export --format zip exit 0、steps 10 / frames 10、warnings 为空、产出 a4-zip.zip 253,266 B"
     },
     {
       "key": "html",
       "label": "HTML",
-      "measured": false,
-      "basis": "同上；前置基线件已留档（见下表），但那是修复前的产物"
+      "measured": true,
+      "available": true,
+      "basis": "本轮实跑：export --format html exit 0、steps 10 / frames 10、warnings 为空、产出 a4-html.html 595,600 B"
     },
     {
       "key": "pdf",
       "label": "PDF",
-      "measured": false,
-      "basis": "同上；PDF 分页修复在 30387ed，并由作者审计测试覆盖（8/8 通过），本版未重复导出，故仍不写可用"
+      "measured": true,
+      "available": true,
+      "basis": "本轮实跑：export --format pdf exit 0、steps 10 / frames 10、warnings 为空、产出 a4-pdf.pdf 695,685 B（分页修复在 30387ed 之上）"
     }
   ],
   "exports": [
+    {
+      "format": "Markdown (a4-md.md)",
+      "sizeBytes": 2513,
+      "sha256": "CF1FFF7F0A97DA7AE38441FFED5EC5312CCB6B8CF82DD9FEF2C02EF258DD3C1D",
+      "when": "2026-12-20 07:24",
+      "phase": "verified",
+      "note": "本轮 A4 修订后实跑"
+    },
+    {
+      "format": "ZIP (a4-zip.zip)",
+      "sizeBytes": 253266,
+      "sha256": "B2B10211D83BC848D3FC703BBEF69068E38A1EF20DFB73FC2854EE24D52E948B",
+      "when": "2026-12-20 07:24",
+      "phase": "verified",
+      "note": "本轮 A4 修订后实跑"
+    },
+    {
+      "format": "HTML (a4-html.html)",
+      "sizeBytes": 595600,
+      "sha256": "AD5579E9EB2BD498E48D5F23409747AC806899A4DF01FCB1663305476BDDACF1",
+      "when": "2026-12-20 07:24",
+      "phase": "verified",
+      "note": "本轮 A4 修订后实跑"
+    },
+    {
+      "format": "PDF (a4-pdf.pdf)",
+      "sizeBytes": 695685,
+      "sha256": "82300F7EA49D0D2C8022C732D45C7F5C2757CD6DED6C3503CE299F22631AB3D2",
+      "when": "2026-12-20 07:24",
+      "phase": "verified",
+      "note": "本轮 A4 修订后实跑（分页修复之上）"
+    },
     {
       "format": "Markdown (sop.md)",
       "sizeBytes": 2453,
@@ -103,8 +139,8 @@
     {
       "key": "confirmation-binding",
       "label": "隐私确认绑定实际发送范围",
-      "established": true,
-      "basis": "阶段3 的 R02/R03 页实机证据：编辑后确认失效、确认后四页显示模型调用 0 次、取消后回到未确认"
+      "established": null,
+      "basis": "A2 修订后此条无法确立：R02/R03 明写为静态边界（演示种子），预览/确认/取消只改本进程内状态，未接真实接口，也就没有真实发送范围可绑定"
     },
     {
       "key": "declared-vs-actual",

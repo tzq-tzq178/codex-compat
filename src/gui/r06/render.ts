@@ -77,7 +77,29 @@ ${formatRows(view)}
 ${exportRows(view)}
       </tbody>
     </table>
-    <p class="note">前置基线只能证明当时能生成，不能证明缺陷已消失；标为「本版已复核」的行才是本轮的结论。</p>
+    <p class="note">前置基线只能证明当时能生成，不能证明缺陷已消失；标为「本版已复核」的行才是本轮的结论。基线行的 sha256 是 16 位前缀（当时只留了前缀），「本版已复核」行给出完整 64 位。</p>
+  </section>
+  <section class="panel" id="export-confirm">
+    <h3>导出确认（三行，缺一不可）</h3>
+    <ol class="confirm-lines">
+      <li><strong>导出对象</strong>：${esc(view.confirmation.target)}</li>
+      <li><strong>格式与范围</strong>：${esc(view.confirmation.formatScope)}</li>
+      <li><strong>导出后的处理</strong>：${esc(view.confirmation.afterExport)}</li>
+    </ol>
+    <p class="note">执行端：${esc(view.exportRunner.display)}</p>
+    <p class="note">${esc(view.exportRunner.note)}</p>
+${
+  view.exportRunner.configured
+    ? `    <form class="op-form" method="post" action="/api/r06/export">
+      <label class="field"><span>导出格式</span><select name="format">${view.formats
+        .map((entry) => `<option value="${esc(entry.key)}">${esc(entry.label)}</option>`)
+        .join('')}</select></label>
+      <label class="check"><input type="checkbox" name="confirm" value="on" required> 我已读过上面三行：导出会写入文件，源 SOP 目录不被改动</label>
+      <button type="submit">确认并执行一次导出</button>
+      <span class="hint">不勾选不执行；提交一次只导出一次；取消＝不提交。</span>
+    </form>`
+    : `    <p class="note">本版没有可用的导出执行端，因此不显示导出按钮：不用页面状态代替真实导出，也不把「点过了」当成导出成功。</p>`
+}
   </section>`;
 
   return `<!DOCTYPE html>
@@ -103,6 +125,7 @@ ${factList(view.recovery, '本版没有留下失败恢复的复核记录。')}
   <section class="panel">
     <h3>隐私确认的绑定状态</h3>
 ${factList(view.privacy, '本版没有留下隐私确认链路的复核记录。')}
+    <p class="note">${esc(view.privacyDependencyNote)}</p>
     <p class="note">${esc(view.separationNote)}</p>
   </section>
 ${

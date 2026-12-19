@@ -70,6 +70,7 @@ export function renderR02Page(view: R02View, options: WorkflowRenderOptions): st
     <h2>导入 · 预览 · 发送确认（R02）</h2>
     <p class="source-line">任务 ${esc(view.taskId)} · ${esc(view.stageWord)} · 来源文件 ${esc(view.sourceFile)}</p>
     <p class="source-line">${esc(view.mockNote)}</p>
+    <div class="banner unknown"><span class="glyph">静态</span><div>${esc(view.boundaryNote)}</div></div>
   </header>
   <section class="panel">
     <h3>分辨率三层（必须能各自核对）</h3>
@@ -126,6 +127,7 @@ export function renderR03Page(view: R03View, options: WorkflowRenderOptions): st
     <h2>处理 · 失败 · 恢复（R03）</h2>
     <p class="source-line">任务 ${esc(view.taskId)} · ${esc(view.stageWord)}</p>
     <p class="source-line">${esc(view.mockNote)}</p>
+    <div class="banner unknown"><span class="glyph">静态</span><div>${esc(view.boundaryNote)}</div></div>
   </header>
   <section class="panel">
     <h3>进度</h3>
