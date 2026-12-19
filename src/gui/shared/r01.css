@@ -1,0 +1,51 @@
+/* R01 only: the five-dimension table. Deliberately plain — this page is read-only and
+   must not look like a dashboard that summarises anything. */
+.dim-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.dim-table th,
+.dim-table td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid #e5e7eb;
+  vertical-align: top;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.dim-table th {
+  font-weight: 600;
+  background: #f9fafb;
+}
+
+.dim-name {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.dim-state {
+  white-space: nowrap;
+}
+
+.dim-value {
+  min-width: 12rem;
+}
+
+.dim-basis {
+  color: #4b5563;
+}
+
+.state-pill.unknown {
+  background: #f3f4f6;
+  color: #374151;
+  border-color: #d1d5db;
+}
+
+.state-pill.stale {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}

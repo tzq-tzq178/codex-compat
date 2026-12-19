@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildD01View } from '../src/gui/d01-view.js';
 import { renderD01Page } from '../src/gui/d01/render.js';
@@ -24,6 +24,8 @@ import { buildD02View } from '../src/gui/d02-view.js';
 import { renderD02Page } from '../src/gui/d02/render.js';
 import { buildD03ViewFromReport } from '../src/gui/d03-view.js';
 import { renderD03Page } from '../src/gui/d03/render.js';
+import { buildR01View } from '../src/gui/r01-view.js';
+import { renderR01Page } from '../src/gui/r01/render.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -41,6 +43,7 @@ const CSS = [
   join(REPO, 'src/gui/shared/tokens.css'),
   join(REPO, 'src/gui/shared/components.css'),
   join(REPO, 'src/gui/shared/forms.css'),
+  join(REPO, 'src/gui/shared/r01.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -299,6 +302,34 @@ function readBody(request) {
   });
 }
 
+/**
+ * The R01 page reads a snapshot the snapshot script wrote; it never collects on demand.
+ * A snapshot that exists but cannot be parsed is reported as such — the page must not
+ * fall back to an older file, and an empty list must not look like a deliberate result.
+ */
+function readProjectsSnapshot() {
+  const file = join(REPORT_ROOT, 'projects.json');
+  if (!existsSync(file)) {
+    return {
+      projects: [],
+      snapshotNote: `尚未采集项目快照：${relative(REPO, file)} 不存在。先运行 npm run snapshot:projects；本页不显示占位项目。`,
+    };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return {
+      generatedAt: typeof parsed.generatedAt === 'string' ? parsed.generatedAt : null,
+      snapshotNote: typeof parsed.snapshotNote === 'string' ? parsed.snapshotNote : null,
+      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+    };
+  } catch (error) {
+    return {
+      projects: [],
+      snapshotNote: `快照文件无法解析（${error instanceof Error ? error.message : String(error)}）：本页不推测内容，也不回退到旧快照。`,
+    };
+  }
+}
+
 function send(response, status, type, body) {
   response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
   response.end(body);
@@ -434,6 +465,16 @@ const server = createServer(async (request, response) => {
       return existsSync(file)
         ? send(response, 200, 'text/html; charset=utf-8', readFileSync(file, 'utf8'))
         : send(response, 404, 'text/plain; charset=utf-8', '阶段1 页面尚未构建：先跑 npm run build:gui。\n');
+    }
+
+    if (request.method === 'GET' && (path === '/projects' || path === '/projects/')) {
+      const view = buildR01View({ ...readProjectsSnapshot(), now: new Date().toISOString() });
+      return send(
+        response,
+        200,
+        'text/html; charset=utf-8',
+        renderR01Page(view, { css: CSS, homeHref: '/', live: true }),
+      );
     }
 
     return send(response, 404, 'text/plain; charset=utf-8', '没有这个路径。\n');

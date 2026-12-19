@@ -521,6 +521,7 @@ codex-compat/
 | `examples/` | Two archived runs — `examples/verdicts/pass/report.{json,md}` and `examples/verdicts/fail-no-tools/report.{json,md}` — kept as evidence a visitor can read without a key. | `npm run build && npm run examples` |
 | `scripts/` | The Node scripts behind `npm run inventory`, `check:placeholders`, `check:pack`, `examples` and the fixture generator. [`scripts/README.md`](scripts/README.md) is the index. | Adding tooling |
 | `docs/` | The reference pages, their index and `cases/` — redacted captures of real runs — plus the images the README embeds. [`docs/README.md`](docs/README.md) lists every page. | Any behaviour change that a page describes |
+| `gui/` | The built local pages — `gui/d03/index.html` with its bundle and the sample manifest — committed so a reviewer can open the page without running a build. Generated from `src/gui/**` by `scripts/build-gui.mjs`; the run output `gui-reports/` is ignored. | Only by `npm run build:gui` |
 | `.github/` | `workflows/ci.yml` — the `verify`, `acceptance` and `release-gate` jobs — plus `PULL_REQUEST_TEMPLATE.md` and the four issue templates in `ISSUE_TEMPLATE/`. | Changing CI or the issue forms |
 | `package.json` | Name, version, the `codex-compat` bin, the published `files` list, and every `npm run` script (including `prepublishOnly`). | Adding a script or a published path |
 | `package-lock.json` | The exact dependency tree `npm ci` installs in CI. | `npm install` only |

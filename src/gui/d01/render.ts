@@ -175,7 +175,7 @@ ${rows}
     <span class="hint">启动前请确认上面的模式与端点：真实模式会真的发请求。</span>
   </div>
 </section>
-<p class="note">检测结果页：<a href="./d03/index.html">D03 检测结果</a>（阶段1 产物展示，只读引用报告）。</p>
+<p class="note">检测结果页：<a href="./d03/index.html">D03 检测结果</a>（阶段1 产物展示，只读引用报告）。项目视图：<a href="/projects">R01 项目视图</a>（跨项目快照，五维分列，只读）。</p>
 </body>
 </html>`;
 }

@@ -35,14 +35,6 @@ released version with evidence in the repository.
   adds. Neither a version bump nor a publish belongs to this round.
 - Field-by-field mapping, sample hashes and replay commands: [`docs/gui-d03-field-map.md`](docs/gui-d03-field-map.md).
 
-## [0.1.6] — 2026-12-20
-
-Published on npm as `codex-compat-cli@0.1.6` (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files,
-561.6 kB) and tagged `v0.1.6` with a GitHub prerelease. Judgment round: the four-way audit's P0s land here — a
-mock run can no longer publish a CLI rung, `codex-smoke` goes through the URL policy, the verdict is clamped to
-what the evidence in the run justifies, failure injection is scoped to the trace each mode declares, and a late
-`response.created` is graded as metadata instead of as a missing event.
-
 ### Stage 2 of the local GUI in the tree after `0.1.6` (unreleased)
 
 The start page and the run page, with the execution side that connects them. Still in the tree only, still out of
@@ -64,6 +56,31 @@ the npm tarball, and the CLI's own behaviour is untouched by all of it.
 - **Tests**: `tests/gui-d01-view.test.ts`, `tests/gui-d02-view.test.ts`, `tests/gui-run.test.ts` (24 cases), the
   last one driving a real server on loopback.
 - **Docs**: `docs/gui-local.md` describes starting the page, its dependencies, the call boundary and the page map.
+
+### R01: the cross-project view (unreleased, second half of stage 2)
+
+- **`/projects` reads a snapshot; it never collects one.** `scripts/project-snapshot.mjs` (new, `npm run
+  snapshot:projects`) measures what a local command can observe — git state, the archived verdict reports, the
+  docs page count, the export artefacts — and writes `gui-reports/projects.json`. Every dimension it did not
+  collect stays `未提供` with the reason in its basis column; nothing is inferred into a value.
+- **Five dimensions, five rows, no summary badge.** Processing, privacy, verification, documentation and export
+  are printed separately, and the page says so: no fused badge, no second set of state machines. A missing
+  dimension reads `未提供` and is not a pass.
+- **Staleness is decided when the page is built, not when the snapshot is written.** A snapshot older than 24
+  hours is `已过期` and offers no further action; an explicitly evicted project is expired even without a
+  timestamp.
+- **The page states what it cannot know**: a missing snapshot file, or one that does not parse, is reported as
+  such and never falls back to an older file or to placeholder projects.
+- **Tests**: `tests/gui-r01-view.test.ts` (10 cases) pins the separation, the `未提供` rule and both expiry paths.
+- **Still out of the tarball, still no version bump** — this half changes no CLI behaviour.
+
+## [0.1.6] — 2026-12-20
+
+Published on npm as `codex-compat-cli@0.1.6` (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files,
+561.6 kB) and tagged `v0.1.6` with a GitHub prerelease. Judgment round: the four-way audit's P0s land here — a
+mock run can no longer publish a CLI rung, `codex-smoke` goes through the URL policy, the verdict is clamped to
+what the evidence in the run justifies, failure injection is scoped to the trace each mode declares, and a late
+`response.created` is graded as metadata instead of as a missing event.
 
 ### Argument and input validation in `0.1.6`
 

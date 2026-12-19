@@ -42,6 +42,9 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `gui/d01/render.ts` | The D01 renderer: the options form, the attribution and consent lines, the previewed argv, and the start button. | The form's wording, grouping or markup changes. |
 | `gui/d02-view.ts` | The D02 view model: one run snapshot in, the six lifecycle states and the per-scenario rows out, with missing counters reported as `未提供` rather than zero. | A lifecycle state or a counter's wording changes. |
 | `gui/d02/render.ts` | The D02 renderer: state pill, lifecycle timeline, per-scenario counters, failure detail and the recovery options (which never offer "continue" where it cannot work). | The run page's order or markup changes. |
+| `gui/r01-view.ts` | The R01 view model: a cross-project snapshot in, five separate dimensions out — a missing dimension reads `未提供` and is never a pass, and staleness past the 24-hour window makes a project non-actionable. | A dimension is added or renamed, or the expiry rule changes. |
+| `gui/r01/render.ts` | The R01 renderer: five rows per project (维度 / 状态 / 值 / 依据), a banner that says the snapshot expired and no action is offered, and no summary badge. | The cross-project page's wording or markup changes. |
+| `gui/shared/r01.css` | The dimension table and the `未提供` / `已过期` pill colours, kept deliberately plain so the page does not look like a scoring dashboard. | A table or pill style changes. |
 | `gui/shared/forms.css` | The form and lifecycle styles the D01/D02 pages need on top of `tokens.css` and `components.css`. | A form or status element is added. |
 
 Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `mock/` (the

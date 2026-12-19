@@ -49,6 +49,7 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 | D01 — start | `/` | Mode (mock or real endpoint), the endpoint's attribution and consent line, the key's environment-variable name, the hard limits, the scenario list, and the exact argv the run will use. |
 | D02 — run | `/run/<runId>` | The run's lifecycle state in words, a timeline, per-scenario counters, the failure detail when one failed, and the recovery options. |
 | D03 — result | `/report/<runId>`, `/d03` | The verdict page: the level quoted from the report, the ceiling comparison, the four counts, the untested list, the failures in detail. `/d03` opens the committed samples without running anything. See [gui-d03-field-map.md](gui-d03-field-map.md). |
+| R01 — projects | `/projects` | The cross-project view: one panel per project, five dimensions printed separately (processing, privacy, verification, documentation, export) with the basis for each value. It reads `gui-reports/projects.json` — written by `npm run snapshot:projects` — and never collects on demand; a dimension the snapshot did not measure reads `未提供`, and a snapshot older than 24 hours is marked expired and offers no action. |
 
 ## What it deliberately does not do
 
