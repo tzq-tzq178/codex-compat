@@ -1,6 +1,6 @@
 # `tests/`
 
-The vitest suite: 20 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 23 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
@@ -26,6 +26,9 @@ The vitest suite: 20 files, run by `npm test`, gated together with lint, typeche
 | `gui-d03-view.test.ts` | The D03 view model over the committed samples: the level is quoted rather than recomputed, counters come from the assertion rows (51/4/0/12 for the bundled pass sample), "not applicable" and "not verified" stay separate, and an absent field stays missing instead of becoming a zero. |
 | `gui-d03-render.test.ts` | What a reader actually sees: the four questions in order, a mock run carrying the simulated badge and a real report never carrying it, the rank-only ceiling note, and three exception states that keep every answer at `未提供`. |
 | `gui-page.test.ts` | The built page against its sources: every embedded sample still matches the sha256 in `gui/d03/manifest.json`, the body is baked in so a reader without JavaScript sees a page, the page makes no network request, and neither page nor manifest carries an absolute path from the building machine. |
+| `gui-d01-view.test.ts` | The start page's model: the previewed argv is the argv the execution side runs, a real endpoint needs an explicit confirmation flag, an unclassifiable endpoint is shown as unconfirmed rather than blocked, a literal key is refused and never reaches the argv, and a limit outside its range blocks the start. |
+| `gui-d02-view.test.ts` | The run page's model: the six lifecycle states in words, a missing counter reads `未提供` (never a fabricated zero), an unselected scenario is not a failure, and the recovery list never offers "continue" where the capability does not exist. |
+| `gui-run.test.ts` | The execution side against a real server on loopback: D01 renders, a start before the preview is refused, a mock run reaches its terminal state and its report is absorbed into the snapshot, stopping never claims the in-flight request was cancelled, and an unknown run is a 404. |
 
 Conventions every new test follows:
 

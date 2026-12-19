@@ -1,0 +1,69 @@
+# The local page
+
+A page you start yourself, on your own machine, that shows what `codex-compat` found — and can start a run for
+you. It is part of this repository, not a service: nothing here listens on anything but loopback, nothing leaves
+your machine, and it is deliberately not shipped in the npm tarball.
+
+## Starting it
+
+```bash
+npm run build      # the page runs the built CLI when it can
+npm run gui        # prints GUI_PORT=<n> and GUI ready: http://127.0.0.1:<n>/
+```
+
+`npm run gui` runs `scripts/gui-run.mjs`. It binds `127.0.0.1` only and takes `--port` (default `0`, meaning
+"pick a free one"), `--repo` and `--cli`. There is no configuration file and no daemon: closing the process closes
+the page.
+
+Dependencies are the repository's own: Node (the version in `package.json`), `tsx` (already a dev dependency) and
+the built CLI in `dist/` — with `src/cli.ts` through `tsx` as the fallback when `dist/` has not been built. No
+network access is needed for a mock run; a real run makes exactly the requests the CLI would have made, because it
+*is* the CLI that made them.
+
+## What the page can and cannot touch
+
+The call boundary is the point of the whole thing, so it is worth stating plainly:
+
+- **The argv is built by the view model, never by the request.** The preview shown on the start page and the argv
+  the execution side spawns come from the same `buildD01View` call. Nothing a browser sends is turned into a
+  command, an option name or a path.
+- **The page never receives a key.** The start form takes an environment variable *name* (`MY_KEY`); the CLI
+  resolves the value in its own process. A literal key is refused before the run starts, and keys are never written
+  to a log, a response or a run snapshot.
+- **Loopback only.** The server binds `127.0.0.1`. It is not a shared service and has no authentication, because
+  keeping it off every other interface is the boundary instead.
+- **Run output stays local.** A run's report lands in `gui-reports/<runId>/`, which `.gitignore` ignores for the
+  same reason `reports/` is ignored: a report from a real endpoint is the one artefact that must never be
+  published.
+- **Stopping is honest.** Stop kills the local process and reports what it knows. It never claims the in-flight
+  request was cancelled, because a request already in flight may still land on the endpoint. If the stop arrives
+  before the run starts, the run never starts and the page says exactly that.
+- **No fabricated state.** Counters come from the report's own rows; a counter the report does not carry reads
+  `未提供`, never `0`. A check the tool cannot perform reads `跳过 · 不适用`; a check that ran but left no trace
+  reads `跳过 · 未验证`. Those are three different statements and the page keeps them apart.
+
+## Page map
+
+| Page | Path | What it shows |
+| --- | --- | --- |
+| D01 — start | `/` | Mode (mock or real endpoint), the endpoint's attribution and consent line, the key's environment-variable name, the hard limits, the scenario list, and the exact argv the run will use. |
+| D02 — run | `/run/<runId>` | The run's lifecycle state in words, a timeline, per-scenario counters, the failure detail when one failed, and the recovery options. |
+| D03 — result | `/report/<runId>`, `/d03` | The verdict page: the level quoted from the report, the ceiling comparison, the four counts, the untested list, the failures in detail. `/d03` opens the committed samples without running anything. See [gui-d03-field-map.md](gui-d03-field-map.md). |
+
+## What it deliberately does not do
+
+- It does not reimplement the checks. Anything about compatibility is the CLI's answer, quoted.
+- It does not show a progress ring, a percentage or an estimate it cannot derive. A pending run reads as pending.
+- It does not offer "continue" where resuming is not supported, and does not present an expired or evicted run as
+  something you can still act on.
+- It does not become a second product: the rec2sop side stays its own interface, and the cross-project view is a
+  degraded, separated one rather than a merged one.
+
+## Conventions
+
+- The page is built, not served from source at view time: `src/gui/**` is compiled and inlined into `gui/` by
+  `scripts/build-gui.mjs`, including the default sample's body so the page still reads without JavaScript.
+- Markup and wording live in `src/gui/*/render.ts`; the view models (`src/gui/d0*-view.ts`) decide *what* the page
+  may say, and are unit-tested without a browser.
+- The execution side (`scripts/gui-run.mjs`) is covered by `tests/gui-run.test.ts`, which starts a real server on
+  loopback and drives it end to end.

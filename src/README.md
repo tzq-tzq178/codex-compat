@@ -38,6 +38,11 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `gui/d03/render.ts` | The D03 renderer: pure string → HTML, four questions in a fixed order, source badge, rank-only ceiling comparison, exception banners. | The page's wording, order or markup changes. |
 | `gui/d03/main.ts` | The browser entry point: sample selection, the DOM shim (this project has no DOM lib), container fill. | Sample switching or the page's bootstrapping changes. |
 | `gui/shared/view-helpers.ts` | Escaping, status words (`通过` / `注意` / `失败` / `跳过 · 不适用` / `跳过 · 未验证`) and the yes/no rendering shared by the GUI pages. | A status needs a different word or glyph. |
+| `gui/d01-view.ts` | The D01 view model: the start form in, a page-shaped structure out — mode, endpoint attribution, key *reference* (never a key), limits, scenario list, and the exact argv the execution side will use. | A field is added to the form, or a preview rule changes. |
+| `gui/d01/render.ts` | The D01 renderer: the options form, the attribution and consent lines, the previewed argv, and the start button. | The form's wording, grouping or markup changes. |
+| `gui/d02-view.ts` | The D02 view model: one run snapshot in, the six lifecycle states and the per-scenario rows out, with missing counters reported as `未提供` rather than zero. | A lifecycle state or a counter's wording changes. |
+| `gui/d02/render.ts` | The D02 renderer: state pill, lifecycle timeline, per-scenario counters, failure detail and the recovery options (which never offer "continue" where it cannot work). | The run page's order or markup changes. |
+| `gui/shared/forms.css` | The form and lifecycle styles the D01/D02 pages need on top of `tokens.css` and `components.css`. | A form or status element is added. |
 
 Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `mock/` (the
 offline endpoint), `report/` (the four renderers), `security/` (limits, redaction, URL policy), `validators/`

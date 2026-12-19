@@ -1,0 +1,159 @@
+/**
+ * The D02 page: what the execution side serves while (and after) a check runs.
+ * Every state it prints is the execution side's own state — the page polls that
+ * JSON and reloads when it changes rather than animating progress of its own.
+ */
+import { esc } from '../shared/view-helpers.js';
+import type { D02View } from '../d02-view.js';
+
+export interface D02RenderOptions {
+  css: string;
+  /** Absolute JSON path the page polls; the runner serves it. */
+  pollPath: string;
+  /** Absolute path the stop form posts to. */
+  stopPath: string;
+  /** Where to read the rendered report from, when one exists. */
+  reportHref: string;
+  /** Where the "run again" link goes. */
+  newRunHref: string;
+}
+
+function stateClass(state: D02View['state']): string {
+  switch (state) {
+    case 'running':
+      return 'banner live';
+    case 'stopping':
+      return 'banner unknown';
+    case 'stopped':
+      return 'banner unknown';
+    case 'failed':
+      return 'banner error';
+    default:
+      return 'banner';
+  }
+}
+
+export function renderD02Page(view: D02View, options: D02RenderOptions): string {
+  const pills = view.scenarioRows
+    .map(
+      (row) =>
+        `<span class="state-pill ${row.status}">场景 ${esc(row.id)} · ${esc(row.statusLabel)}</span>`,
+    )
+    .join('\n      ');
+
+  const scenarioNotes = view.scenarioRows
+    .map((row) => `<li><strong>场景 ${esc(row.id)}（${esc(row.statusLabel)}）</strong>：${esc(row.note)}</li>`)
+    .join('\n      ');
+
+  const counts = view.counts
+    .map(
+      (entry) =>
+        `<div class="count${entry.missing ? ' missing' : ''}"><span class="label">${esc(entry.label)}</span><span class="value">${esc(
+          entry.value,
+        )}</span></div>`,
+    )
+    .join('\n      ');
+
+  const recovery = view.recoveryOptions
+    .map(
+      (option) =>
+        `<li><strong>${esc(option.label)}</strong>（${option.available ? '可用' : '当前不可用'}）：${esc(option.note)}</li>`,
+    )
+    .join('\n      ');
+
+  const timeline =
+    view.notes.length === 0
+      ? '<p class="note">执行侧还没有记录事件。</p>'
+      : `<div class="timeline">\n      ${view.notes
+          .map((note) => `<p class="entry"><span class="at">${esc(note.at)}</span>${esc(note.text)}</p>`)
+          .join('\n      ')}\n    </div>`;
+
+  const stopForm = view.canStop
+    ? `<form method="post" action="${esc(options.stopPath)}"><button type="submit">请求停止</button></form>`
+    : `<button type="submit" disabled>请求停止</button>`;
+
+  const report = view.reportAvailable
+    ? `<p>报告：<a href="${esc(options.reportHref)}">${esc(view.reportPath)}</a></p>`
+    : `<p class="note">尚无报告：${esc(view.reportPath)}</p>`;
+
+  const disconnected = view.disconnected
+    ? '<p class="banner error"><span class="glyph">!</span> 执行侧连接已断开：页面显示的可能是上一次取到的状态，不代表执行侧仍在运行。</p>'
+    : '';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>codex-compat · 检测执行（D02）</title>
+<style>${options.css}</style>
+</head>
+<body class="page">
+<header class="header">
+  <h1>检测执行（D02）</h1>
+  <p class="meta">运行 ${esc(view.runId)} · 模式：${esc(view.modeLabel)} · 开始 ${esc(view.startedAt)} · 结束 ${esc(
+    view.endedAt,
+  )}</p>
+  <p class="meta">${esc(view.modeNote)}</p>
+</header>
+${disconnected}
+<p class="${stateClass(view.state)}"><span class="glyph">●</span> 状态：${esc(view.stateLabel)} — ${esc(view.stateNote)}</p>
+<section class="panel">
+  <h3>进度与计数</h3>
+  <p class="note">${esc(view.denominatorNote)}</p>
+  <div class="pill-row">
+      ${pills}
+  </div>
+  <div class="counts">
+      ${counts}
+  </div>
+  <ul class="list">
+      ${scenarioNotes}
+  </ul>
+  <ul class="list">
+      ${view.countsSemantics.map((line) => `<li>${esc(line)}</li>`).join('\n      ')}
+  </ul>
+</section>
+<section class="panel">
+  <h3>停止与恢复</h3>
+  <p class="note">${esc(view.stopNote)}</p>
+  <p class="note">${esc(view.resumeNote)}</p>
+  <div class="action-bar">
+    ${stopForm}
+    <a href="${esc(options.newRunHref)}">重新检测（回 D01）</a>
+  </div>
+  <ul class="list">
+      ${recovery}
+  </ul>
+</section>
+<section class="panel">
+  <h3>生命周期日志</h3>
+  ${timeline}
+</section>
+<section class="panel">
+  <h3>结果与退出码</h3>
+  ${report}
+  <p class="note">${esc(view.exitCodeNote)}</p>
+  <p class="note">结果页只解释执行侧给出的判定与证据；本页不重复判定，也不把「已完成」当作「通过」。</p>
+</section>
+<script>
+(function () {
+  var state = ${JSON.stringify(view.state)};
+  function probe() {
+    fetch(${JSON.stringify(options.pollPath)}, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (snapshot) {
+        if (!snapshot) { document.body.dataset.poll = 'unavailable'; return; }
+        document.body.dataset.poll = 'ok';
+        if (snapshot.state && snapshot.state !== state) { location.reload(); }
+      })
+      .catch(function () { document.body.dataset.poll = 'unavailable'; });
+  }
+  if (state === 'running' || state === 'stopping' || state === 'pending') {
+    setInterval(probe, 1500);
+    probe();
+  }
+})();
+</script>
+</body>
+</html>`;
+}

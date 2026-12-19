@@ -43,6 +43,28 @@ mock run can no longer publish a CLI rung, `codex-smoke` goes through the URL po
 what the evidence in the run justifies, failure injection is scoped to the trace each mode declares, and a late
 `response.created` is graded as metadata instead of as a missing event.
 
+### Stage 2 of the local GUI in the tree after `0.1.6` (unreleased)
+
+The start page and the run page, with the execution side that connects them. Still in the tree only, still out of
+the npm tarball, and the CLI's own behaviour is untouched by all of it.
+
+- **D01 (start)**: the form and its preview, with the rule that the previewed argv *is* the argv the execution side
+  runs. A real endpoint needs an explicit confirmation flag; an endpoint the URL policy cannot classify is shown
+  as `来源归属未确认` rather than blocked, and its conclusion is not raised on that basis. The key is an
+  environment variable *name*: a literal key is refused, and the value is only ever resolved inside the CLI's
+  process.
+- **D02 (run)**: the six lifecycle states in words (`待执行 / 执行中 / 正在停止 / 已停止 / 已完成 / 执行异常`),
+  a per-scenario counter table, and the recovery options. A stop is reported as what it is — the local process is
+  gone, the in-flight request is not promised cancelled — and a stop that arrives before the run starts means the
+  run never starts.
+- **Counters keep their meaning**: `通过 / 注意 / 失败 / 跳过 · 不适用 / 跳过 · 未验证` stay separate, a counter
+  the report does not carry reads `未提供` instead of `0`, and an unselected scenario is not counted as a failure.
+- **Execution side** (`scripts/gui-run.mjs`): loopback only, no keys in logs or responses, run output under the
+  ignored `gui-reports/`, and a run snapshot that absorbs the report the CLI actually wrote.
+- **Tests**: `tests/gui-d01-view.test.ts`, `tests/gui-d02-view.test.ts`, `tests/gui-run.test.ts` (24 cases), the
+  last one driving a real server on loopback.
+- **Docs**: `docs/gui-local.md` describes starting the page, its dependencies, the call boundary and the page map.
+
 ### Argument and input validation in `0.1.6`
 
 - **Argument-parse errors no longer masquerade as a compatibility verdict (WKBD P2).** Commander exits 1 on an unknown option or a missing value, which this tool reserves for "endpoint judged, below the floor". `main` now converts commander parse refusals to exit 2 while leaving `--help` and `--version` at 0. Regression: `tests/cli-arguments.test.ts`.

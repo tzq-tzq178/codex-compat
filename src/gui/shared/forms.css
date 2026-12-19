@@ -1,0 +1,123 @@
+/* D01 / D02 local pages: the form, the argument preview, the run timeline. Kept
+   apart from components.css because the D03 page never needs any of it. */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 16px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+
+.form-grid label {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.form-grid input[type='text'],
+.form-grid input[type='number'],
+.form-grid select {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text);
+  font: inherit;
+  padding: 6px 10px;
+  min-width: 260px;
+}
+
+.scenario-set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 4px 0 12px;
+}
+
+.scenario-set label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text);
+}
+
+.args {
+  background: var(--color-surface-alt, #0f1216);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.state-pill {
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+.state-pill.pending { color: var(--color-text-muted); }
+.state-pill.running { border-color: var(--color-warn); color: var(--color-warn); }
+.state-pill.stopping { border-color: var(--color-warn); color: var(--color-warn); }
+.state-pill.done { border-color: var(--color-pass); color: var(--color-pass); }
+.state-pill.failed { border-color: var(--color-fail); color: var(--color-fail); }
+.state-pill.not-selected { border-style: dashed; color: var(--color-text-muted); }
+
+.timeline {
+  border-left: 2px solid var(--color-border);
+  margin: 8px 0 0;
+  padding-left: 14px;
+}
+
+.timeline .entry {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.timeline .entry .at {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  margin-right: 8px;
+}
+
+.action-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0 0;
+}
+
+.action-bar button {
+  background: var(--color-accent, #2b6cb0);
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  padding: 8px 16px;
+}
+
+.action-bar button[disabled] {
+  background: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.action-bar .hint {
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}

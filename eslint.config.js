@@ -20,6 +20,7 @@ export default tseslint.config(
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
         URL: 'readonly',
+        URLSearchParams: 'readonly',
         TextDecoder: 'readonly',
         TextEncoder: 'readonly',
         Response: 'readonly',

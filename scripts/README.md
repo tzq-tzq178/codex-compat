@@ -13,6 +13,8 @@ under the Node the tool already requires, with no build step and no dependency o
 | `stalling-server.mjs` | A server that accepts a request and then sends nothing — the fixture the timeout tests and the acceptance job drive. | Started by `tests/timeout.test.ts` and by CI, not by hand. |
 | `build-gui.mjs` | Builds the local result pages: bundles the TypeScript renderer, inlines CSS/bundle/samples, bakes the default sample's body into the HTML, copies the samples and writes their sha256 manifest. Refuses samples that match a secret pattern, and records provenance as a repository-relative path rather than an absolute one. | `npm run build:gui` (after changing `src/gui/**` or a sample) |
 
+| `gui-run.mjs` | The execution side of the local page: serves D01/D02 and, on request, runs the CLI exactly as the previewed argv reads — spawning `dist/cli.js` (or `src/cli.ts` through tsx), absorbing the report it wrote into the run snapshot, and honouring a stop request without ever claiming the in-flight request was cancelled. Binds `127.0.0.1` only, refuses literal keys, and prints `GUI_PORT=<n>` so a caller can find it. | `npm run gui` (after `npm run build`) |
+
 Rules these scripts follow:
 
 - Every one exits non-zero on a real problem and prints the file (and line) it found, because a gate that only
