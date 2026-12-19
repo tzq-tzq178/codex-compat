@@ -1,0 +1,127 @@
+{
+  "generatedAt": "2026-12-20T06:06:00.000Z",
+  "source": "rec2sop 检出 30387ed（fix(audit): rollback failed reruns, persist pre-redaction, guard preview race, paginate PDF）+ tests/test_audit_fix_20261219.py 于 2026-12-20 本机实跑 8 passed in 2.57s（工作树未变）；导出件留档取自黑盒实验的前置基线 _lab/rec2sop-bb/run/battery-b/base-dir（2026-12-19 21:45）",
+  "formats": [
+    {
+      "key": "md",
+      "label": "Markdown",
+      "measured": false,
+      "basis": "生成逻辑在树内；本版没有重新执行一次导出，因此不给「可用」结论"
+    },
+    {
+      "key": "zip",
+      "label": "ZIP 包",
+      "measured": false,
+      "basis": "同上；打包与相对链接由既有实现提供，本版未复核，故不写可用"
+    },
+    {
+      "key": "html",
+      "label": "HTML",
+      "measured": false,
+      "basis": "同上；前置基线件已留档（见下表），但那是修复前的产物"
+    },
+    {
+      "key": "pdf",
+      "label": "PDF",
+      "measured": false,
+      "basis": "同上；PDF 分页修复在 30387ed，并由作者审计测试覆盖（8/8 通过），本版未重复导出，故仍不写可用"
+    }
+  ],
+  "exports": [
+    {
+      "format": "Markdown (sop.md)",
+      "sizeBytes": 2453,
+      "sha256": "9A0FD071D19CB312",
+      "when": "2026-12-19 21:45",
+      "phase": "baseline",
+      "note": "修复前产物"
+    },
+    {
+      "format": "HTML (sop.html)",
+      "sizeBytes": 595642,
+      "sha256": "D7C6D4B288E75EEF",
+      "when": "2026-12-19 21:45",
+      "phase": "baseline",
+      "note": "修复前产物"
+    },
+    {
+      "format": "PDF (sop.pdf)",
+      "sizeBytes": 695685,
+      "sha256": "2E7F5539E0768E6F",
+      "when": "2026-12-19 21:45",
+      "phase": "baseline",
+      "note": "修复前产物（分页修复上线前）"
+    },
+    {
+      "format": "ZIP (sop.zip)",
+      "sizeBytes": 253266,
+      "sha256": "7EB4E40FB5781DC2",
+      "when": "2026-12-19 21:45",
+      "phase": "baseline",
+      "note": "修复前产物"
+    }
+  ],
+  "recovery": [
+    {
+      "key": "f02-rollback",
+      "label": "失败重跑回滚（F-02：失败运行不得破坏既有 SOP）",
+      "established": true,
+      "basis": "作者审计测试 tests/test_audit_fix_20261219.py 本轮实跑 8/8 通过，其中含回滚项"
+    },
+    {
+      "key": "f03-pre-redaction",
+      "label": "预处理打码持久化（F-03：元数据与文件必须一致）",
+      "established": true,
+      "basis": "同上测试集覆盖；本版未另外构造实机对照"
+    },
+    {
+      "key": "r01-export",
+      "label": "导出不丢打码、原图隔离（R-01）",
+      "established": true,
+      "basis": "同上测试集覆盖"
+    },
+    {
+      "key": "pdf-pagination",
+      "label": "PDF 分页",
+      "established": true,
+      "basis": "提交 30387ed 的提交信息含 paginate PDF，且由同一测试集覆盖"
+    },
+    {
+      "key": "preview-race",
+      "label": "预览并发（预览与取消的模型调用数为零）",
+      "established": true,
+      "basis": "提交 30387ed 含 guard preview race；测试集覆盖"
+    },
+    {
+      "key": "ra08-unwritable",
+      "label": "目标文件不可写时保留文档与人工修改（R-A08）",
+      "established": null,
+      "basis": "本版没有实跑这一条，未取得证据"
+    }
+  ],
+  "privacy": [
+    {
+      "key": "confirmation-binding",
+      "label": "隐私确认绑定实际发送范围",
+      "established": true,
+      "basis": "阶段3 的 R02/R03 页实机证据：编辑后确认失效、确认后四页显示模型调用 0 次、取消后回到未确认"
+    },
+    {
+      "key": "declared-vs-actual",
+      "label": "实际发送内容与声明一致（真实端点链路）",
+      "established": null,
+      "basis": "需要真实端点链路，本版（含前序阶段）只用本机模拟与自动化测试，故不给结论"
+    },
+    {
+      "key": "unknown-source",
+      "label": "来源未确认时不得升级判定",
+      "established": true,
+      "basis": "冻结矩阵 §B.11#6；R02/R03 页对未确认来源显示「来源归属未确认」，不改判定等级"
+    }
+  ],
+  "notDelivered": [
+    "R05 重新生成与合并：冻结处置为「条件保留」——开放重新生成就必须同时提供安全合并。本版不开放重新生成，因此不交付该能力，也不以半个功能充数。",
+    "D05 基线对比：整体延后（首版不提供跨次检测差异判断）。",
+    "复合筛选、批量导出、跨项目导出编排：冻结项明写砍掉强制一级导航与共享平台，本版不做。"
+  ]
+}

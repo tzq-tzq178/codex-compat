@@ -1,0 +1,64 @@
+/* R06 — the export confirmation panel: formats, archived artifacts, recovery facts. */
+.fmt-table,
+.export-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.fmt-table th,
+.export-table th {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 500;
+}
+.fmt-table td,
+.export-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.fmt-table .fmt-name,
+.export-table td:nth-child(1) {
+  white-space: nowrap;
+  font-weight: 500;
+}
+.fmt-table .fmt-basis,
+.export-table td:nth-child(5) {
+  color: var(--fg-soft);
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.fact-list {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+}
+.fact-list li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--fg-soft);
+  font-size: 13px;
+}
+.fact-list strong {
+  color: var(--fg);
+  font-weight: 500;
+}
+.state-pill.unmeasured,
+.state-pill.unknown {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.state-pill.conditional {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.state-pill.available,
+.state-pill.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}

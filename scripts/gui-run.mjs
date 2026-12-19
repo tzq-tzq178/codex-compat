@@ -28,6 +28,8 @@ import { buildR01View } from '../src/gui/r01-view.js';
 import { renderR01Page } from '../src/gui/r01/render.js';
 import { R04Document } from '../src/gui/r04-view.js';
 import { renderR04Page } from '../src/gui/r04/render.js';
+import { buildR06View } from '../src/gui/r06-view.js';
+import { renderR06Page } from '../src/gui/r06/render.js';
 import {
   buildR02View,
   buildR03View,
@@ -59,6 +61,7 @@ const CSS = [
   join(REPO, 'src/gui/shared/r02r03.css'),
   join(REPO, 'src/gui/shared/r04.css'),
   join(REPO, 'src/gui/shared/d04.css'),
+  join(REPO, 'src/gui/shared/r06.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -845,6 +848,19 @@ const server = createServer(async (request, response) => {
         return send(response, 400, 'text/plain; charset=utf-8', '未知的操作。\n');
       }
       return redirect(response, op === 'cancel' ? '/r03' : '/r02');
+    }
+
+    if (request.method === 'GET' && (path === '/r06' || path === '/r06/')) {
+      const fixture = JSON.parse(
+        readFileSync(join(REPO, 'src/gui/r06/fixtures/export-evidence.json'), 'utf8'),
+      );
+      const view = buildR06View(fixture);
+      return send(
+        response,
+        200,
+        'text/html; charset=utf-8',
+        renderR06Page(view, { css: CSS, homeHref: '/', live: true }),
+      );
     }
 
     if (request.method === 'GET' && (path === '/r04' || path === '/r04/')) {

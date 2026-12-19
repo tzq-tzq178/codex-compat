@@ -135,7 +135,17 @@ keeping their own progress are two pages that will disagree.
 - **Tests**: `tests/gui-r01-view.test.ts` (10 cases) pins the separation, the `未提供` rule and both expiry paths.
 - **Still out of the tarball, still no version bump** — this half changes no CLI behaviour.
 
-### Stage 4 of the local GUI in the tree after `0.1.6` (unreleased, D04 degraded history)
+### Stage 5 of the local GUI in the tree after `0.1.6` (unreleased, R06 export and privacy)
+
+- **The export confirmation panel, without the standalone page the frozen matrix cut.** `/r06` prints the four formats with the evidence behind each availability claim; a format this round did not re-run reads `未在本版复核` rather than available.
+- **Baseline artifacts stay labelled as baselines.** The four files measured before the rec2sop audit fixes are listed with their sizes and sha256 prefixes under `前置基线（修复前）`, never as this round's result.
+- **Recovery facts name their witness.** F-02 rollback, F-03 pre-redaction persistence, R-01 redaction survival, PDF pagination and the preview race are each shown as established by the audit test `tests/test_audit_fix_20261219.py` in checkout `30387ed` — 8 passed locally, working tree unchanged — while R-A08 (unwritable target) stays `未提供` because this round did not run it.
+- **Privacy stays bound, or says it is not.** The confirmation binding carries the stage-3 evidence (an edit invalidates confirmation, four pages report zero model calls, cancel returns to unconfirmed); the real-endpoint "declared equals sent" claim stays `未提供`.
+- **Two rules the panel repeats instead of bending:** the file is what gets checked, not the page; and report-export and privacy-export vocabularies are never merged into one status.
+- **R05 and D05 are named as not delivered.** R05 stays conditional — reopening regeneration would require a safe merge to ship with it, and this build does not reopen it — and D05 stays deferred; the page lists both rather than implying them.
+- **Tests:** `tests/gui-r06-view.test.ts` (8) and `tests/gui-r06-render.test.ts` (7).
+
+
 
 - **A history page that is only a history page.** `/d04` lists the reports on disk — the run record in `gui-reports/<runId>/run.json` and the report written beside it — and prints the configuration as it was at detection time next to the current inputs, in separate panels. Opening a report reads; it never writes back into the form, so nothing is prefilled and no request is issued by looking at history.
 - **The record now carries the configuration it ran with.** Each transition writes `config` into the run record (mode, endpoint, model, key environment-variable name, scenarios, limits, consent flags) — the snapshot D04 compares against, and never a key value.
