@@ -28,6 +28,14 @@ import { buildR01View } from '../src/gui/r01-view.js';
 import { renderR01Page } from '../src/gui/r01/render.js';
 import { R04Document } from '../src/gui/r04-view.js';
 import { renderR04Page } from '../src/gui/r04/render.js';
+import {
+  buildR02View,
+  buildR03View,
+  cancelWorkflow,
+  editPreviewWorkflow,
+  previewWorkflow,
+} from '../src/gui/r02r03-view.js';
+import { renderR02Page, renderR03Page } from '../src/gui/r02r03/render.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -46,6 +54,7 @@ const CSS = [
   join(REPO, 'src/gui/shared/components.css'),
   join(REPO, 'src/gui/shared/forms.css'),
   join(REPO, 'src/gui/shared/r01.css'),
+  join(REPO, 'src/gui/shared/r02r03.css'),
   join(REPO, 'src/gui/shared/r04.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
@@ -288,6 +297,56 @@ function currentR04(key) {
 function wholeNumberOrNull(value) {
   const parsed = numberOr(value);
   return parsed === null ? null : Math.trunc(parsed);
+}
+
+/**
+ * The demo workflow state R02 and R03 share. It is a seed, not a measurement: the pages
+ * are what this stage delivers, and the real import/confirm chain is accepted in stage 5
+ * once the privacy defects are closed. Nothing here leaves the machine.
+ */
+function workflowSeed() {
+  return {
+    taskId: 'wf-demo-01',
+    stage: 'previewed',
+    sourceFile: 'demo/recording.mp4',
+    frames: { total: 24, framedPreview: 24, sentCopy: null },
+    redaction: { status: 'unverifiable', note: '本构建无法展示真实发送副本（F-03 / R-01 未关闭）' },
+    outbound: {
+      endpoint: 'http://127.0.0.1:4123/v1',
+      model: 'qwen3-vl-plus',
+      sentItems: '打码后的关键帧图像与步骤文本',
+      scopeNote: '外发到该端点的只有打码后的关键帧图像与步骤文本；原始录像与 frames 目录不出本机。',
+    },
+    confirmation: {
+      at: '2026-12-20T04:40:12.000Z',
+      fingerprint: 'frames-24-24',
+      currentFingerprint: 'frames-24-24',
+      valid: true,
+      note: '确认对应的就是当前内容',
+    },
+    modelCalls: 0,
+    progress: { stageWord: '尚未开始', done: null, total: null },
+    failure: null,
+    openDefects: [
+      { id: 'F-03', title: '打码元数据与实际文件不一致', whyStatusIsNotEnough: '状态文字或 frames_masked 数值都不能作为关闭依据（黑盒报告 F-03）' },
+      { id: 'R-01', title: '导出未继承打码', whyStatusIsNotEnough: '导出成功不等于隐私链路通过（黑盒报告 R-01）' },
+    ],
+    mockRun: true,
+    refused: null,
+  };
+}
+
+let workflowState = workflowSeed();
+
+/** Keep the content fingerprint in step with the frames, so a changed document shows as changed. */
+function touchWorkflow(state) {
+  return {
+    ...state,
+    confirmation: {
+      ...state.confirmation,
+      currentFingerprint: `frames-${state.frames.total}-${state.frames.framedPreview}`,
+    },
+  };
 }
 
 function renderRunsPage(runs, unreadable) {
@@ -657,6 +716,52 @@ const server = createServer(async (request, response) => {
       return existsSync(file)
         ? send(response, 200, 'text/html; charset=utf-8', readFileSync(file, 'utf8'))
         : send(response, 404, 'text/plain; charset=utf-8', '阶段1 页面尚未构建：先跑 npm run build:gui。\n');
+    }
+
+    if (request.method === 'GET' && (path === '/r02' || path === '/r02/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderR02Page(buildR02View(workflowState), { css: CSS, homeHref: '/', opsPath: '/api/r02/op', live: true }));
+    }
+
+    if (request.method === 'GET' && (path === '/r03' || path === '/r03/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderR03Page(buildR03View(workflowState), { css: CSS, homeHref: '/', opsPath: '/api/r02/op', live: true }));
+    }
+
+    if (request.method === 'POST' && path === '/api/r02/op') {
+      const form = new URLSearchParams(await readBody(request));
+      const op = form.get('op');
+      if (op === 'preview') {
+        workflowState = touchWorkflow(previewWorkflow(workflowState));
+      } else if (op === 'edit') {
+        workflowState = touchWorkflow(
+          editPreviewWorkflow(
+            workflowState,
+            wholeNumberOrNull(form.get('frames')) ?? workflowState.frames.framedPreview,
+            '手动调整了加框帧数',
+          ),
+        );
+      } else if (op === 'confirm') {
+        if (workflowState.stage !== 'previewed') {
+          workflowState = { ...workflowState, refused: '任务不在"等待确认"状态：确认被拒绝' };
+        } else {
+          workflowState = {
+            ...workflowState,
+            stage: 'confirmed',
+            refused: null,
+            confirmation: {
+              ...workflowState.confirmation,
+              at: new Date().toISOString(),
+              fingerprint: workflowState.confirmation.currentFingerprint,
+              valid: true,
+              note: '确认对应的就是当前内容（演示记录：真实外发链路的验收在阶段 5）',
+            },
+          };
+        }
+      } else if (op === 'cancel') {
+        workflowState = touchWorkflow(cancelWorkflow(workflowState, '操作员取消'));
+      } else {
+        return send(response, 400, 'text/plain; charset=utf-8', '未知的操作。\n');
+      }
+      return redirect(response, op === 'cancel' ? '/r03' : '/r02');
     }
 
     if (request.method === 'GET' && (path === '/r04' || path === '/r04/')) {

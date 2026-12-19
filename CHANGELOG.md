@@ -83,6 +83,29 @@ allows at this stage.
   document's own quality block, its mock-run markers and the call boundary.
 - Tests: `tests/gui-r04-view.test.ts` (18) and `tests/gui-r04-render.test.ts` (7).
 
+### Stage 3, second surface: the R02/R03 import, confirmation and processing pages (unreleased)
+
+Two pages over one task state — the matrix makes that a hard constraint, because two pages
+keeping their own progress are two pages that will disagree.
+
+- **Three privacy layers, printed separately.** `src/gui/r02r03-view.ts` builds the framed
+  preview, the sent copy and the outbound scope as three rows with their own basis. A framing
+  preview is labelled `加框预览（原图未打码）` and never presented as a redacted image; where the
+  build cannot show the real outbound copy it writes `无法核实` and produces no look-alike in its
+  place; and the page never makes a redaction promise it cannot prove.
+- **The confirmation carries its own meaning.** The control reads `确认并发送到 <endpoint>（会外发：
+  …）` rather than "下一步", it is disabled while a blocker stands, and editing or regenerating the
+  preview marks the earlier confirmation as no longer applying to the current content.
+- **One state, two readings.** `buildR03View` reads the same object as `buildR02View` and prints the
+  same task id and content fingerprint; the failure block names the stage that actually failed and
+  lists only the recoveries this build can carry out. Defects that are open (F-03, R-01) are printed
+  with the reason a status word cannot close them.
+- **No model calls behind a button.** Preview, edit, cancel and the demo confirmation all leave the
+  model-call counter at zero, which is what the frozen acceptance asks for.
+- Pages: `GET /r02`, `GET /r03` and `POST /api/r02/op` in `scripts/gui-run.mjs`. The state is a demo
+  seed — the real import/confirm chain is accepted in stage 5, once the privacy defects are closed.
+- Tests: `tests/gui-r02r03-view.test.ts` (14) and `tests/gui-r02r03-render.test.ts` (8).
+
 ### R01: the workspace list and the reconnect path (unreleased, closes stage 2)
 
 - **A run survives the page that started it.** Every transition writes `gui-reports/<runId>/run.json`; `/runs` reads
