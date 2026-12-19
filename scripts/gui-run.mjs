@@ -36,6 +36,8 @@ import {
   previewWorkflow,
 } from '../src/gui/r02r03-view.js';
 import { renderR02Page, renderR03Page } from '../src/gui/r02r03/render.js';
+import { buildD04View, configSnapshotFrom, reportFactsFrom, selectedEntry } from '../src/gui/d04-view.js';
+import { renderD04Page } from '../src/gui/d04/render.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -56,6 +58,7 @@ const CSS = [
   join(REPO, 'src/gui/shared/r01.css'),
   join(REPO, 'src/gui/shared/r02r03.css'),
   join(REPO, 'src/gui/shared/r04.css'),
+  join(REPO, 'src/gui/shared/d04.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -188,6 +191,7 @@ function snapshotOf(run) {
     resumedFrom: null,
     cliExitCode: run.cliExitCode,
     lastError: run.lastError,
+    config: run.config ?? null,
   };
 }
 
@@ -259,6 +263,84 @@ function runIsStale(run) {
   const started = typeof run.startedAt === 'string' ? Date.parse(run.startedAt) : Number.NaN;
   if (Number.isNaN(started)) return false;
   return Date.now() - started > RUN_STALE_AFTER_MS;
+}
+
+const D04_REPORT_FILE = 'codex-compat-report.json';
+
+/** The configuration as D01 parsed it, in the shape D04 displays and the record stores. */
+function d01ConfigSnapshot(config) {
+  return {
+    mode: config.mode === 'real' ? 'real' : 'mock',
+    baseUrl: config.baseUrl ?? null,
+    model: config.model ?? null,
+    apiKeyEnv: config.apiKeyEnv ?? null,
+    scenarios: Array.isArray(config.scenarios) ? config.scenarios : [],
+    mockScenario: config.mockScenario ?? null,
+    limits: {
+      maxRequests: config.maxRequests ?? null,
+      timeoutMs: config.timeoutMs ?? null,
+      idleTimeoutMs: config.idleTimeoutMs ?? null,
+      maxResponseBytes: config.maxResponseBytes ?? null,
+    },
+    minLevel: config.minLevel ?? null,
+    allowPrivate: config.allowPrivate === true,
+    allowRemote: config.allowRemote === true,
+  };
+}
+
+function readReportFactsFile(file) {
+  try {
+    return reportFactsFrom(JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The D04 history. Two sources, both local: run records, and report directories whose
+ * record is gone — a report can outlive the record written beside it, and hiding it would
+ * let the page claim a report does not exist.
+ */
+function d04HistoryEntries() {
+  const { runs: records, unreadable } = listRuns();
+  const entries = [];
+  for (const record of records) {
+    const file = join(runDirFor(record.runId), D04_REPORT_FILE);
+    const report = existsSync(file) ? readReportFactsFile(file) : null;
+    entries.push({
+      runId: String(record.runId),
+      state: String(record.state ?? ''),
+      mode: typeof record.mode === 'string' ? record.mode : null,
+      startedAt: typeof record.startedAt === 'string' ? record.startedAt : null,
+      endedAt: typeof record.endedAt === 'string' ? record.endedAt : null,
+      reportPath: report === null ? null : file,
+      config: configSnapshotFrom(record),
+      report,
+      reportMissing: report === null,
+      recordMissing: false,
+    });
+  }
+  if (existsSync(REPORT_ROOT)) {
+    for (const name of readdirSync(REPORT_ROOT)) {
+      const file = join(REPORT_ROOT, name, D04_REPORT_FILE);
+      if (existsSync(join(REPORT_ROOT, name, 'run.json')) || !existsSync(file)) continue;
+      const report = readReportFactsFile(file);
+      entries.push({
+        runId: name,
+        state: '',
+        mode: typeof report?.mode === 'string' ? report.mode : null,
+        startedAt: typeof report?.generatedAt === 'string' ? report.generatedAt : null,
+        endedAt: null,
+        reportPath: report === null ? null : file,
+        config: null,
+        report,
+        reportMissing: report === null,
+        recordMissing: true,
+      });
+    }
+  }
+  entries.sort((left, right) => String(right.startedAt ?? '').localeCompare(String(left.startedAt ?? '')));
+  return { entries, unreadable };
 }
 
 function escapeHtml(value) {
@@ -638,6 +720,7 @@ const server = createServer(async (request, response) => {
         lastError: null,
         startedAt: null,
         endedAt: null,
+        config: d01ConfigSnapshot(config),
         argsJson: JSON.stringify({ args: view.args }),
         child: null,
         pid: null,
@@ -828,6 +911,25 @@ const server = createServer(async (request, response) => {
         200,
         'text/html; charset=utf-8',
         renderR01Page(view, { css: CSS, homeHref: '/', live: true }),
+      );
+    }
+
+    if (request.method === 'GET' && (path === '/d04' || path === '/d04/')) {
+      const url = new URL(request.url ?? '/d04', 'http://127.0.0.1');
+      const { entries, unreadable } = d04HistoryEntries();
+      const latestPrecheck = [...prechecks.values()].at(-1) ?? null;
+      const view = buildD04View({
+        entries,
+        currentConfig: latestPrecheck === null ? null : d01ConfigSnapshot(latestPrecheck),
+        unreadableCount: unreadable,
+        now: new Date().toISOString(),
+      });
+      const selected = selectedEntry(view, textOr(url.searchParams.get('run')));
+      return send(
+        response,
+        200,
+        'text/html; charset=utf-8',
+        renderD04Page(view, { css: CSS, homeHref: '/', selected, live: true }),
       );
     }
 

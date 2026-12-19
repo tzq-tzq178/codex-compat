@@ -1,0 +1,53 @@
+/* The D04 history page shares the house tokens and adds the two things it needs: a
+   dimmed row for an expired record, and a key/value list used for the snapshot, the
+   redaction view and the current inputs. */
+.row-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.row-table th,
+.row-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line, #d9dde3);
+  vertical-align: top;
+}
+.row-table th {
+  font-weight: 600;
+  color: var(--muted, #5a6472);
+}
+.row-table td.note {
+  color: var(--muted, #5a6472);
+  font-size: 12px;
+}
+.row-stale td {
+  opacity: 0.62;
+}
+.fact-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 10px;
+}
+.fact {
+  display: grid;
+  grid-template-columns: minmax(9rem, 16rem) 1fr;
+  gap: 8px;
+  font-size: 13px;
+}
+.fact .k {
+  color: var(--muted, #5a6472);
+}
+.fact .v {
+  overflow-wrap: anywhere;
+}
+.split-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .split-panels {
+    grid-template-columns: 1fr;
+  }
+}

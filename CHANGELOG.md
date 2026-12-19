@@ -135,6 +135,16 @@ keeping their own progress are two pages that will disagree.
 - **Tests**: `tests/gui-r01-view.test.ts` (10 cases) pins the separation, the `未提供` rule and both expiry paths.
 - **Still out of the tarball, still no version bump** — this half changes no CLI behaviour.
 
+### Stage 4 of the local GUI in the tree after `0.1.6` (unreleased, D04 degraded history)
+
+- **A history page that is only a history page.** `/d04` lists the reports on disk — the run record in `gui-reports/<runId>/run.json` and the report written beside it — and prints the configuration as it was at detection time next to the current inputs, in separate panels. Opening a report reads; it never writes back into the form, so nothing is prefilled and no request is issued by looking at history.
+- **The record now carries the configuration it ran with.** Each transition writes `config` into the run record (mode, endpoint, model, key environment-variable name, scenarios, limits, consent flags) — the snapshot D04 compares against, and never a key value.
+- **The mock badge survives into history.** A simulated run is listed as `模拟（不外发）`; the report's own `mode` decides, not the page.
+- **Losing evidence loses the action.** A row whose report file is gone, or whose record is past its 24-hour window, keeps its row and its explanation and offers no open link — the expired-record rule the workspace list already follows.
+- **Redaction is quoted, not recomputed.** The endpoint display, class and notes come from the report's own already-redacted fields; `protocolCeiling` and `evidenceCeiling` are printed as levels, with no subtraction, percentage or invented composite grade.
+- **A report that outlived its record is shown, not hidden.** A report directory without `run.json` is listed with its report facts and a note that the run's configuration and end state cannot be checked.
+- **The deferred capabilities are named.** Search, tags, bulk actions and filtering are stated as not delivered in the first version, and the page contains no such control.
+
 ## [0.1.6] — 2026-12-20
 
 Published on npm as `codex-compat-cli@0.1.6` (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files,
