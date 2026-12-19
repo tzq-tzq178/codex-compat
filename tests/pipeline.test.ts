@@ -258,7 +258,7 @@ describe('report rendering', () => {
 });
 
 describe('the fail modes each end below the floor with real evidence', () => {
-    const modes = ['fail-missing-events', 'fail-no-tools', 'fail-bad-stream', 'fail-http'] as const;
+    const modes = ['fail-missing-events', 'fail-no-tools', 'fail-bad-stream', 'fail-http', 'fail-streaming-continuation'] as const;
 
     for (const mode of modes) {
         it(`${mode} exits 1, lands on NOT-READY and points at the check that failed`, async () => {
@@ -292,6 +292,24 @@ describe('the fail modes each end below the floor with real evidence', () => {
     it('fail-http blames the transport instead of the dialect', async () => {
         const envelope = JSON.parse(readFileSync(join(workDir, 'fail-http', 'report.json'), 'utf8')) as ReportEnvelope;
         expect(envelope.verdict.reasons[0]).toContain('the endpoint did not return a usable Responses response');
+    });
+
+    it('fail-streaming-continuation ends at NOT-READY even though the stateless replay works', async () => {
+        const envelope = JSON.parse(readFileSync(join(workDir, 'fail-streaming-continuation', 'report.json'), 'utf8')) as ReportEnvelope;
+
+        // 0.1.4 recorded a refused streaming continuation as an unverified skip on a warning-level id,
+        // so a gateway that answered every streamed continuation with 400 still came out
+        // RESPONSES-COMPATIBLE as long as the stateless replay worked. That is the false negative this
+        // mode pins down: the failure is critical now, and the passing style no longer rescues it.
+        const streaming = envelope.assertions.find((assertion) => assertion.id === 'D-STATEFUL-CONTINUE');
+        expect(streaming?.status).toBe('fail');
+        expect(streaming?.level).toBe('critical');
+        expect(streaming?.actual).toContain('400');
+        expect(envelope.verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
+
+        const stateless = envelope.assertions.find((assertion) => assertion.id === 'D-STATELESS-CONTINUE');
+        expect(stateless?.status).toBe('pass');
+        expect(envelope.verdict.level).toBe('NOT-READY');
     });
 });
 

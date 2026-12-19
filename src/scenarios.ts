@@ -875,31 +875,32 @@ function expectedToolName(trace: FixtureScenario): string | null {
 
 /*
  * The ids each continuation leg owns. The two legs are graded independently, so
- * a gate on one must not touch the other: a stateful leg answered with a 500
+ * a gate on one must not touch the other: a streaming leg answered with a 500
  * says nothing about the stateless replay, and keeping those two readings apart
  * is what scenario d exists for.
+ *
+ * The part a body-less refusal genuinely cannot judge is listed separately:
+ * `D-STATEFUL-CONTINUE` is not in it, because it is the id that says the leg was
+ * accepted at all, and a 400 answers exactly that question.
  */
-const D_STATEFUL_LEG_IDS: readonly CheckId[] = [
-  'D-STATEFUL-CONTINUE',
-  'D-STATEFUL-PREVIOUS-ID-ECHOED',
-  'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
-  'D-TERMINAL-STATE',
-];
+const D_STREAMING_LEG_UNJUDGEABLE: readonly CheckId[] = ['D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-TERMINAL-STATE'];
+
 const D_STATELESS_LEG_IDS: readonly CheckId[] = ['D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO', 'D-TERMINAL-STATE'];
 
 async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
   const collector = new AssertionCollector('d');
   const modes: ScenarioModeResult[] = [];
   const firstLeg = traces[0];
-  const stateful = traces[1];
+  const streaming = traces[1];
   const stateless = traces[2];
-  if (!firstLeg || !stateful || !stateless) {
+  if (!firstLeg || !streaming || !stateless) {
     return skippedResult('d', definition.title, 'the fixture is missing one of the three required legs (d0/d1/d2)', started, context);
   }
 
-  // Whether each continuation leg was actually graded. A leg left ungraded by a
-  // failed status precondition must not be reported as a rejected continuation.
-  let statefulGraded = false;
+  // Whether each continuation leg was actually graded. A leg that could not be
+  // linked to a real first leg is unverified; a leg that was attempted and
+  // refused is a rejection and is graded as one.
+  let streamingGraded = false;
   let statelessGraded = false;
 
   // Leg 1: produce the tool call. Both continuation styles branch from it.
@@ -928,7 +929,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       'scenario-d/first-leg: the status precondition failed, so no continuation could be linked',
     );
     collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
-    modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: 'skip', assertionIds: [] });
+    modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
     modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
     return finish('d', definition.title, collector, started, context, modes);
   }
@@ -945,7 +946,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
      * row reads as "scenario d has no continuation data", which is exactly the
      * kind of silence this scenario exists to avoid.
      */
-    modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: 'skip', assertionIds: [] });
+    modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
     modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
     return finish('d', definition.title, collector, started, context, modes);
   }
@@ -961,7 +962,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   const responseId = terminalResponseId(leg1);
 
   // Style 1: previous_response_id.
-  const beforeStateful = collector.all.length;
+  const beforeStreaming = collector.all.length;
   if (responseId === undefined) {
     // Nothing to continue from. Sending the fixture's placeholder here is what
     // produced both false readings this scenario used to give: a 400 from a
@@ -972,16 +973,22 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     }
   } else {
     try {
-      const capture = await postStream(context, stateful, 'scenario-d/stateful', { callId, itemId, previousResponseId: responseId });
-      collector.tagHttpStatus(beforeStateful, capture.status);
-      if (!statusGate(collector, 'd', capture, 'scenario-d/stateful')) {
+      const capture = await postStream(context, streaming, 'scenario-d/streaming-stateful', { callId, itemId, previousResponseId: responseId });
+      collector.tagHttpStatus(beforeStreaming, capture.status);
+      if (!statusGate(collector, 'd', capture, 'scenario-d/streaming-stateful')) {
         /*
-         * The body is an error page, not a continuation stream: nothing about
-         * this style was measured, so its ids are unverified rather than
-         * rejected. A gateway that refuses the whole request says nothing about
-         * whether previous_response_id itself works.
+         * This branch is only reached after a healthy first leg handed over a
+         * real response id and call id, so a refusal here is a refusal of the
+         * streaming continuation itself — the shape Codex sends. 0.1.4 recorded
+         * exactly this as an unverified skip, which is why a gateway that
+         * answered every streamed continuation with 400 still came out
+         * RESPONSES-COMPATIBLE. Only the ids a body-less refusal genuinely
+         * cannot judge stay unverified; that is the same two-way split the
+         * other legs use.
          */
-        skipUnverified(collector, D_STATEFUL_LEG_IDS, 'scenario-d/stateful: the status precondition failed, so this leg was not graded');
+        const refusal = evidenceFor(capture);
+        collector.fail('D-STATEFUL-CONTINUE', `the streaming continuation was refused: ${refusal}`, refusal);
+        skipUnverified(collector, D_STREAMING_LEG_UNJUDGEABLE, 'scenario-d/streaming-stateful: the status precondition failed, so consumption and the linkage echo could not be judged');
       } else {
         const answer = answerText(capture);
         // A successful terminal event is part of the leg being usable: a stream
@@ -1005,16 +1012,16 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
         else if (consumed.length > 0) collector.warn('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects ${consumed.join(', ')} but not the call_id sent (${callId})`, 'the wrong output was paired with the tool call');
         else collector.skip('D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'the endpoint signalled no tool-output consumption, so consumption could not be proven; only acceptance was checked', 'unverified');
 
-        collectTerminal(collector, 'D-TERMINAL-STATE', capture, 'scenario-d/stateful');
-        statefulGraded = true;
+        collectTerminal(collector, 'D-TERMINAL-STATE', capture, 'scenario-d/streaming-stateful');
+        streamingGraded = true;
       }
     } catch (error) {
       const reason = describeRunnerError(error);
       collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason);
     }
   }
-  const statefulRun = slice(collector, beforeStateful);
-  modes.push({ id: 'd/stateful', title: 'Continuation with previous_response_id', status: modeStatus(statefulRun), assertionIds: statefulRun.ids });
+  const streamingRun = slice(collector, beforeStreaming);
+  modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: modeStatus(streamingRun), assertionIds: streamingRun.ids });
 
   // Style 2: stateless replay of the full input array.
   const beforeStateless = collector.all.length;
@@ -1049,18 +1056,18 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   const statelessRun = slice(collector, beforeStateless);
   modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: modeStatus(statelessRun), assertionIds: statelessRun.ids });
 
-  const statefulResult = collector.all.find((result) => result.id === 'D-STATEFUL-CONTINUE');
+  const streamingResult = collector.all.find((result) => result.id === 'D-STATEFUL-CONTINUE');
   const statelessResult = collector.all.find((result) => result.id === 'D-STATELESS-CONTINUE');
-  const statefulPassed = statefulResult?.status === 'pass';
+  const streamingPassed = streamingResult?.status === 'pass';
   const statelessPassed = statelessResult?.status === 'pass';
-  const details = `previous_response_id=${statefulPassed ? 'pass' : String(statefulResult?.status)}; stateless replay=${statelessPassed ? 'pass' : String(statelessResult?.status)}`;
+  const details = `streaming continuation=${streamingPassed ? 'pass' : String(streamingResult?.status)}; stateless replay=${statelessPassed ? 'pass' : String(statelessResult?.status)}`;
 
-  if (statefulPassed || statelessPassed) collector.pass('D-AT-LEAST-ONE-CONTINUATION', `at least one continuation style works (${details})`);
-  else if (!statefulGraded && !statelessGraded) {
+  if (streamingPassed || statelessPassed) collector.pass('D-AT-LEAST-ONE-CONTINUATION', `at least one continuation style works (${details})`);
+  else if (!streamingGraded && !statelessGraded) {
     // Neither leg was measured. Reporting that as "both were rejected" would
     // turn a status problem into a verdict about continuation support.
     collector.skip('D-AT-LEAST-ONE-CONTINUATION', `neither continuation leg could be graded (${details})`, 'unverified');
-  } else collector.fail('D-AT-LEAST-ONE-CONTINUATION', `neither continuation style produced a usable second answer (${details})`, 'both a stateful and a stateless continuation of the same tool call were rejected');
+  } else collector.fail('D-AT-LEAST-ONE-CONTINUATION', `neither continuation style produced a usable second answer (${details})`, 'both the streaming and the stateless continuation of the same tool call were rejected');
 
   collector.pass('D-NO-FALSE-GLOBAL-FAILURE', `the two continuation styles were reported independently (${details})`);
   return finish('d', definition.title, collector, started, context, modes);

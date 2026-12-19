@@ -450,17 +450,17 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
    */
   'D-STATEFUL-CONTINUE': {
     id: 'D-STATEFUL-CONTINUE',
-    name: 'previous_response_id',
-    level: 'warning',
-    statement: 'Sending function_call_output with `previous_response_id` is accepted and the turn ends in a successful terminal event.',
-    expected: '2xx, a second assistant answer, and a successful terminal event',
+    name: 'streaming previous_response_id continuation',
+    level: 'critical',
+    statement: 'The streaming continuation leg — the same stream shape Codex itself sends — carries `previous_response_id` plus the `function_call_output` and is accepted with a second turn.',
+    expected: '2xx on the streaming continuation leg, and a second assistant answer',
     fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
   },
   'D-STATEFUL-CONSUMES-TOOL-OUTPUT': {
     id: 'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
-    name: 'tool output consumed (stateful)',
+    name: 'tool output consumed (streaming continuation)',
     level: 'warning',
-    statement: 'The continuation actually consumed the function_call_output, not just accepted the request.',
+    statement: 'The streaming continuation actually consumed the function_call_output, not just accepted the request.',
     expected: 'request echoes the tool output and the response answers it',
     fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
   },
@@ -468,7 +468,7 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     id: 'D-STATEFUL-PREVIOUS-ID-ECHOED',
     name: 'previous_response_id echoed',
     level: 'warning',
-    statement: 'The response echoes which previous response it continued.',
+    statement: 'The streaming continuation response echoes which previous response it continued.',
     expected: 'previous_response_id reflected in the response',
   },
   'D-STATELESS-CONTINUE': {

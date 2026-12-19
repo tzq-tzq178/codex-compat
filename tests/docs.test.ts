@@ -84,15 +84,19 @@ describe('docs/assertion-policy.md keeps its promises', () => {
     }
   });
 
-  it('documents the four continuation ids as warnings, with the aggregate still critical', () => {
+  it('documents the streaming continuation as critical and the remaining single-style ids as warnings', () => {
     // The single-style assertions used to be critical, which turned "your gateway supports one of the
-    // two continuation styles" into NOT-READY. The levels are the fix; the page has to say so.
-    const singleStyle = ['D-STATEFUL-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO'];
+    // two continuation styles" into NOT-READY. 0.1.5 moved the streaming continuation back: it is the
+    // shape Codex itself sends, so a refusal there is a refusal of the tool round trip, and a passing
+    // stateless replay must not average it away.
+    const singleStyleWarnings = ['D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO'];
     const warnings = idsInTable(registrySection, 'warning');
-    for (const id of singleStyle) {
+    for (const id of singleStyleWarnings) {
       expect(CHECK_REGISTRY[id as keyof typeof CHECK_REGISTRY].level).toBe('warning');
       expect(warnings).toContain(id);
     }
+    expect(CHECK_REGISTRY['D-STATEFUL-CONTINUE'].level).toBe('critical');
+    expect(idsInTable(registrySection, 'critical')).toContain('D-STATEFUL-CONTINUE');
     expect(CHECK_REGISTRY['D-AT-LEAST-ONE-CONTINUATION'].level).toBe('critical');
     expect(idsInTable(registrySection, 'critical')).toContain('D-AT-LEAST-ONE-CONTINUATION');
     expect(librarySection).toContain('scope statement, not an accusation');

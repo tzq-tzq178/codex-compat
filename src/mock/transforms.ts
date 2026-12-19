@@ -230,12 +230,47 @@ export function applyHttpFailure(_config: MockConfig): MockConfig {
   };
 }
 
+/**
+ * fail-streaming-continuation: the stateful continuation path is refused.
+ *
+ * The first leg streams a tool call normally, and the continuation that carries
+ * `previous_response_id` plus the `function_call_output` — the same stream shape
+ * Codex sends — comes back `400`. This is the third-party gateway shape seen in
+ * the field: streaming first turn fine, streaming continuation refused, while
+ * the stateless replay still works. 0.1.4 recorded that as an unverified skip.
+ */
+export function applyStreamingContinuationRefusal(config: MockConfig): MockConfig {
+  /*
+   * The mock applies a failure mode to every trace it serves, so the transform
+   * itself has to recognise the continuation: its terminal envelope is the only
+   * body in the fixture set that echoes previous_response_id.
+   */
+  if (config.kind !== 'ok' || !config.contentType.startsWith('text/event-stream')) return config;
+  if (!config.body.includes('"previous_response_id"')) return config;
+  return {
+    kind: 'fail',
+    status: 400,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify({
+      error: {
+        message: 'previous_response_id is not supported for streaming continuation requests',
+        type: 'invalid_request_error',
+        param: 'previous_response_id',
+        code: 'unsupported_stateful_continuation',
+      },
+    }),
+    splitDelayMs: 0,
+    note: 'injected defect: the streaming continuation (previous_response_id + function_call_output on a stream) is refused with 400; the first leg and the stateless replay stay well-formed',
+  };
+}
+
 /** Which traces each failure mode touches. Scoped narrowly so the evidence stays readable. */
 export const FAIL_MODE_TARGETS: Record<string, Array<{ scenario: string; trace: string }>> = {
   'fail-missing-events': [{ scenario: 'b', trace: 'b1-stream-text-full-events' }],
   'fail-bad-stream': [{ scenario: 'b', trace: 'b1-stream-text-full-events' }],
   'fail-no-tools': [{ scenario: 'c', trace: 'c1-single-tool-call' }],
   'fail-http': [{ scenario: 'a', trace: 'a1-non-stream-text' }],
+  'fail-streaming-continuation': [{ scenario: 'd', trace: 'd1-stateful-continuation' }],
 };
 
 export function failModeNote(mode: string): string | null {
@@ -254,6 +289,8 @@ export function applyFailMode(mode: string, config: MockConfig): MockConfig {
       return applyNoTools(config);
     case 'fail-http':
       return applyHttpFailure(config);
+    case 'fail-streaming-continuation':
+      return applyStreamingContinuationRefusal(config);
     default:
       return config;
   }

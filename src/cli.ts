@@ -841,7 +841,7 @@ function buildProgram(): Command {
     .option('--model <name>', `model to request (default ${DEFAULT_MODEL})`)
     .option(
       '--mock <scenario>',
-      'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, or off (pass is used when no --base-url is given); any other name is refused with exit 2',
+      'use the bundled fake endpoint instead: pass, fail-missing-events, fail-no-tools, fail-bad-stream, fail-http, fail-streaming-continuation, or off (pass is used when no --base-url is given); any other name is refused with exit 2',
     )
     .option('--port <n>', 'port for the bundled fake endpoint, so a sample report can quote a stable address (default: a free one)')
     .option(

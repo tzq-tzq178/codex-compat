@@ -250,7 +250,7 @@ describe('scenario d continuation ids (D01)', () => {
     expect(assertion(result, 'D-STATEFUL-PREVIOUS-ID-ECHOED')?.status).toBe('pass');
     expect(assertion(result, 'D-STATELESS-CONTINUE')?.status).toBe('pass');
     expect(assertion(result, 'D-AT-LEAST-ONE-CONTINUATION')?.status).toBe('pass');
-    expect(mode(result, 'd/stateful')?.status).toBe('pass');
+    expect(mode(result, 'd/streaming-stateful')?.status).toBe('pass');
     expect(mode(result, 'd/stateless')?.status).toBe('pass');
   });
 
@@ -291,7 +291,7 @@ describe('scenario d continuation ids (D01)', () => {
       expect(skipped?.status).toBe('skip');
       expect(skipped?.skipKind).toBe('unverified');
     }
-    expect(mode(result, 'd/stateful')?.status).toBe('skip');
+    expect(mode(result, 'd/streaming-stateful')?.status).toBe('skip');
 
     // The stateless leg only needs the call_id, so it still runs.
     expect(assertion(result, 'D-STATELESS-CONTINUE')?.status).toBe('pass');
@@ -309,7 +309,7 @@ describe('scenario d continuation ids (D01)', () => {
     for (const id of ['D-STATEFUL-CONTINUE', 'D-STATELESS-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED']) {
       expect(assertion(result, id)?.skipKind).toBe('unverified');
     }
-    expect(mode(result, 'd/stateful')?.status).toBe('skip');
+    expect(mode(result, 'd/streaming-stateful')?.status).toBe('skip');
     expect(mode(result, 'd/stateless')?.status).toBe('skip');
   });
 });

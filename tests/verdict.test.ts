@@ -293,16 +293,19 @@ function fromRegistry(id: CheckId, status: Status, extra: Partial<AssertionResul
  * A run where one continuation leg of scenario D fails. The assertions mirror
  * what `scenarioD` actually collects: a failed leg skips its own consumption
  * proof, and the aggregation reports whether *any* leg worked.
+ *
+ * The streaming leg's id is critical, so its failure is what turns scenario d
+ * into a failed scenario; a stateless-only failure stays warning-level.
  */
-function toolRoundTrip(stateful: Status, stateless: Status): { scenarios: ScenarioResult[]; assertions: AssertionResult[] } {
-  const bothFailed = stateful === 'fail' && stateless === 'fail';
+function toolRoundTrip(streaming: Status, stateless: Status): { scenarios: ScenarioResult[]; assertions: AssertionResult[] } {
+  const bothFailed = streaming === 'fail' && stateless === 'fail';
   return {
-    scenarios: ALL_SCENARIOS.map((id) => scenario(id, id === 'd' && bothFailed ? 'fail' : 'pass')),
+    scenarios: ALL_SCENARIOS.map((id) => scenario(id, id === 'd' && streaming === 'fail' ? 'fail' : 'pass')),
     assertions: [
       answered('A-JSON-ENVELOPE'),
       fromRegistry('C-FUNCTION-CALL-ITEM', 'pass', { httpStatus: 200 }),
-      fromRegistry('D-STATEFUL-CONTINUE', stateful, { httpStatus: stateful === 'fail' ? 500 : 200 }),
-      fromRegistry('D-STATEFUL-CONSUMES-TOOL-OUTPUT', stateful === 'fail' ? 'skip' : 'pass', { httpStatus: 200 }),
+      fromRegistry('D-STATEFUL-CONTINUE', streaming, { httpStatus: streaming === 'fail' ? 400 : 200 }),
+      fromRegistry('D-STATEFUL-CONSUMES-TOOL-OUTPUT', streaming === 'fail' ? 'skip' : 'pass', { httpStatus: 200 }),
       fromRegistry('D-STATELESS-CONTINUE', stateless, { httpStatus: stateless === 'fail' ? 500 : 200 }),
       fromRegistry('D-STATELESS-INPUT-ECHO', stateless === 'fail' ? 'skip' : 'pass', { httpStatus: 200 }),
       fromRegistry('D-AT-LEAST-ONE-CONTINUATION', bothFailed ? 'fail' : 'pass', { httpStatus: 200 }),
@@ -311,15 +314,16 @@ function toolRoundTrip(stateful: Status, stateless: Status): { scenarios: Scenar
 }
 
 describe('the tool round-trip legs', () => {
-  it('a stateful-only failure is not generalised into a global failure', () => {
+  it('a streaming-continuation failure is critical, and the stateless leg does not mask it', () => {
     const run = toolRoundTrip('fail', 'pass');
     const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
-    expect(verdict.criticalFailures).toEqual([]);
-    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
-    expect(verdict.reasons.join('\n')).toContain('every scenario completed and no critical check failed');
-    // The failing leg is still counted — as a failure in the coverage numbers,
-    // not as a critical one, because the other leg carried the round-trip.
+    expect(verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
+    expect(verdict.level).toBe('NOT-READY');
+    expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
+    // The stateless replay still passed, so this is not a global "tool workflows
+    // are broken" claim: the failure stays attached to the one leg that was refused.
     expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
+    expect(verdict.reasons.join('\n')).toContain('D-STATEFUL-CONTINUE');
   });
 
   it('a stateless-only failure is not generalised into a global failure', () => {
@@ -330,12 +334,12 @@ describe('the tool round-trip legs', () => {
     expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
   });
 
-  it('both legs failing is the only way the round-trip ends at NOT-READY', () => {
+  it('both legs failing ends at NOT-READY with the aggregate id as well as the leg id', () => {
     const run = toolRoundTrip('fail', 'fail');
     const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
     expect(verdict.level).toBe('NOT-READY');
     expect(verdict.criticalFailures).toContain('D-AT-LEAST-ONE-CONTINUATION');
-    expect(verdict.criticalFailures).toHaveLength(1);
+    expect(verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
     expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
   });
 });
@@ -346,7 +350,7 @@ describe('the top rung is a claim about what was graded', () => {
       scenarios: allRunning(),
       assertions: [
         answered('A-JSON-ENVELOPE'),
-        assertion('D-STATEFUL-CONTINUE', 'skip', 'warning', {
+        assertion('D-STATEFUL-CONTINUE', 'skip', 'critical', {
           httpStatus: 200,
           skipKind: 'unverified',
           actual: 'the continuation leg was never sent',

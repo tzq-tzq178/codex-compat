@@ -10,7 +10,7 @@ import { evaluateUrlPolicy, UrlPolicyError } from './security/url-policy.js';
  * environment-only key resolution, and the URL-policy verdict.
  */
 
-export type MockScenarioName = 'pass' | 'fail-missing-events' | 'fail-no-tools' | 'fail-bad-stream' | 'fail-http' | 'off';
+export type MockScenarioName = 'pass' | 'fail-missing-events' | 'fail-no-tools' | 'fail-bad-stream' | 'fail-http' | 'fail-streaming-continuation' | 'off';
 
 export interface Config {
   /** Normalized endpoint URL. Null when running purely against the mock server. */
@@ -168,6 +168,7 @@ export const MOCK_SCENARIOS: MockScenarioName[] = [
   'fail-no-tools',
   'fail-bad-stream',
   'fail-http',
+  'fail-streaming-continuation',
 ];
 
 export function buildConfig(input: BuildConfigInput): Config {

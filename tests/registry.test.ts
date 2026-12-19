@@ -70,9 +70,10 @@ describe('assertion registry', () => {
         expect(entries).toHaveLength(64);
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
-        // published policy no longer describes the tool.
-        expect(critical).toHaveLength(32);
-        expect(entries.length - critical.length).toBe(32);
+        // published policy no longer describes the tool. The streaming
+        // continuation id moved into this half in 0.1.5.
+        expect(critical).toHaveLength(33);
+        expect(entries.length - critical.length).toBe(31);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);
             expect(entry.id, id).toBe(id);
@@ -120,7 +121,7 @@ describe('assertion registry', () => {
     });
 
     it('never lets an undeclared id reach a real run', async () => {
-        const modes = ['pass', 'fail-missing-events', 'fail-no-tools', 'fail-bad-stream', 'fail-http'] as const;
+        const modes = ['pass', 'fail-missing-events', 'fail-no-tools', 'fail-bad-stream', 'fail-http', 'fail-streaming-continuation'] as const;
         const seen = new Set<string>();
         for (const mode of modes) {
             const dir = mkdtempSync(join(tmpdir(), 'codex-compat-registry-'));
