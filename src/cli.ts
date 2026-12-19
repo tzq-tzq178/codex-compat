@@ -18,7 +18,7 @@
  * are replayed against the bundled fake endpoint.
  */
 
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,6 +175,10 @@ function registerRedactionTargets(redactor: Redactor, endpoint: string, apiKey: 
 }
 
 async function commandCheck(options: CheckOptions): Promise<number> {
+  // WKBD P3: validate the floor before building a config or spending requests.
+  // Parsing it at the end let a bogus --min-level produce a complete, credible
+  // report and only then fail — a CI consumer could mistake stdout for a verdict.
+  const floor = parseMinLevel(options.minLevel);
   if (options.only !== undefined && !isScenarioId(options.only)) {
     throw new ConfigError(`unknown --only "${options.only}"; expected one of ${SCENARIOS.join('|')}`);
   }
@@ -468,7 +472,6 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     return EXIT_BELOW_FLOOR;
   }
 
-  const floor = parseMinLevel(options.minLevel);
   return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
 }
 
@@ -830,6 +833,11 @@ function buildProgram(): Command {
         'Third-party tool. Not affiliated with OpenAI.',
     )
     .version(VERSION, '-v, --version')
+    // WKBD P2: commander's default parse-error exit code is 1, which this tool
+    // reserves for "the endpoint was judged and is below the floor". Converting
+    // the throw into our own exit code keeps a typo in CI from reading as a
+    // compatibility finding. --help/--version still exit 0 (see `main`).
+    .exitOverride()
     .showHelpAfterError(true)
     .showSuggestionAfterError(true)
     .configureHelp({ sortSubcommands: true });
@@ -913,7 +921,19 @@ async function main(argv: string[]): Promise<number> {
   assertNoPlaintextKey(argv);
   // Zero-config first run: no arguments replays the suite against the fake endpoint.
   const effective = argv.length === 0 ? ['check', '--mock', 'pass'] : argv;
-  await buildProgram().parseAsync(effective, { from: 'user' });
+  try {
+    await buildProgram().parseAsync(effective, { from: 'user' });
+  } catch (cause) {
+    if (cause instanceof CommanderError) {
+      // Commander already printed the error (stderr) or the help/version text
+      // (stdout). Only the process status needs translating: 0 stays 0, every
+      // parse refusal becomes "could not run" instead of "below the bar".
+      const code = cause.exitCode === 0 ? EXIT_OK : EXIT_UNUSABLE;
+      process.exitCode = code;
+      return code;
+    }
+    throw cause;
+  }
   return typeof process.exitCode === 'number' ? process.exitCode : EXIT_OK;
 }
 

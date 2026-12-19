@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 import type { OutputFormat, UrlPolicyDecision } from './types.js';
 import { DEFAULT_LIMITS, type Limits } from './security/limits.js';
 import { KEY_ENV_CANDIDATES } from './constants.js';
@@ -171,10 +173,39 @@ export const MOCK_SCENARIOS: MockScenarioName[] = [
   'fail-streaming-continuation',
 ];
 
+/**
+ * Report file names are operator-chosen output names, not free-form paths.
+ *
+ * WKBD P3: a 300-character `--out-base` used to survive every check and then
+ * fail deep in `writeFileSync` with a bare ENOENT, after the whole suite had
+ * already spent requests. Validate here, before anything runs. The 240-character
+ * path cap is deliberately below Windows' 260 MAX_PATH so the longest report
+ * extension (`.html`) still fits inside the common non-long-path limit.
+ */
+function validateOutBase(input: BuildConfigInput): string {
+  const base = input.outBase ?? 'codex-compat-report';
+  const hasControl = [...base].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+  if (!base || base.trim() !== base || base === '.' || base === '..' || hasControl || /[\\/:*?"<>|]/.test(base)) {
+    throw new ConfigError(`invalid --out-base "${base}"; use a plain file name without path separators or reserved characters`);
+  }
+  if (base.length > 100) {
+    throw new ConfigError(`--out-base must be at most 100 characters (got ${base.length}); shorten it before running`);
+  }
+  const longestPath = join(resolve(input.outDir ?? '.'), `${base}.html`).length;
+  if (longestPath > 240) {
+    throw new ConfigError(
+      `--out-base would make a report path ${longestPath} characters long; keep it under 240 ` +
+        '(shorten --out or --out-base)',
+    );
+  }
+  return base;
+}
+
 export function buildConfig(input: BuildConfigInput): Config {
   const warnings: string[] = [];
   const env = input.env ?? process.env;
   const mock = normalizeMock(input.mock);
+  const outBase = validateOutBase(input);
 
   const limits: Limits = {
     maxRequests: clamp(input.maxRequests, DEFAULT_LIMITS.maxRequests, 1, 64, '--max-requests', warnings),
@@ -220,13 +251,19 @@ export function buildConfig(input: BuildConfigInput): Config {
   } else if (input.baseUrl) {
     warnings.push('--base-url is ignored while --mock is active; the mock server is local by design');
   }
+  if (mock !== 'off' && input.model?.trim()) {
+    warnings.push(
+      '--model has no effect on --mock runs; the bundled fake endpoint replays fixed fixture responses ' +
+        '(the value is still recorded in the report)',
+    );
+  }
 
   return {
     baseUrl: urlDecision ? urlDecision.normalizedUrl : null,
     model: input.model?.trim() || 'gpt-5-codex',
     formats: parseFormats(input.formats, warnings),
     outDir: input.outDir ?? null,
-    outBase: input.outBase ?? 'codex-compat-report',
+    outBase,
     mock,
     limits,
     keyEnvName: key.name,

@@ -148,6 +148,13 @@ export function evaluateUrlPolicy(rawUrl: string, options: UrlPolicyOptions = {}
   const { url, normalization } = normalizeBaseUrl(rawUrl);
   const parsed = new URL(url);
   const notes: string[] = [];
+  // WKBD P3: a bare host used to be silently promoted to https:// and then
+  // refused as a public endpoint, which reads like a missing --allow-remote
+  // rather than a typo in --base-url. Say what was assumed. Only the normalized
+  // host goes into the note: a `?key=...` in the raw input must not be echoed.
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl.trim())) {
+    notes.push(`no scheme in --base-url; assumed https://${parsed.host} — write http:// or https:// explicitly`);
+  }
 
   if (parsed.username || parsed.password) {
     throw new UrlPolicyError(

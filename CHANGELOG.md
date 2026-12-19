@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+### Fixed in the tree for `0.1.6` (unreleased, not tagged, not published)
+
+- **Argument-parse errors no longer masquerade as a compatibility verdict (WKBD P2).** Commander exits 1 on an unknown option or a missing value, which this tool reserves for "endpoint judged, below the floor". `main` now converts commander parse refusals to exit 2 while leaving `--help` and `--version` at 0. Regression: `tests/cli-arguments.test.ts`.
+- **`--min-level` is validated before anything runs (WKBD P3).** A bogus level used to produce a full five-scenario report on stdout and only then fail with exit 2; it now refuses before building a config or spending requests.
+- **Scheme-less base URLs say what was assumed (WKBD P3).** `not-a-url` is still promoted to `https://not-a-url/...` and still refused without `--allow-remote`, but the refusal now says `no scheme in --base-url; assumed https://…` instead of looking like a missing remote opt-in. Only the normalized host is echoed, never a query secret.
+- **`--model` under `--mock` is no longer silent (WKBD P3).** The report records the requested value, but the fake endpoint replays fixed fixture responses; a warning says so in stderr and in the endpoint notes.
+- **`--out-base` is validated up front (WKBD P3).** Over-long names, path separators and reserved characters are refused before a request is spent, instead of failing at `writeFileSync` with a bare ENOENT after a complete run.
+
 ### Fixed in the tree after `0.1.5` (unreleased)
 
 - **The strict `get_weather` tool schema was invalid, and the report blamed gateways for it.**
