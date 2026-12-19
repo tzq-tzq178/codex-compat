@@ -10,7 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-### Fixed in the tree for `0.1.6` (unreleased, not tagged, not published)
+## [0.1.6] — 2026-12-20
+
+Published on npm as `codex-compat-cli@0.1.6` (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files,
+561.6 kB) and tagged `v0.1.6` with a GitHub prerelease. Judgment round: the four-way audit's P0s land here — a
+mock run can no longer publish a CLI rung, `codex-smoke` goes through the URL policy, the verdict is clamped to
+what the evidence in the run justifies, failure injection is scoped to the trace each mode declares, and a late
+`response.created` is graded as metadata instead of as a missing event.
+
+### Argument and input validation in `0.1.6`
 
 - **Argument-parse errors no longer masquerade as a compatibility verdict (WKBD P2).** Commander exits 1 on an unknown option or a missing value, which this tool reserves for "endpoint judged, below the floor". `main` now converts commander parse refusals to exit 2 while leaving `--help` and `--version` at 0. Regression: `tests/cli-arguments.test.ts`.
 - **`--min-level` is validated before anything runs (WKBD P3).** A bogus level used to produce a full five-scenario report on stdout and only then fail with exit 2; it now refuses before building a config or spending requests.
@@ -18,7 +26,7 @@ released version with evidence in the repository.
 - **`--model` under `--mock` is no longer silent (WKBD P3).** The report records the requested value, but the fake endpoint replays fixed fixture responses; a warning says so in stderr and in the endpoint notes.
 - **`--out-base` is validated up front (WKBD P3).** Over-long names, path separators and reserved characters are refused before a request is spent, instead of failing at `writeFileSync` with a bare ENOENT after a complete run.
 
-### Judgment authority and consent gates in the tree for `0.1.6` (four-way audit round, unreleased)
+### Judgment authority and consent gates in `0.1.6` (four-way audit round)
 
 - **`--mock` and `--codex-smoke` are now refused instead of publishing a CLI rung.** The bundled fake
   endpoint is served by this same process and the CLI session is driven synchronously, so the smoke run
@@ -49,7 +57,7 @@ released version with evidence in the repository.
   classification. Every report now carries that sentence in its scope list; resolving the name and gating on
   the answer is a separate decision with its own consent model, and it needs the maintainer's sign-off.
 
-### Grading changes in the tree for `0.1.6` (unreleased)
+### Grading changes in `0.1.6`
 
 - **A late `response.created` is graded as metadata, not as a missing event.** One critical id
   (`B-FIRST-EVENT-CREATED`) covered two different claims: that the stream carries `response.created` at all, and
@@ -62,7 +70,7 @@ released version with evidence in the repository.
   it: 65 registered ids (33 critical, 32 warning), a healthy run reports 64 of them (32 critical, 32 warning) over
   67 rows (51 pass / 4 warn / 12 skip). Regression: `tests/created-event-split.test.ts`.
 
-### Fixed in the tree after `0.1.5` (unreleased)
+### Fixture and generator fixes in `0.1.6`
 
 - **The strict `get_weather` tool schema was invalid, and the report blamed gateways for it.**
   `fixtures/scenario-c.json` and `fixtures/scenario-d.json` declared `strict: true` while listing only

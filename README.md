@@ -21,8 +21,8 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — this tree is `0.1.6`, unreleased and untagged; `0.1.5` is the published npm version** (published
-> 2026-12-19, `dist.shasum 8e0e2522…`). Mock evidence is not gateway evidence; the
+> **Preview — `0.1.6` is the published npm version** (published
+> 2026-12-20, `dist.shasum 4b227d54…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.

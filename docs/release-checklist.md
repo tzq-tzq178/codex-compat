@@ -124,12 +124,18 @@ belongs to Bob's machine, not to the repository.
   (`docs/cases/l2-self-hosted-gateway.md`). `0.1.2` shipped on 2026-12-18 (npm `latest`, tag `v0.1.2`, a
   Release), and every later round kept that shape: `0.1.3` (the `npx` entry-point fix and the golden-smoke
   round), `0.1.4` (judgment correctness), and `0.1.5`.
-- **B7, latest step (2026-12-19).** `0.1.5` shipped: npm `codex-compat-cli@0.1.5` at `latest`
+- **B7, step for `0.1.5` (2026-12-19).** `0.1.5` shipped: npm `codex-compat-cli@0.1.5` at `latest`
   (`dist.shasum 8e0e2522fc8ccb80709e48e0d6e05236de980604`, 32 files, 538.6 kB), tag `v0.1.5` on the release
   commit, a GitHub prerelease, CI green on that commit, and the acceptance run from a clean directory —
   `npx --registry=https://registry.npmjs.org/ codex-compat-cli@0.1.5 check --mock pass` printed
   `codex-compat 0.1.5` · `VERDICT RESPONSES-COMPATIBLE` and exited 0. The publish credential was supplied
   out of band, used from a temporary userconfig outside the repository, and deleted immediately afterwards.
+- **B7, latest step (2026-12-20).** `0.1.6` shipped: npm `codex-compat-cli@0.1.6` at `latest`
+  (`dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`, 32 files, 561.6 kB), tag `v0.1.6` on the release
+  commit, a GitHub prerelease, CI green on that commit, and the acceptance run from a clean directory —
+  `npx --registry=https://registry.npmjs.org/ codex-compat-cli@0.1.6 check --mock pass` printed
+  `codex-compat 0.1.6` · `VERDICT RESPONSES-COMPATIBLE` and exited 0. A local `npm pack` on the released tree
+  reproduced the published shasum, so the reviewed tarball is the shipped one.
 - `npm publish --dry-run` first and read the file list: `dist`, `fixtures`, `docs`, both READMEs,
   `LICENSE`, `CHANGELOG.md`, `DECISIONS.md`, `ROADMAP.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
   `tests/`, `scripts/`, `examples/` and `reports/` are not published.
@@ -147,10 +153,13 @@ check:pack` printed `31 entries, 477400 bytes packed, 1758018 bytes unpacked; 10
 `477341 / 1757847` — same entry count, tens of bytes apart, because every shipped page moves the total). The
 name and the version come from `package.json`, so this shape is the state B1 and B7 produce.
 
-The `0.1.6` tree measures `32 entries, 561101 bytes packed, 2075789 bytes unpacked; 11 docs/*.md pages` with
+The `0.1.6` tree measures `32 entries, 561556 bytes packed, 2077326 bytes unpacked; 11 docs/*.md pages` with
 the same command (2026-12-20, after that day's 0.1.6 documentation edits), so its tarball is
-`codex-compat-cli-0.1.6.tgz` with `dist.shasum 715c11c427384af62072f4158d3ba778179b4dd2`. Same entry count as
-`0.1.5`: the release-gate round added documentation pages, not shipped entries.
+`codex-compat-cli-0.1.6.tgz` with `dist.shasum 4b227d54ca740e7ee0bee20797738940157802b5`. Same entry count as
+`0.1.5`: the release-gate round added documentation pages, not shipped entries. A tarball packed before the
+release commit measures `561101 / 2075789` — same entry count, a few hundred bytes apart, because the release
+pages are themselves shipped: pack after the release commit when the documented shasum has to match the
+published one.
 
 The `0.1.5` tree measures `32 entries, 538489 bytes packed, 1991939 bytes unpacked; 11 docs/*.md pages` with
 the same command (2026-12-19, after that day's 0.1.5 documentation edits), so its tarball is
