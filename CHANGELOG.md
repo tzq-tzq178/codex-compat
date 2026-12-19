@@ -10,11 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-**Version in the tree: `0.1.5`** — bumped on 2026-12-19 for the round documented under *Fixed and Added in
-`0.1.5`* below. `0.1.0` through `0.1.4` are on npm and each carries a GitHub Release; the `0.1.5` items
-below are committed and in the tree, and **not published**.
+## [0.1.5] — 2026-12-19
 
-### Fixed and Added in `0.1.5` (unreleased)
+Published on npm and tagged with a GitHub Release. Judgment-correctness round: the streaming
+continuation leg a tool-using session actually sends is graded now, and a gateway that refuses it ends at
+`NOT-READY` instead of `RESPONSES-COMPATIBLE`.
+
+### Fixed and Added in `0.1.5`
 
 - **The streamed continuation leg is graded now, not tolerated.** Scenario `d` used to exercise one
   continuation style a tool-using session does not use — a non-streamed replay. The streaming
