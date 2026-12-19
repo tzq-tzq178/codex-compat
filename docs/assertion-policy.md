@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 64 ids: 33 `critical` and 31 `warning`. The two tables at the end of
+aspirational. The registry holds 65 ids: 33 `critical` and 32 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -31,7 +31,7 @@ The event vocabulary is declared once, in `src/validators/schemas.ts`:
 | Unknown | anything else | ignored, never counted as terminal, recorded by `B-UNKNOWN-EVENT-TOLERATED` |
 
 **Required** — fatal when absent, because a Codex session cannot proceed without them: a
-`text/event-stream` content type, `response.created` as the first parsed frame, at least one
+`text/event-stream` content type, a `response.created` event (and — as a warning rather than a requirement — that the stream opens with it), at least one
 `response.output_item.added`, a terminal event, delta assembly that equals the final text, UTF-8
 integrity, and — for the tool-call scenario — a `function_call` item that carries a tool name and a
 `call_id` with parseable argument JSON.
@@ -237,7 +237,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `A-OUTPUT-ITEM-TYPE` | `output[0].type` is a known Responses item type | `F-ITEM-TYPES-REWRITTEN` |
 | `A-TEXT-CONTENT-TYPE` | `content[0].type === "output_text"` | `F-ITEM-TYPES-REWRITTEN` |
 | `B-CONTENT-TYPE` | `content-type: text/event-stream` | `F-SSE-BUFFERED` |
-| `B-FIRST-EVENT-CREATED` | first parsed frame is `response.created` | `F-SSE-BUFFERED` |
+| `B-CREATED-EVENT-MISSING` | `response.created` observed somewhere in the stream | `F-CHAT-COMPLETIONS-ONLY` |
 | `B-AT-LEAST-ONE-OUTPUT-ITEM` | `response.output_item.added` observed | `F-OUTPUT-ITEM-DROPPED` |
 | `B-TERMINAL-SUCCESS` | `response.completed` after at least one output item | `F-TERMINAL-EVENT-MISSING` |
 | `B-DELTA-ASSEMBLY` | delta assembly equals the final output text | `F-SSE-BUFFERED` |
@@ -266,7 +266,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (31):
+`warning` (32):
 
 | Id | Expected |
 | --- | --- |
@@ -277,6 +277,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `A-USAGE-PRESENT` | `usage.input_tokens`/`output_tokens` present |
 | `A-ITEM-ID-STABLE` | `item.id` is a non-empty string |
 | `B-DONE-SENTINEL` | sentinel recognised and not treated as an error |
+| `B-FIRST-EVENT-CREATED` | first parsed frame is `response.created` (position only) |
 | `B-MULTILINE-DATA` | `data:` lines joined with a newline |
 | `B-HEARTBEAT-TOLERATED` | comment frames produce no event |
 | `B-INTERMEDIATE-EVENTS` | at least one optional intermediate event |

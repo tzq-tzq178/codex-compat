@@ -26,6 +26,7 @@ export type CheckId =
   // --- scenario b: streaming text ---
   | 'B-CONTENT-TYPE'
   | 'B-FIRST-EVENT-CREATED'
+  | 'B-CREATED-EVENT-MISSING'
   | 'B-EVENT-NAME-FIELD'
   | 'B-AT-LEAST-ONE-OUTPUT-ITEM'
   | 'B-TERMINAL-SUCCESS'
@@ -183,11 +184,19 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     expected: 'content-type: text/event-stream',
     fixId: 'F-SSE-BUFFERED',
   },
+  'B-CREATED-EVENT-MISSING': {
+    id: 'B-CREATED-EVENT-MISSING',
+    name: 'response.created present',
+    level: 'critical',
+    statement: 'The stream carries a `response.created` event at all.',
+    expected: 'response.created observed somewhere in the stream',
+    fixId: 'F-CHAT-COMPLETIONS-ONLY',
+  },
   'B-FIRST-EVENT-CREATED': {
     id: 'B-FIRST-EVENT-CREATED',
     name: 'response.created first',
-    level: 'critical',
-    statement: 'The stream opens with `response.created`.',
+    level: 'warning',
+    statement: 'The first decoded frame is `response.created`. Position only: a stream that carries the event one frame later still speaks the dialect, so this is a metadata deviation — `B-CREATED-EVENT-MISSING` holds the critical claim that the event is there at all.',
     expected: 'first parsed frame is response.created',
     fixId: 'F-SSE-BUFFERED',
   },

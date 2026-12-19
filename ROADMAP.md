@@ -7,8 +7,8 @@ slip, or be dropped. Nothing here is committed for a date.
 
 - Four-rung verdict ladder with the protocol claim and the CLI claim stated
   separately; `Basic` / `Tool` / `Session` capability groups light independently.
-- Five replay scenarios (a–e), 64 registered assertion ids (32 critical,
-  32 warning), bundled mock endpoint, four report formats, redaction layer.
+- Five replay scenarios (a–e), 65 registered assertion ids (33 critical,
+  32 warning — a healthy run reports 64 of them), bundled mock endpoint, four report formats, redaction layer.
 - Real Codex CLI smoke has been driven against a self-hosted gateway
   (CODEX-READY measured with 0.1.2, pending re-measurement with 0.1.4; see the
   tested-endpoints table in the README).

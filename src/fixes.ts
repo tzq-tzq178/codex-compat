@@ -45,7 +45,7 @@ const FIXES: FixRecommendation[] = [
       'semantics and different streaming events.',
     confidence: 'verified',
     appliesTo: ['any Responses-compatible server', 'LiteLLM', 'one-api', 'new-api', 'self-hosted gateway'],
-    triggeredBy: ['A-JSON-ENVELOPE', 'A-OUTPUT-ITEM-TYPE', 'B-FIRST-EVENT-CREATED'],
+    triggeredBy: ['A-JSON-ENVELOPE', 'A-OUTPUT-ITEM-TYPE', 'B-CREATED-EVENT-MISSING'],
   },
   {
     id: 'F-SSE-BUFFERED',

@@ -65,7 +65,7 @@ Four rungs, and the report always says why it stopped where it stopped.
 | `CODEX-READY` | The above, against a real endpoint rather than the bundled mock. | a real-endpoint run that also drives the CLI |
 
 A protocol-only run can never print the top two rungs, and it says so in its own report (`protocolCeiling`).
-There is no percentage and no score: `50 of 66 assertions passed` is a coverage statement, not a grade —
+There is no percentage and no score: `51 of 67 assertions passed` is a coverage statement, not a grade —
 `critical` and `warning` assertions do not trade off against each other, and a skipped assertion is not a
 passed one. A verdict is scoped to the model, endpoint and date printed in the report.
 
@@ -111,12 +111,12 @@ from `TRANSPORT_FAILURE_IDS`, not maintained by hand.
 
 ## What it checks
 
-The registry defines **64 assertion ids** (33 `critical`, 31 `warning`); a healthy run reports **63 of them**
-(32 `critical`, 31 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+The registry defines **65 assertion ids** (33 `critical`, 32 `warning`); a healthy run reports **64 of them**
+(32 `critical`, 32 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
 it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
 duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
 arrives at all. So the passing mock
-run reads **50 of 66 assertions passed** (50 pass / 4 warn / 12 skip). Levels are per assertion, not per
+run reads **51 of 67 assertions passed** (51 pass / 4 warn / 12 skip). Levels are per assertion, not per
 scenario: a `critical` failure breaks a CLI session, a `warning` is a real difference that does not.
 A critical check is never recorded as a warning: `warn` means "observed and not decision-relevant", so
 the collector files such a call as an `unverified` skip and the verdict counts one arriving from an
@@ -125,11 +125,11 @@ older report as a critical failure (`tests/severity-guard.test.ts`).
 | # | Scenario | What it exercises | Assertions (normal run) | Mock `pass` result (p/w/f/s) |
 | --- | --- | --- | --- | --- |
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
-| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 23 (12 critical, 11 warning) | 18/1/0/4 |
+| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 24 (12 critical, 12 warning) | 19/1/0/4 |
 | c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 13 (10 critical, 3 warning) | 8/1/0/4 |
 | d | Tool round trip | both continuation styles: replaying the transcript, and the streaming `previous_response_id` leg | 12 (8 critical, 4 warning) | 12/0/0/0 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **66 reported (35 critical, 31 warning)** | **50/4/0/12**, 7 of 8 requests |
+| | **total** | | **67 reported (35 critical, 32 warning)** | **51/4/0/12**, 7 of 8 requests |
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
 The 12 skips in a passing run are mostly structurally

@@ -45,13 +45,13 @@ The evidence in this run can justify at most `RESPONSES-COMPATIBLE`; the reporte
 | # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | a | Non-streaming text | PASS | 9 | 0 | 0 | 1 | 1 |
-| b | Streaming text | PASS | 18 | 1 | 0 | 4 | 1 |
+| b | Streaming text | PASS | 19 | 1 | 0 | 4 | 1 |
 | c | Tool call | FAIL | 2 | 1 | 1 | 9 | 1 |
 | d | Tool round trip | PASS | 12 | 0 | 0 | 0 | 3 |
 | e | Error shapes | PASS | 3 | 2 | 0 | 3 | 1 |
-| — | **Total** | — | **44** | **4** | **1** | **17** | **7** |
+| — | **Total** | — | **45** | **4** | **1** | **17** | **7** |
 
-66 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
+67 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
 
 ## Critical failures
 
@@ -79,7 +79,7 @@ Confidence levels: `verified` = reproduced against a real endpoint; `likely` = a
 Tested in this run:
 
 - a — Non-streaming text (10 assertion(s) over 1 request(s))
-- b — Streaming text (23 assertion(s) over 1 request(s))
+- b — Streaming text (24 assertion(s) over 1 request(s))
 - c — Tool call (13 assertion(s) over 1 request(s))
 - d — Tool round trip (12 assertion(s) over 3 request(s))
 - e — Error shapes (8 assertion(s) over 1 request(s))
@@ -117,18 +117,19 @@ Coverage: 9 pass · 0 warn · 0 fail · 1 skip · 1 request(s).
 
 ### b — Streaming text (PASS)
 
-Coverage: 18 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 19 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-CREATED-EVENT-MISSING`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
 | `B-HTTP-STATUS` | critical | PASS | HTTP 200 for each transcript | HTTP 200 for scenario-b/full-events |
 | `B-CONTENT-TYPE` | critical | PASS | content-type: text/event-stream | content-type: text/event-stream; charset=utf-8 |
 | `B-EMPTY-STREAM` | critical | PASS | empty stream classified as failure | 18 frame(s) received |
-| `B-FIRST-EVENT-CREATED` | critical | PASS | first parsed frame is response.created | the first event is response.created |
+| `B-CREATED-EVENT-MISSING` | critical | PASS | response.created observed somewhere in the stream | response.created arrived |
+| `B-FIRST-EVENT-CREATED` | warning | PASS | first parsed frame is response.created | the first event is response.created |
 | `B-AT-LEAST-ONE-OUTPUT-ITEM` | critical | PASS | response.output_item.added observed | output_item.added x1 |
 | `B-TERMINAL-SUCCESS` | critical | PASS | response.completed after at least one output item | response.completed |
 | `B-DELTA-ASSEMBLY` | critical | PASS | delta assembly === final output text | delta assembly equals the reported text (27 chars) |

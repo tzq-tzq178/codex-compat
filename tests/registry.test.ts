@@ -67,13 +67,14 @@ function emittedIds(): Set<string> {
 describe('assertion registry', () => {
     it('keeps every entry self-describing and the documented critical split', () => {
         const entries = Object.entries(CHECK_REGISTRY);
-        expect(entries).toHaveLength(64);
+        expect(entries).toHaveLength(65);
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
         // published policy no longer describes the tool. The streaming
-        // continuation id moved into this half in 0.1.5.
+        // continuation id moved into this half in 0.1.5; `B-CREATED-EVENT-MISSING`
+        // joined it in 0.1.6 while `B-FIRST-EVENT-CREATED` moved the other way.
         expect(critical).toHaveLength(33);
-        expect(entries.length - critical.length).toBe(31);
+        expect(entries.length - critical.length).toBe(32);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);
             expect(entry.id, id).toBe(id);

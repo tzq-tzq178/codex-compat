@@ -98,7 +98,7 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
   {
     id: 'b',
     title: 'Streaming text',
-    goal: 'An SSE stream is framed correctly, opens with response.created, ends with a terminal event, survives a UTF-8 split across chunks, and assembles deltas losslessly.',
+    goal: 'An SSE stream is framed correctly, carries response.created (opening the stream when the gateway can), ends with a terminal event, survives a UTF-8 split across chunks, and assembles deltas losslessly.',
     liveTraces: ['b1-stream-text-full-events'],
   },
   {
@@ -543,7 +543,7 @@ function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace
     collector.fail('B-EMPTY-STREAM', isEventStream ? 'the event-stream response contained no frames' : 'the streaming request was answered without an SSE body', describeNonStream(capture, issues), {
       expected: 'the requested stream arrives as incremental text/event-stream frames',
     });
-    for (const id of ['B-FIRST-EVENT-CREATED', 'B-AT-LEAST-ONE-OUTPUT-ITEM', 'B-DELTA-ASSEMBLY', 'B-MULTI-BYTE-UTF8', 'B-INTERMEDIATE-EVENTS', 'B-TERMINAL-SUCCESS', 'B-TRUNCATED-STREAM'] as const) {
+    for (const id of ['B-FIRST-EVENT-CREATED', 'B-CREATED-EVENT-MISSING', 'B-AT-LEAST-ONE-OUTPUT-ITEM', 'B-DELTA-ASSEMBLY', 'B-MULTI-BYTE-UTF8', 'B-INTERMEDIATE-EVENTS', 'B-TERMINAL-SUCCESS', 'B-TRUNCATED-STREAM'] as const) {
       collector.skip(id, 'no stream frames to inspect (see B-EMPTY-STREAM)');
     }
     return;
@@ -553,7 +553,21 @@ function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace
   const facts = analyzeStream(frames);
   const terminalClass = classifyTerminal(facts);
 
-  collector.expect('B-FIRST-EVENT-CREATED', facts.firstType === 'response.created', 'the first event is response.created', `the first event is ${String(facts.firstType)}`, `frames=${frames.length}`);
+  // Presence and position are two different claims (0.1.6 four-way audit): a
+  // stream that carries `response.created` a frame late still speaks the
+  // dialect, so only its position is demoted to a warning. A stream that never
+  // carries the event at all is missing the frame the response id, status and
+  // model hang on, and stays critical. Filing both under one critical id made
+  // "arrived out of order" read exactly like "never arrived".
+  if (!facts.createdSeen) {
+    collector.fail('B-CREATED-EVENT-MISSING', 'no response.created event arrived', `events=[${facts.types.join(', ')}]`, {
+      expected: 'a response.created event somewhere in the stream',
+    });
+    collector.skip('B-FIRST-EVENT-CREATED', 'no response.created event arrived, so which frame came first is not applicable');
+  } else {
+    collector.pass('B-CREATED-EVENT-MISSING', 'response.created arrived');
+    collector.expect('B-FIRST-EVENT-CREATED', facts.firstType === 'response.created', 'the first event is response.created', `the first event is ${String(facts.firstType)} (response.created arrived later)`, `frames=${frames.length}`);
+  }
   collector.expect('B-AT-LEAST-ONE-OUTPUT-ITEM', facts.outputItemAddedCount > 0, `output_item.added x${facts.outputItemAddedCount}`, 'no response.output_item.added event was emitted', `items=[${facts.outputItemTypes.join(', ')}]`);
 
   const terminalEvidence = facts.terminal ? `terminal=${facts.terminal.type}${facts.terminal.errorMessage ? ` (${truncateForEvidence(facts.terminal.errorMessage, 90)})` : ''}` : 'no terminal event';
@@ -646,7 +660,9 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   const noEventField = issues.filter((issue) => issue.kind === 'no-event-field');
   // `B-FIRST-EVENT-CREATED` asks whether the first frame is response.created;
   // whether frames carry an `event:` field at all is a different question, so it
-  // gets its own id (BUGHUNT B1's id-reuse case).
+  // gets its own id (BUGHUNT B1's id-reuse case). Its sibling
+  // `B-CREATED-EVENT-MISSING` answers the other half of the same question — is
+  // the event present at all — and that half is the critical one.
   if (noEventField.length > 0) collector.warn('B-EVENT-NAME-FIELD', `${noEventField.length} frame(s) had data but no event: field`, noEventField[0]?.detail ?? '');
   else collector.pass('B-EVENT-NAME-FIELD', 'every data frame carried an event: field');
 

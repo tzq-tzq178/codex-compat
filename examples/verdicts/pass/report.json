@@ -104,6 +104,7 @@
             "B-HTTP-STATUS",
             "B-CONTENT-TYPE",
             "B-EMPTY-STREAM",
+            "B-CREATED-EVENT-MISSING",
             "B-FIRST-EVENT-CREATED",
             "B-AT-LEAST-ONE-OUTPUT-ITEM",
             "B-TERMINAL-SUCCESS",
@@ -345,10 +346,22 @@
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
+      "id": "B-CREATED-EVENT-MISSING",
+      "scenario": "b",
+      "name": "response.created present",
+      "level": "critical",
+      "status": "pass",
+      "expected": "response.created observed somewhere in the stream",
+      "actual": "response.created arrived",
+      "evidence": "",
+      "httpStatus": 200,
+      "fixId": "F-CHAT-COMPLETIONS-ONLY"
+    },
+    {
       "id": "B-FIRST-EVENT-CREATED",
       "scenario": "b",
       "name": "response.created first",
-      "level": "critical",
+      "level": "warning",
       "status": "pass",
       "expected": "first parsed frame is response.created",
       "actual": "the first event is response.created",
@@ -966,7 +979,7 @@
     "endpointType": "local mock/loopback endpoint over plain HTTP",
     "tested": [
       "a — Non-streaming text (10 assertion(s) over 1 request(s))",
-      "b — Streaming text (23 assertion(s) over 1 request(s))",
+      "b — Streaming text (24 assertion(s) over 1 request(s))",
       "c — Tool call (13 assertion(s) over 1 request(s))",
       "d — Tool round trip (12 assertion(s) over 3 request(s))",
       "e — Error shapes (8 assertion(s) over 1 request(s))"
