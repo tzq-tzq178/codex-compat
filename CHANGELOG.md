@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+### Fixed in the tree after `0.1.5` (unreleased)
+
+- **The strict `get_weather` tool schema was invalid, and the report blamed gateways for it.**
+  `fixtures/scenario-c.json` and `fixtures/scenario-d.json` declared `strict: true` while listing only
+  `city` under `required`, against two declared properties. An upstream rejects a strict tool whose
+  `required` list misses a declared property with `invalid_function_parameters`; the turn then ends in
+  `response.failed`, so scenario `c` reported `NOT-READY` against a gateway that answered everything else
+  correctly. `unit` is required now, the fixtures are regenerated from `scripts/make-fixtures.mjs` (which
+  carries the same fix), and `src/fixtures.ts` refuses a strict tool whose `required` does not cover every
+  declared property — or that requires one it does not declare — while the fixture loads, so the defect
+  cannot reach the wire again. Regression: `tests/fixture-strict.test.ts`.
+
 ## [0.1.5] — 2026-12-19
 
 Published on npm as `codex-compat-cli@0.1.5` (`dist.shasum 8e0e2522fc8ccb80709e48e0d6e05236de980604`) and

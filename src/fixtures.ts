@@ -141,12 +141,62 @@ function validateFixture(input: unknown, path: string, expectedId: ScenarioId): 
   return fixture as FixtureFile;
 }
 
+/**
+ * A tool declared `strict: true` must list every declared property as required,
+ * and must not require a property it does not declare. Upstreams enforce this:
+ * a strict tool whose `required` misses a property is rejected outright with
+ * `invalid_function_parameters`, which ends the turn in `response.failed` and
+ * makes a supported endpoint look unsupported. The rule is checked while loading
+ * so a fixture cannot carry the defect to the wire.
+ */
+function validateStrictToolSchemas(body: Record<string, unknown>, label: string): void {
+  const tools = body.tools;
+  if (tools === undefined) return;
+  if (!Array.isArray(tools)) throw new FixtureError(`${label}: request-body.tools must be an array`);
+  for (const [index, tool] of tools.entries()) {
+    if (typeof tool !== 'object' || tool === null) throw new FixtureError(`${label}: tools[${index}] must be an object`);
+    const candidate = tool as Record<string, unknown>;
+    if (candidate.strict !== true) continue;
+    const name = typeof candidate.name === 'string' ? candidate.name : `tools[${index}]`;
+    const parameters = candidate.parameters;
+    if (typeof parameters !== 'object' || parameters === null) {
+      throw new FixtureError(`${label}: strict tool "${name}" has no parameters object`);
+    }
+    const spec = parameters as Record<string, unknown>;
+    if (spec.type !== undefined && spec.type !== 'object') {
+      throw new FixtureError(`${label}: strict tool "${name}" must declare an object schema, not "${String(spec.type)}"`);
+    }
+    const properties = spec.properties;
+    if (typeof properties !== 'object' || properties === null || Array.isArray(properties)) {
+      throw new FixtureError(`${label}: strict tool "${name}" declares no properties object`);
+    }
+    const declared = Object.keys(properties as Record<string, unknown>);
+    const required = spec.required;
+    if (required !== undefined && !Array.isArray(required)) {
+      throw new FixtureError(`${label}: strict tool "${name}": required must be an array`);
+    }
+    const listed = (required as unknown[] | undefined ?? []).map((value) => String(value));
+    const missing = declared.filter((key) => !listed.includes(key));
+    if (missing.length > 0) {
+      throw new FixtureError(
+        `${label}: strict tool "${name}" must require every declared property; required is missing ${missing.join(', ')}. ` +
+          'An upstream rejects such a tool with invalid_function_parameters, which fails the turn and makes a supported endpoint look unsupported.',
+      );
+    }
+    const undeclared = listed.filter((key) => !declared.includes(key));
+    if (undeclared.length > 0) {
+      throw new FixtureError(`${label}: strict tool "${name}" requires properties it does not declare: ${undeclared.join(', ')}`);
+    }
+  }
+}
+
 function validateTrace(trace: FixtureScenario, label: string): void {
   if (typeof trace.name !== 'string' || !trace.name) throw new FixtureError(`${label}: name is required`);
   if (typeof trace.description !== 'string' || !trace.description) throw new FixtureError(`${label}: description is required`);
   if (typeof trace.stream !== 'boolean') throw new FixtureError(`${label}: stream must be a boolean`);
   const body = trace['request-body'];
   if (typeof body !== 'object' || body === null) throw new FixtureError(`${label}: request-body must be an object`);
+  validateStrictToolSchemas(body as Record<string, unknown>, label);
   if (trace.stream) {
     if (typeof trace['sse-body'] !== 'string' || trace['sse-body'].length === 0) throw new FixtureError(`${label}: a streaming trace needs a non-empty sse-body`);
   } else if (trace['response-body'] === undefined && trace['expect-status'] === undefined) {

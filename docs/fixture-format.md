@@ -41,13 +41,13 @@ keep the file to the fields below instead of relying on that.
 
 | Key | Type | Required | Rule |
 | --- | --- | --- | --- |
-| `name` | string | yes | Non-empty and unique within the file; it appears in evidence lines (`src/fixtures.ts:145`). |
-| `description` | string | yes | Non-empty (`src/fixtures.ts:146`). |
-| `stream` | boolean | yes | Selects the body shape (`src/fixtures.ts:147`). |
-| `request-body` | object | yes | The JSON body sent to the endpoint, verbatim (`src/fixtures.ts:148-149`). |
-| `sse-body` | string | when `stream` | A non-empty SSE transcript (`src/fixtures.ts:151`). It is *not* re-framed by the loader: chunk boundaries in the replay come from `sse-frame-delay-ms`, not from how the string happens to be split. |
+| `name` | string | yes | Non-empty and unique within the file; it appears in evidence lines (`src/fixtures.ts:194`). |
+| `description` | string | yes | Non-empty (`src/fixtures.ts:195`). |
+| `stream` | boolean | yes | Selects the body shape (`src/fixtures.ts:196`). |
+| `request-body` | object | yes | The JSON body sent to the endpoint, verbatim (`src/fixtures.ts:197-198`). |
+| `sse-body` | string | when `stream` | A non-empty SSE transcript (`src/fixtures.ts:201`). It is *not* re-framed by the loader: chunk boundaries in the replay come from `sse-frame-delay-ms`, not from how the string happens to be split. |
 | `response-body` | string | when not `stream` | A non-empty JSON body. |
-| `expect-status` | number | when not `stream` (or either shape) | The status the endpoint is expected to answer with; a mismatch is evidence for `A-HTTP-STATUS` / `E-*` rather than a crash (`src/fixtures.ts:152`). |
+| `expect-status` | number | when not `stream` (or either shape) | The status the endpoint is expected to answer with; a mismatch is evidence for `A-HTTP-STATUS` / `E-*` rather than a crash (`src/fixtures.ts:202`). |
 | `sse-frame-delay-ms` | number | no | Delay between frames in the mock server, defaulting to no delay; used to exercise reordering and buffering shapes. |
 | `modelled-after` | string | no | What documented behaviour the trace imitates. It is free text, but a fixture that cannot name its source has probably invented one. |
 
@@ -59,6 +59,14 @@ keep the file to the fields below instead of relying on that.
 - **Credential-shaped text.** Every trace is scanned, and a fixture that looks like it carries a token,
   key or authorization header is reported (`src/fixtures.ts:99-100`). Fixtures are public; a real
   credential in one is a leak, not a richer test.
+- **Strict tool schemas.** A tool declared `strict: true` must require every property it declares and
+  must not require one it does not declare; the check runs while the fixture loads
+  (`src/fixtures.ts:152-191`, pinned by `tests/fixture-strict.test.ts`). Upstreams enforce the same rule,
+  so a fixture that breaks it makes a *supported* gateway look unsupported: the tool is rejected with
+  `invalid_function_parameters`, the turn ends in `response.failed`, and the report blames the endpoint
+  for the fixture's mistake. That is why the rule is a load-time refusal rather than a warning — the
+  bundled `get_weather` tool shipped with `required: ["city"]` against two declared properties until
+  `0.1.6` and cost exactly that failure on a real gateway.
 - **A missing file is loud.** `FixtureStore.resolveDir` looks in `./fixtures`, `../fixtures`,
   `../../fixtures` and `<cwd>/fixtures` (`src/fixtures.ts:40`) so the built CLI finds them next to
   itself; if none of them answers, loading the scenario throws instead of replaying an empty transcript.

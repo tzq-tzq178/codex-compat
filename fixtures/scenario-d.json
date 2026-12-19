@@ -40,7 +40,8 @@
                 }
               },
               "required": [
-                "city"
+                "city",
+                "unit"
               ],
               "additionalProperties": false
             },

@@ -70,7 +70,7 @@ Fixtures are hand-crafted transcripts, not recordings: `fixtures/scenario-a.json
 (streaming).
 
 `FixtureStore` locates the directory, parses each file and validates it strictly
-(`src/fixtures.ts:29-77`, `122-155`). A fixture whose declared `fixture-version` does not match
+(`src/fixtures.ts:29-77`, `122-205`). A fixture whose declared `fixture-version` does not match
 `FIXTURE_SCHEMA_VERSION` is refused rather than interpreted, "because a stale transcript produces a
 confidently wrong verdict" (`src/fixtures.ts:11-14`). `integrityReport()` adds the namespace rules
 described in [adding-a-scenario.md](adding-a-scenario.md).

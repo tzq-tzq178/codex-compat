@@ -66,7 +66,9 @@ const WEATHER_TOOL = {
   parameters: {
     type: 'object',
     properties: { city: { type: 'string' }, unit: { type: 'string', enum: ['celsius', 'fahrenheit'] } },
-    required: ['city'],
+    // `strict: true` means every declared property must also be required, or the
+    // upstream rejects the whole tool with invalid_function_parameters.
+    required: ['city', 'unit'],
     additionalProperties: false,
   },
   strict: true,

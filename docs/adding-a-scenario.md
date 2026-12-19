@@ -48,7 +48,7 @@ One trace (`FixtureScenario`, `src/types.ts:125-141`):
 | `sse-body`, `sse-frame-delay-ms` | for streaming | the raw SSE transcript (non-empty); delay between frames on the mock server |
 | `expect-status`, `modelled-after` | no | expected status for the happy path (lets a non-streaming trace omit `response-body`); which documented shape the trace mirrors |
 
-`validateFixture` / `validateTrace` (`src/fixtures.ts:122-155`) reject a non-object top level, a wrong
+`validateFixture` / `validateTrace` (`src/fixtures.ts:122-205`) reject a non-object top level, a wrong
 `fixture-version`, a `scenario` that does not match the file, an empty `traces` array, a duplicate trace
 name, a missing `name` or `description`, a non-boolean `stream`, a non-object `request-body`, a
 streaming trace without a non-empty `sse-body`, and a non-streaming trace with neither `response-body`
