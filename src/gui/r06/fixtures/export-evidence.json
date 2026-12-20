@@ -1,44 +1,84 @@
 {
-  "generatedAt": "2026-12-20T07:24:00.000Z",
-  "source": "rec2sop 检出 30387ed（fix(audit): rollback failed reruns, persist pre-redaction, guard preview race, paginate PDF）+ tests/test_audit_fix_20261219.py 于 2026-12-20 本机实跑 8 passed in 2.57s（工作树未变）；四种格式于 2026-12-20 07:24 在本机对 mock SOP 的副本（run/mock-out → run/a4-src）逐个重跑导出（见下表「本版已复核」行），源副本导出前后均为 22 文件 / 788,090 字节",
+  "generatedAt": "2026-12-20T08:04:00.000Z",
+  "source": "rec2sop 检出 30387ed（fix(audit): rollback failed reruns, persist pre-redaction, guard preview race, paginate PDF）+ tests/test_audit_fix_20261219.py 于 2026-12-20 本机实跑 8 passed in 2.57s（工作树未变）；四种格式先在 CLI 层逐个重跑（07:24），再经本机 GUI 的 /api/r06/export 页面入口逐个重跑（08:03），失败路径与 R-A08 于 08:01–08:03 实跑；源副本导出前后均为 22 文件 / 788,090 字节",
   "formats": [
     {
       "key": "md",
       "label": "Markdown",
       "measured": true,
       "available": true,
-      "basis": "本轮实跑：export --format md exit 0、steps 10 / frames 10、warnings 为空、产出 a4-md.md 2,513 B"
+      "basis": "页面入口实跑（08:03）：HTTP 200、产出 r06-export-3676e6a4/sop.md 2,453 B；CLI 层 07:24 同样 exit 0、steps 10 / frames 10、warnings 为空"
     },
     {
       "key": "zip",
       "label": "ZIP 包",
       "measured": true,
       "available": true,
-      "basis": "本轮实跑：export --format zip exit 0、steps 10 / frames 10、warnings 为空、产出 a4-zip.zip 253,266 B"
+      "basis": "页面入口实跑（08:03）：HTTP 200、产出 r06-export-b58ef9de/sop.zip 253,266 B（压缩包内含时间戳，故逐字节哈希每次不同，体积稳定）"
     },
     {
       "key": "html",
       "label": "HTML",
       "measured": true,
       "available": true,
-      "basis": "本轮实跑：export --format html exit 0、steps 10 / frames 10、warnings 为空、产出 a4-html.html 595,600 B"
+      "basis": "页面入口实跑（08:03）：HTTP 200、产出 r06-export-61077da4/sop.html 595,600 B，哈希与 CLI 层 07:24 的产物一致"
     },
     {
       "key": "pdf",
       "label": "PDF",
       "measured": true,
       "available": true,
-      "basis": "本轮实跑：export --format pdf exit 0、steps 10 / frames 10、warnings 为空、产出 a4-pdf.pdf 695,685 B（分页修复在 30387ed 之上）"
+      "basis": "页面入口实跑（08:03）：HTTP 200、产出 r06-export-4a2b29be/sop.pdf 695,685 B（PDF 内含生成时间，逐字节哈希每次不同；分页修复在 30387ed 之上）"
     }
   ],
   "exports": [
+    {
+      "format": "Markdown（页面导出 sop.md）",
+      "sizeBytes": 2453,
+      "sha256": "9A0FD071D19CB312BDFA3DE15E4F3C342C207F44B8294F908DA1EBBE3BCDB5F1",
+      "when": "2026-12-20 08:03",
+      "phase": "verified",
+      "note": "经 /api/r06/export 页面入口实跑，产出 gui-a4-writable/r06-export-3676e6a4/sop.md"
+    },
+    {
+      "format": "HTML（页面导出 sop.html）",
+      "sizeBytes": 595600,
+      "sha256": "AD5579E9EB2BD498E48D5F23409747AC806899A4DF01FCB1663305476BDDACF1",
+      "when": "2026-12-20 08:03",
+      "phase": "verified",
+      "note": "经 /api/r06/export 页面入口实跑，产出 gui-a4-writable/r06-export-61077da4/sop.html"
+    },
+    {
+      "format": "PDF（页面导出 sop.pdf）",
+      "sizeBytes": 695685,
+      "sha256": "26BCF9DC73707186D2B57C8466BF6F46488BF26ACF560F13556F90C551F54333",
+      "when": "2026-12-20 08:03",
+      "phase": "verified",
+      "note": "经 /api/r06/export 页面入口实跑；PDF 内含时间戳，哈希不逐字节稳定，体积稳定"
+    },
+    {
+      "format": "ZIP（页面导出 sop.zip）",
+      "sizeBytes": 253266,
+      "sha256": "56D51C21EC9B2D32BB6D1A939756AE8849990FFB2658DF5389C0C1D722F0F453",
+      "when": "2026-12-20 08:03",
+      "phase": "verified",
+      "note": "经 /api/r06/export 页面入口实跑；压缩包内含时间戳，哈希不逐字节稳定"
+    },
+    {
+      "format": "Markdown（恢复后再次导出 sop.md）",
+      "sizeBytes": 2453,
+      "sha256": "9A0FD071D19CB312BDFA3DE15E4F3C342C207F44B8294F908DA1EBBE3BCDB5F1",
+      "when": "2026-12-20 08:03",
+      "phase": "verified",
+      "note": "R-A08 恢复写入权限后同一请求成功，哈希与首次导出一致（r06-export-bc1ca72d/sop.md）"
+    },
     {
       "format": "Markdown (a4-md.md)",
       "sizeBytes": 2513,
       "sha256": "CF1FFF7F0A97DA7AE38441FFED5EC5312CCB6B8CF82DD9FEF2C02EF258DD3C1D",
       "when": "2026-12-20 07:24",
       "phase": "verified",
-      "note": "本轮 A4 修订后实跑"
+      "note": "CLI 层实跑（--format md）"
     },
     {
       "format": "ZIP (a4-zip.zip)",
@@ -46,7 +86,7 @@
       "sha256": "B2B10211D83BC848D3FC703BBEF69068E38A1EF20DFB73FC2854EE24D52E948B",
       "when": "2026-12-20 07:24",
       "phase": "verified",
-      "note": "本轮 A4 修订后实跑"
+      "note": "CLI 层实跑（--format zip）"
     },
     {
       "format": "HTML (a4-html.html)",
@@ -54,7 +94,7 @@
       "sha256": "AD5579E9EB2BD498E48D5F23409747AC806899A4DF01FCB1663305476BDDACF1",
       "when": "2026-12-20 07:24",
       "phase": "verified",
-      "note": "本轮 A4 修订后实跑"
+      "note": "CLI 层实跑（--format html）"
     },
     {
       "format": "PDF (a4-pdf.pdf)",
@@ -62,7 +102,7 @@
       "sha256": "82300F7EA49D0D2C8022C732D45C7F5C2757CD6DED6C3503CE299F22631AB3D2",
       "when": "2026-12-20 07:24",
       "phase": "verified",
-      "note": "本轮 A4 修订后实跑（分页修复之上）"
+      "note": "CLI 层实跑（--format pdf，分页修复之上）"
     },
     {
       "format": "Markdown (sop.md)",
@@ -95,6 +135,40 @@
       "when": "2026-12-19 21:45",
       "phase": "baseline",
       "note": "修复前产物"
+    }
+  ],
+  "failures": [
+    {
+      "key": "no-keyframes",
+      "label": "源 SOP 缺少关键帧（frames/ 被删）",
+      "scope": "md / html / pdf / zip 各跑一次（页面入口）",
+      "expected": "导出失败、页面给出原因、源目录不变、不产出文件",
+      "actual": "四种格式均返回失败结果页，页面显示 CLI 原因：error: no keyframes in <path> (intermediates deleted? re-run rec2sop on the recording to regenerate them)；源目录 12 文件 / 456,748 字节前后不变；四次运行各建了一个空输出目录，无产出文件",
+      "evidence": "gui-acceptance/05-R06/evidence/a4-failures/noframes-{md,html,pdf,zip}.html"
+    },
+    {
+      "key": "unwritable-target",
+      "label": "导出目标不可写（R-A08）",
+      "scope": "Markdown（页面入口）",
+      "expected": "导出失败且不报成功；恢复写入权限后同一确认可再次成功导出",
+      "actual": "关闭写入权限后 HTTP 500 + EPERM: operation not permitted, mkdir '…\\r06-export-1255c7ed'（失败可见，无成功假象）；恢复权限后同一请求 HTTP 200，产出 r06-export-bc1ca72d/sop.md 2,453 B；源目录 22 文件 / 788,090 字节前后不变",
+      "evidence": "gui-acceptance/05-R06/evidence/a4-failures/ra08-md-denied.html · ra08-md-recovered.html"
+    },
+    {
+      "key": "cancel-no-export",
+      "label": "未勾选确认（取消）",
+      "scope": "页面导出入口",
+      "expected": "不触发导出",
+      "actual": "HTTP 400，正文：没有勾选确认：未执行导出。源目录与产出目录均无变化",
+      "evidence": "gui-acceptance/05-R06/evidence/a4-success/cancel.html"
+    },
+    {
+      "key": "recovered-after-failure",
+      "label": "失败后的恢复条件",
+      "scope": "Markdown（页面入口）",
+      "expected": "前置条件（源关键帧或目标可写）恢复后，同一确认可再次导出成功",
+      "actual": "R-A08 场景恢复写入权限后导出成功，且产出的 sop.md 哈希与首次成功导出完全一致；no-keyframes 场景在换回完整源目录后可正常导出（07:24 / 08:03 两批成功记录）",
+      "evidence": "gui-acceptance/05-R06/evidence/a4-failures/ra08-md-recovered.html"
     }
   ],
   "recovery": [
@@ -131,8 +205,8 @@
     {
       "key": "ra08-unwritable",
       "label": "目标文件不可写时保留文档与人工修改（R-A08）",
-      "established": null,
-      "basis": "本版没有实跑这一条，未取得证据"
+      "established": true,
+      "basis": "2026-12-20 08:03 页面入口实跑：关闭导出根目录写权限 → HTTP 500 + EPERM（无成功假象）；恢复权限 → HTTP 200 产出 sop.md，哈希与首次导出一致；源目录前后均为 22 文件 / 788,090 字节"
     }
   ],
   "privacy": [

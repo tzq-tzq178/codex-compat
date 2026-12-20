@@ -112,3 +112,37 @@ describe('the R06 view never claims an unchecked format', () => {
     expect(view.privacyDependencyNote).toContain('两项都确立之前');
   });
 });
+
+
+describe('the R06 failure paths are recorded instead of being summarised away', () => {
+  const failure = {
+    key: 'ra08-unwritable',
+    label: '目标不可写（R-A08）',
+    scope: 'Markdown（页面入口）',
+    expected: '导出失败且不报成功',
+    actual: 'HTTP 500 + EPERM: operation not permitted, mkdir',
+    evidence: 'gui-acceptance/05-R06/evidence/a4-failures/ra08-md-denied.html',
+  };
+
+  it('carries the failure rows through to the view', () => {
+    const view = buildR06View({ source: 'rec2sop 30387ed', formats: [], failures: [failure] });
+    expect(view.failures).toHaveLength(1);
+    expect(view.failures[0]!.actual).toContain('EPERM');
+    expect(view.failures[0]!.evidence).toContain('ra08-md-denied.html');
+  });
+
+  it('keeps the unwritable-target fact established once it was really run', () => {
+    const view = buildR06View({
+      source: 'rec2sop 30387ed',
+      formats: [],
+      recovery: [{ key: 'ra08-unwritable', label: '目标文件不可写（R-A08）', established: true, basis: '2026-12-20 08:03 页面入口实跑' }],
+    });
+    expect(view.recovery[0]!.display).toBe('已确立');
+    expect(view.recovery[0]!.state).toBe('ok');
+  });
+
+  it('reports no failure table at all when nothing was run', () => {
+    const view = buildR06View({ source: 'rec2sop 30387ed', formats: [] });
+    expect(view.failures).toHaveLength(0);
+  });
+});

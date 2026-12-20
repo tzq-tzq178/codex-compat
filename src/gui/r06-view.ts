@@ -85,6 +85,18 @@ export interface R06ExportRunner {
   note: string;
 }
 
+export interface R06FailureInput {
+  key: string;
+  label: string;
+  scope: string;
+  expected: string;
+  actual: string;
+  evidence: string;
+}
+
+/** A failure path that was actually run: what was expected, what happened, where the record is. */
+export type R06Failure = R06FailureInput;
+
 export interface R06View {
   generatedAt: string | null;
   source: string;
@@ -102,6 +114,8 @@ export interface R06View {
   /** Why one privacy fact may not be read as the other. */
   privacyDependencyNote: string;
   notDelivered: string[];
+  /** The failure paths that were actually run — expected vs actual, with the evidence file. */
+  failures: R06Failure[];
   empty: boolean;
   emptyNote: string;
 }
@@ -124,6 +138,7 @@ export function buildR06View(input: {
   exportRunner?: R06ExportRunner;
   privacyDependencyNote?: string;
   notDelivered?: string[];
+  failures?: R06FailureInput[];
 }): R06View {
   const formats = input.formats.map((entry) => {
     const availability: R06Availability = !entry.measured
@@ -193,6 +208,14 @@ export function buildR06View(input: {
       input.privacyDependencyNote ??
       '「确认与发送范围绑定」在本版无法确立：R02/R03 是静态边界，没有真实发送发生。即使它成立，也不等于「实际发送内容与声明一致」——两项都确立之前，隐私链路不得被判为通过。',
     notDelivered: input.notDelivered ?? [],
+    failures: (input.failures ?? []).map((entry) => ({
+      key: entry.key,
+      label: entry.label,
+      scope: entry.scope,
+      expected: entry.expected,
+      actual: entry.actual,
+      evidence: entry.evidence,
+    })),
     empty,
     emptyNote: '没有可呈现的导出证据：不显示占位格式，也不推测可用性。',
   };

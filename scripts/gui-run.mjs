@@ -563,9 +563,47 @@ function absorbReport(run) {
       const forScenario = rows.filter((row) => row.scenario === id);
       run.scenarioStatus[id] = forScenario.length === 0 ? 'done' : forScenario.some((row) => row.status === 'fail') ? 'failed' : 'done';
     }
+    // A7 (second round): a real transport failure never reaches stderr — the CLI prints
+    // `note: wrote …` there and records the cause in the report instead, so the cause is read
+    // from the report (verdict + per-scenario skippedReason + failing assertion evidence).
+    const verdict = report.verdict ?? {};
+    const reasons = [];
+    for (const scenario of Array.isArray(report.scenarios) ? report.scenarios : []) {
+      if (typeof scenario?.skippedReason === 'string' && scenario.skippedReason.trim() !== '') {
+        reasons.push(`${scenario.id ?? '?'}：${scenario.skippedReason.trim()}`);
+      }
+    }
+    if (typeof verdict.completenessNote === 'string' && verdict.completenessNote.trim() !== '') reasons.push(verdict.completenessNote.trim());
+    for (const row of rows) {
+      if (row.status === 'fail' && typeof row.evidence === 'string' && row.evidence.trim() !== '') reasons.push(`${row.scenario}/${row.id}：${row.evidence.trim()}`);
+    }
+    run.reportFailure = {
+      level: typeof verdict.level === 'string' ? verdict.level : null,
+      incomplete: verdict.incomplete === true,
+      failedScenarios: Object.entries(run.scenarioStatus)
+        .filter(([, status]) => status === 'failed')
+        .map(([id]) => id),
+      reasons: reasons.slice(0, 4),
+    };
   } catch (error) {
     note(run, `报告存在但无法解析：${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/**
+ * The words for a failure the CLI left in the report rather than on stderr. Only a non-zero
+ * exit reaches this: a run that exited 0 has no failure, whatever the report's counters say.
+ */
+function reportFailureSummary(run) {
+  const failure = run.reportFailure;
+  if (failure === null) return null;
+  const parts = [];
+  if (failure.level !== null) parts.push(`判定 ${failure.level}`);
+  if (failure.incomplete) parts.push('本次运行未完成：部分场景没有执行');
+  if (failure.failedScenarios.length > 0) parts.push(`${failure.failedScenarios.length} 个场景失败（${failure.failedScenarios.join('、')}）`);
+  if (failure.reasons.length > 0) parts.push(`原因：${failure.reasons[0]}`);
+  if (parts.length === 0) return null;
+  return `执行未通过（退出码 ${run.cliExitCode}）：${parts.join('；')}`;
 }
 
 /**
@@ -643,6 +681,12 @@ function spawnRun(run) {
     // A run that exited 0 has no error, whatever the CLI printed on the way out.
     if (run.cliExitCode === 0) run.lastError = null;
     absorbReport(run);
+    // A7: stderr only carried `note:` lines, but a non-zero exit with a report that says the
+    // run never executed is a real failure, and D02 has to be able to show it.
+    if (run.lastError === null && run.cliExitCode !== 0) {
+      const summary = reportFailureSummary(run);
+      if (summary !== null) run.lastError = summary;
+    }
     for (const id of run.selection) {
       if (!run.scenarioStatus[id] || run.scenarioStatus[id] === 'running') run.scenarioStatus[id] = 'done';
     }
@@ -654,7 +698,12 @@ function spawnRun(run) {
       note(run, `进程异常退出（退出码 ${run.cliExitCode}）：${run.lastError ?? '无错误输出'}`);
     } else {
       run.state = 'completed';
-      note(run, `进程正常退出（退出码 ${run.cliExitCode}）：执行结束，是否通过看结果页判定。`);
+      note(
+        run,
+        run.cliExitCode === 1
+          ? '进程退出（退出码 1）：判定未通过（低于 --min-level）；若有场景失败，原因见本页的失败摘要。'
+          : `进程退出（退出码 ${run.cliExitCode}）：执行结束；结论见结果页，退出码只描述判定，不描述进程是否崩溃。`,
+      );
     }
   });
 }
@@ -793,6 +842,7 @@ const server = createServer(async (request, response) => {
         stopRequestedAt: null,
         cliExitCode: null,
         lastError: null,
+        reportFailure: null,
         stderrTail: null,
         startedAt: null,
         endedAt: null,

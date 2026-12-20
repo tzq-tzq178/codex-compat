@@ -25,3 +25,17 @@ open issues, evidence — lives beside the acceptance record in `gui-acceptance/
 ## What this revision does not claim
 
 P0-07 has no source text (the frozen matrix holds six P0 rows); the R-series placement inside this repository still needs a ruling; R05 and D05 stay deferred as frozen; the real send path does not exist yet, so the privacy binding is 未确立 rather than passed. See `99-final/OPEN-ISSUES.md`.
+
+
+## 8. Second round: the four items the re-acceptance returned (A3, A4, A5, A7)
+
+The re-acceptance report (`docs/gui-acceptance.md`, commit `27922b8`, built on `6b7f318`) returned four items. What changed, and how each one is checked:
+
+| Item | What the report found | What changed | How it is checked |
+|---|---|---|---|
+| A3 | Sorting was dead: the page posted `op=move-up` while the runner only knew `op=move`, so every sort answered 400; a rebind naming a frame the document does not have was stored and shown as valid evidence | `src/gui/r04/render.ts` posts `move`; `src/gui/r04-view.ts` refuses a rebind to a frame outside `1..frames` and says so, instead of pointing at another frame | `tests/gui-run.test.ts`: the page carries `value="move"`; `move 3 -> 1` answers 303 and the page drops `未知的编辑操作`; `frame=999` answers with the refusal text and never `画面 999` |
+| A4 | Four formats and the three-line confirmation held, but the failure paths and R-A08 had not been run, so the page said `未提供` | Four formats re-run through the page entry; the missing-keyframes failure run for each format; cancel without confirmation; R-A08 by removing write permission from the export root and restoring it | `gui-acceptance/05-R06/evidence/A4-FAILURE-PATHS.md` plus `a4-success/`, `a4-failures/` and the page itself |
+| A5 | The dossier was incomplete and the status file claimed `COMPLETE` while listing unfinished work; the "three supplementary tests" were called "not named by the report" although the report names them | Status file corrected; open-issues item 10 corrected; a twelfth item records the raw 500 shape; summary, delivery and checkpoint files updated | `gui-acceptance/99-final/*.md`, `90-rollback/CHECKPOINTS.md` |
+| A7 | A real failure still showed `lastError: null` on a run that exited 1; the page said "see the log" | `absorbReport` distils the failure from the run report (level, incompleteness, failed scenarios, reasons) and the exit handler fills `lastError` from it; the D02 page gained a 失败原因 panel and an exit-code note that separates a low verdict from a failed run | `tests/gui-run.test.ts`: a real transport failure asserts `执行未通过` in `lastError`, that it is not a `note:`, and the panel text |
+
+One measurement correction: PDF and ZIP embed generation timestamps, so their bytes are not reproducible — only their sizes are stable. The page and its fixture now say so.

@@ -359,6 +359,16 @@ export class R04Document {
       this.commit(next, `解除第 ${position} 步的证据绑定`, { staleQuality: true });
       return;
     }
+    if (ref !== null && ref.frameIndex !== null) {
+      // A3 (second round): a frame number outside the document's own range is not evidence.
+      // It used to be written as-is and displayed as a valid reference, so a reader saw
+      // "画面 999" beside a document that has ten frames. Refuse it; never silently remap.
+      const available = this.facts.frames;
+      if (available !== null && (ref.frameIndex < 1 || ref.frameIndex > available)) {
+        this.refuse(`画面号 ${ref.frameIndex} 不在本文档的有效画面范围 1..${available}：拒绝写入，也不改指其他画面`);
+        return;
+      }
+    }
     if (!evidenceResolvable(ref)) {
       next[position - 1] = {
         ...target,

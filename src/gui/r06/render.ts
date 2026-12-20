@@ -118,6 +118,22 @@ ${
     <p class="source-line">证据来源：${esc(view.source)} · 生成时间：${esc(view.generatedAt ?? MISSING_TEXT)}</p>
   </header>
 ${formatsSection}
+${
+  view.failures.length === 0
+    ? ''
+    : `  <section class="panel">
+    <h3>实际跑过的失败路径（预期 vs 实际）</h3>
+    <table class="evidence-table">
+      <thead>
+        <tr><th>用例</th><th>范围</th><th>预期</th><th>实际</th><th>证据</th></tr>
+      </thead>
+      <tbody>
+${view.failures.map((entry) => `        <tr><td>${esc(entry.label)}</td><td>${esc(entry.scope)}</td><td>${esc(entry.expected)}</td><td>${esc(entry.actual)}</td><td class="mono">${esc(entry.evidence)}</td></tr>`).join('\n')}
+      </tbody>
+    </table>
+    <p class="note">失败用例不写成通过：只记录这一次真的跑出了什么结果，以及证据文件在哪。</p>
+  </section>`
+}
   <section class="panel">
     <h3>失败恢复与「目标不可写」</h3>
 ${factList(view.recovery, '本版没有留下失败恢复的复核记录。')}

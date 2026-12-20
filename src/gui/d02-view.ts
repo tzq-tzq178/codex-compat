@@ -75,6 +75,8 @@ export interface D02View {
   reportPath: string;
   reportAvailable: boolean;
   exitCodeNote: string;
+  /** A7: what the run failed with, read from the report when stderr carried only a note. */
+  failureSummary: string | null;
   canStop: boolean;
   disconnected: boolean;
 }
@@ -119,7 +121,7 @@ function scenarioNote(status: D02ScenarioStatus): string {
     case 'done':
       return '执行侧已结束该场景；结论见结果页。';
     case 'failed':
-      return '执行侧报告该场景失败；失败阶段与原因见日志。';
+      return '执行侧报告该场景失败；原因见本页的失败摘要（来自运行报告，不靠 stderr 的最后一行）。';
   }
 }
 
@@ -203,13 +205,21 @@ export function buildD02View(snapshot: D02RunSnapshot, options: { connected?: bo
     notes: snapshot.notes,
     reportPath: snapshot.reportPath ?? MISSING_TEXT,
     reportAvailable: snapshot.reportPath !== null,
+    failureSummary: snapshot.lastError,
     exitCodeNote:
       snapshot.cliExitCode === null
         ? '执行侧尚未返回退出码。'
         : snapshot.cliExitCode === 0
           ? '执行侧退出码 0：运行完成且判定不低于 --min-level。'
           : snapshot.cliExitCode === 1
-            ? '执行侧退出码 1：运行结束，但判定低于 --min-level（不代表执行失败）。'
+            ? (() => {
+                const failed = Object.entries(snapshot.scenarioStatus ?? {})
+                  .filter(([, status]) => status === 'failed')
+                  .map(([id]) => id);
+                return failed.length > 0
+                  ? `执行侧退出码 1：${failed.length} 个场景失败（${failed.join('、')}）——这是执行层面的失败，不只是判定偏低。`
+                  : '执行侧退出码 1：判定低于 --min-level；进程本身正常退出，没有崩溃。';
+              })()
             : `执行侧退出码 ${snapshot.cliExitCode}：用法或配置被拒绝。`,
     canStop: snapshot.state === 'pending' || snapshot.state === 'running',
     disconnected: !connected,

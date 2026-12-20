@@ -145,7 +145,7 @@ ${samplePicker}
       <button type="submit">新增</button>
     </form>
     <form class="inline-form" method="post" action="${esc(target)}">
-      <input type="hidden" name="op" value="move-up">
+      <input type="hidden" name="op" value="move">
       <label for="move-from">排序</label>
       <input id="move-from" name="from" type="number" min="1" max="${view.bounds.max}" required>
       <input name="to" type="number" min="1" max="${view.bounds.max}" required>

@@ -253,6 +253,52 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     const edited = await post('/api/r04/op', { op: 'edit', at: '1', title: '审计改写标题', detail: '说明也改过' });
     expect(edited.status).toBe(303);
     expect(await (await fetch(`${base}/r04`)).text()).toContain('审计改写标题');
+
+    // A3 (second round): the sort form must post the op the server answers to. It used to post
+    // `move-up` while the server handled `move`, so every sort from the page was a 400.
+    const beforeSort = await (await fetch(`${base}/r04`)).text();
+    expect(beforeSort).toContain('<input type="hidden" name="op" value="move">');
+    const sorted = await post('/api/r04/op', { op: 'move', from: '3', to: '1' });
+    expect(sorted.status).toBe(303);
+    const afterSort = await (await fetch(`${base}/r04`)).text();
+    expect(afterSort).not.toContain('未知的编辑操作');
+    expect(afterSort).not.toBe(beforeSort);
+
+    // A3 (second round): a frame number outside the document's range is refused, never shown
+    // as if it were a real reference.
+    const outOfRange = await post('/api/r04/op', { op: 'rebind', at: '2', frame: '999', frame_id: 'frame_nope' });
+    expect(outOfRange.status).toBe(303);
+    const afterBadRebind = await (await fetch(`${base}/r04`)).text();
+    expect(afterBadRebind).toContain('不在本文档的有效画面范围');
+    expect(afterBadRebind).not.toContain('画面 999');
+  });
+
+  it('keeps the cause a transport failure left in the report, which stderr never carried', async () => {
+    // A7 (second round): with a dead endpoint and an unset key environment the CLI exits 1,
+    // prints only `note: wrote …` on stderr and records the cause in the report. Before this
+    // round `lastError` stayed null, so D02 showed no reason for five failed scenarios.
+    const check = await precheck({
+      mode: 'real',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      apiKeyEnv: 'A7_UNSET_KEY_X',
+      allowPrivate: 'on',
+      runId: 'arealfail',
+    });
+    expect(check.ready).toBe(true);
+    const started = await post('/run', { runId: 'arealfail' });
+    expect(started.status).toBe(303);
+
+    const finished = await waitForTerminal('arealfail');
+    expect(finished.cliExitCode).toBe(1);
+    const error = String(finished.lastError);
+    expect(error.length).toBeGreaterThan(0);
+    expect(error).toContain('执行未通过');
+    expect(error).not.toMatch(/^note:/);
+    expect(String(finished.stderrTail)).toMatch(/note:/);
+
+    const page = await (await fetch(`${base}/run/arealfail`)).text();
+    expect(page).toContain('失败原因');
+    expect(page).toContain('执行层面的失败');
   });
 });
 

@@ -127,7 +127,12 @@ ${disconnected}
       ${recovery}
   </ul>
 </section>
-<section class="panel">
+${view.failureSummary === null ? '' : `<section class="panel">
+  <h3>失败原因</h3>
+  <p class="note">${esc(view.failureSummary)}</p>
+  <p class="note">这条摘要来自执行侧吸入的运行报告（判定等级、未完成标记、场景 skippedReason 与失败断言），不是 stderr 的最后一行；成功运行不显示本段。</p>
+</section>
+`}<section class="panel">
   <h3>生命周期日志</h3>
   ${timeline}
 </section>
