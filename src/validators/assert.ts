@@ -63,6 +63,22 @@ export class AssertionCollector {
      * never spoke.
      */
     if (override?.failureKind !== undefined) result.failureKind = override.failureKind;
+    /*
+     * R1: the body facts travel as a pair, exactly like the status above. They
+     * were the one override the collector accepted and then dropped on the
+     * floor: scenario d's three-request legs pass both on the row they write
+     * when a continuation request fails, and the row reached the JSON with
+     * neither — so "the read died after 64 bytes" and "no body was read at all"
+     * printed the same document, and the count survived only in the evidence
+     * text. The pair is written only when the byte count is known (a row with no
+     * capture answers neither question), and the flag is written as an explicit
+     * `false` rather than omitted, so "read, and it finished" stays readable as
+     * such instead of looking like a missing answer.
+     */
+    if (override?.responseBodyBytes !== undefined) {
+      result.responseBodyBytes = override.responseBodyBytes;
+      result.responseBodyIncomplete = override.responseBodyIncomplete === true;
+    }
     return result;
   }
 

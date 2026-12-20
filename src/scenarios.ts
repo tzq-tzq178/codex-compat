@@ -362,12 +362,31 @@ function statusGate(collector: AssertionCollector, id: ScenarioId, capture: Http
   );
 }
 
+/**
+ * Applies one leg's capture facts to every row that leg produced (O-A).
+ *
+ * Tagging cannot happen when the headers arrive: the gate's own
+ * `D-HTTP-STATUS` row, and every assertion written below it for the next leg,
+ * do not exist yet at that point. Those rows therefore reached the report with
+ * no status and no byte count while the same facts sat in their evidence text —
+ * the document said nothing and the prose said everything, which is the reading
+ * P1 exists to remove. Each leg is tagged once, after it has finished.
+ *
+ * A capture with no HTTP response passes `null` for the status, which
+ * `tagHttpStatus` treats as "no answer arrived" rather than as a status to
+ * invent; the byte facts are still its own (see `tagResponseBody` for why a
+ * fetch that never read a body is not marked incomplete).
+ */
+function tagLegRows(collector: AssertionCollector, from: number, capture: HttpCapture): void {
+  collector.tagHttpStatus(from, capture.status ?? null);
+  collector.tagResponseBody(from, capture);
+}
+
 /*
  * Ids a scenario asserts about its own parser or its own report rather than
  * about a response body. A failed status gate must leave them alone: they stay
  * true, and skipping them would contradict the pass the scenario still records.
- */
-const BODY_INDEPENDENT_IDS: readonly CheckId[] = ['B-HEARTBEAT-TOLERATED', 'C-PROTOCOL-VS-EXECUTION', 'D-NO-FALSE-GLOBAL-FAILURE'];
+ */const BODY_INDEPENDENT_IDS: readonly CheckId[] = ['B-HEARTBEAT-TOLERATED', 'C-PROTOCOL-VS-EXECUTION', 'D-NO-FALSE-GLOBAL-FAILURE'];
 
 /** Every assertion id a scenario owns, minus its status precondition. */
 function contentIdsOf(id: ScenarioId): CheckId[] {
@@ -1038,8 +1057,6 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   // Leg 1: produce the tool call. Both continuation styles branch from it.
   const beforeLeg1 = collector.all.length;
   const leg1 = await postStream(context, firstLeg, 'scenario-d/first-leg');
-  collector.tagHttpStatus(beforeLeg1, leg1.status);
-  collector.tagResponseBody(beforeLeg1, leg1);
   if (!statusGate(collector, 'd', leg1, 'scenario-d/first-leg')) {
     /*
      * There is no body to link a continuation to. Sending the fixture's
@@ -1064,6 +1081,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
     modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
     modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
+    tagLegRows(collector, beforeLeg1, leg1);
     return finish('d', definition.title, collector, started, context, modes);
   }
   const leg1Facts = analyzeStream(leg1.frames ?? []);
@@ -1081,8 +1099,15 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
      */
     modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
     modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
+    tagLegRows(collector, beforeLeg1, leg1);
     return finish('d', definition.title, collector, started, context, modes);
   }
+  /*
+   * The first leg finished and handed over ids, so it is graded on its own
+   * facts from here on: every row it produced is tagged once, before any
+   * continuation leg appends rows of its own.
+   */
+  tagLegRows(collector, beforeLeg1, leg1);
   /*
    * The ids the continuation legs must carry.
    *
@@ -1105,10 +1130,16 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       collector.skip(id, 'the first leg returned no response id, so previous_response_id could not be linked to a real response', 'unverified');
     }
   } else {
+    /*
+     * O-A: this leg's capture, tagged once the leg has finished rather than
+     * where the headers arrive. The gate writes `D-HTTP-STATUS` inside the call
+     * below, so a tag applied before it would leave that row — the one that
+     * carries the status — without a status in the report.
+     */
+    let streamingCapture: HttpCapture | undefined;
     try {
       const capture = await postStream(context, streaming, 'scenario-d/streaming-stateful', { callId, itemId, previousResponseId: responseId });
-      collector.tagHttpStatus(beforeStreaming, capture.status);
-      collector.tagResponseBody(beforeStreaming, capture);
+      streamingCapture = capture;
       if (!statusGate(collector, 'd', capture, 'scenario-d/streaming-stateful')) {
         /*
          * This branch is only reached after a healthy first leg handed over a
@@ -1160,6 +1191,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       const reason = describeRunnerError(error);
       const facts = failureFactsOf(error);
       if (facts.capture) context.captures.push(facts.capture);
+      streamingCapture = facts.capture;
       /*
        * P0-2: a leg that threw keeps its execution facts. The row used to be
        * written with the reason text alone, so this leg's failure carried no
@@ -1174,16 +1206,18 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       });
       collector.tagHttpStatus(beforeStreaming, facts.httpStatus ?? null);
     }
+    if (streamingCapture) tagLegRows(collector, beforeStreaming, streamingCapture);
   }
   const streamingRun = slice(collector, beforeStreaming);
   modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: modeStatus(streamingRun), assertionIds: streamingRun.ids });
 
   // Style 2: stateless replay of the full input array.
   const beforeStateless = collector.all.length;
+  // O-A: same rule as the streaming leg — tag this leg's rows once it has finished.
+  let statelessCapture: HttpCapture | undefined;
   try {
     const capture = await postStream(context, stateless, 'scenario-d/stateless', { callId, itemId });
-    collector.tagHttpStatus(beforeStateless, capture.status);
-    collector.tagResponseBody(beforeStateless, capture);
+    statelessCapture = capture;
     if (!statusGate(collector, 'd', capture, 'scenario-d/stateless')) {
       skipUnverified(collector, D_STATELESS_LEG_IDS, 'scenario-d/stateless: the status precondition failed, so this leg was not graded');
     } else {
@@ -1212,6 +1246,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     const reason = describeRunnerError(error);
     const facts = failureFactsOf(error);
     if (facts.capture) context.captures.push(facts.capture);
+    statelessCapture = facts.capture;
     // Same rule as the stateful leg: the row keeps the execution facts.
     collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason, {
       ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
@@ -1222,6 +1257,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     });
     collector.tagHttpStatus(beforeStateless, facts.httpStatus ?? null);
   }
+  if (statelessCapture) tagLegRows(collector, beforeStateless, statelessCapture);
   const statelessRun = slice(collector, beforeStateless);
   modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: modeStatus(statelessRun), assertionIds: statelessRun.ids });
 
