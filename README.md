@@ -211,10 +211,10 @@ queue. The evidence a reader sees is therefore the defect under test, not that p
 to match.
 
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 36 entries, about 674 kB packed and 2.39 MB unpacked at the time of
-writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
-figures; as of 2026-12-21 it printed `36 entries, 690214 bytes packed, 2510578 bytes unpacked`), source maps included
-(they are most of that size, and a diagnostic tool's findings should stay auditable). A
+`docs/*.md` and the root documents — 36 entries, roughly 0.7 MB packed and 2.4 MB unpacked, source maps included
+(they are most of that size, and a diagnostic tool's findings should stay auditable). Byte counts are not written
+down here on purpose: they move whenever a shipped document changes, so this page would be stale the next time it
+is edited — `npm run check:pack` prints them for the tree in front of you. A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
 

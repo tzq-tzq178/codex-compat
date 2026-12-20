@@ -150,9 +150,9 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
 这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 36 个条目，打包约 674 kB、解包约 2.39 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
-会打印当前值，2026-12-21 打的是 `36 entries, 690214 bytes packed, 2510578 bytes unpacked`；其中大半是
-source map —— 故意保留：一个诊断工具的结论本该可审计）。
+一共 36 个条目，打包约 0.7 MB、解包约 2.4 MB（其中大半是 source map —— 故意保留：一个诊断工具的结论本该可审计）。
+精确字节这里故意不写：任一发布页面一改它就变，写了这一页下次改动就成了错值；当前数字由 `npm run check:pack`
+对着你手上这棵树打印。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
 
