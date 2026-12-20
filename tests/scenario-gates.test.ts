@@ -226,7 +226,9 @@ describe('scenario terminal gate', () => {
     // recorded, and how a 400 on the streaming path stayed RESPONSES-COMPATIBLE).
     const streaming = assertion(result, 'D-STATEFUL-CONTINUE');
     expect(streaming?.status).toBe('fail');
-    expect(streaming?.level).toBe('critical');
+    // P2-2: a refused continuation style is a warning; the leg is still graded as a
+    // rejection, and the run is held by D-AT-LEAST-ONE-CONTINUATION when no style works.
+    expect(streaming?.level).toBe('warning');
     expect(streaming?.actual).toContain('500');
     expect(streaming?.evidence).toContain('HTTP 500');
 
@@ -304,16 +306,21 @@ describe('continuation legs are reported inside the scenario', () => {
     const result = await runScenario('d', tracesOf('scenario-d.json'), contextFor('d', gateway.url));
 
     const row = mode(result, 'd/streaming-stateful');
-    expect(row?.status).toBe('fail');
+    // P2-2: nothing critical failed on this leg (both requests were answered 2xx), so
+    // the leg's own verdict word is "warn" while the scenario stays graded.
+    expect(row?.status).toBe('warn');
     expect(row?.assertionIds).toContain('D-STATEFUL-CONTINUE');
 
     const streaming = assertion(result, 'D-STATEFUL-CONTINUE');
     expect(streaming?.status).toBe('fail');
-    expect(streaming?.level).toBe('critical');
+    // P2-2: one refused continuation style is a warning; the leg still fails the
+    // scenario through the critical D-HTTP-STATUS check above.
+    expect(streaming?.level).toBe('warning');
 
     // The terminal state held, so the failure is about the leg, not the stream.
     expect(assertion(result, 'D-TERMINAL-STATE')?.status).toBe('pass');
-    expect(result.status).toBe('fail');
+    // P2-2: with only a warning-level check failing, the scenario is not a failure.
+    expect(result.status).toBe('pass');
   });
 });
 

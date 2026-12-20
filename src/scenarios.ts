@@ -235,6 +235,15 @@ function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
     actual: `${error.kind}: ${error.message}`,
     evidence: error.capture ? `${error.capture.url} (${error.capture.durationMs}ms)` : '',
     fixId: definition.fixId,
+    /*
+     * P0-1.1 (root-cause order): the runner throws the capture away when a request
+     * fails, so a gateway that answered 401 and then dropped the connection left
+     * this row with no status at all — and the CLI had to search the text for
+     * "HTTP 401" to notice. The status is carried through when the capture has
+     * one, and left absent when no HTTP response arrived, because "no response"
+     * is a fact, not a status to invent.
+     */
+    ...(error.capture && typeof error.capture.status === 'number' ? { httpStatus: error.capture.status } : {}),
   };
 }
 
@@ -341,13 +350,16 @@ function slice(collector: AssertionCollector, from: number): { failed: boolean; 
   return {
     failed: produced.some((result) => result.status === 'fail' && result.level === 'critical'),
     // A warning-level failure is not a pass either. Scenario d's continuation
-    // styles are warnings, so a leg whose style was merely "not supported" must
-    // not read as PASS while the report lists a failure for that same leg.
+    // styles are warnings, so a leg whose style was merely "not supported" must    // not read as PASS while the report lists a failure for that same leg.
     warned: produced.some((result) => result.status === 'warn' || (result.status === 'fail' && result.level === 'warning')),
     // A sub-run that evaluated nothing is not a pass: for scenario d that means
     // the continuation could not be linked to a real first leg, and a `pass` row
     // would claim the style worked.
-    skipped: produced.length > 0 && produced.every((result) => result.status === 'skip'),
+    // P2-1 (root-cause order): a leg that produced no row at all used to read as
+    // `pass`, because "every row is a skip" is vacuously true of an empty list and
+    // the guard was written `produced.length > 0 && …`. A leg nothing was recorded
+    // for is `skip`: it was not verified, and it was not shown to pass either.
+    skipped: produced.length === 0 || produced.every((result) => result.status === 'skip'),
     ids: produced.map((result) => result.id),
   };
 }

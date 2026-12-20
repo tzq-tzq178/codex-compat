@@ -71,10 +71,10 @@ describe('assertion registry', () => {
         const critical = entries.filter(([, entry]) => entry.level === 'critical');
         // docs/assertion-policy.md publishes this split; a drift here means the
         // published policy no longer describes the tool. The streaming
-        // continuation id moved into this half in 0.1.5; `B-CREATED-EVENT-MISSING`
-        // joined it in 0.1.6 while `B-FIRST-EVENT-CREATED` moved the other way.
-        expect(critical).toHaveLength(33);
-        expect(entries.length - critical.length).toBe(32);
+        // continuation id moved into the warning half in 0.1.7 (P2-2) after 0.1.5
+        // had put it here; `B-CREATED-EVENT-MISSING` joined the critical half in 0.1.6.
+        expect(critical).toHaveLength(32);
+        expect(entries.length - critical.length).toBe(33);
         for (const [id, entry] of entries) {
             expect(id, id).toMatch(/^[A-F]-[A-Z0-9-]+$/);
             expect(entry.id, id).toBe(id);

@@ -118,8 +118,8 @@ from `TRANSPORT_FAILURE_IDS`, not maintained by hand.
 
 ## What it checks
 
-The registry defines **65 assertion ids** (33 `critical`, 32 `warning`); a healthy run reports **64 of them**
-(32 `critical`, 32 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+The registry defines **65 assertion ids** (32 `critical`, 33 `warning`); a healthy run reports **64 of them**
+(31 `critical`, 33 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
 it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
 duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
 arrives at all. So the passing mock

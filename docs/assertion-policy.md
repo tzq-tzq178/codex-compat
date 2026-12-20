@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 65 ids: 33 `critical` and 32 `warning`. The two tables at the end of
+aspirational. The registry holds 65 ids: 32 `critical` and 33 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -133,15 +133,15 @@ exercised; no tool was executed by a model". It exists so a PASS here can never 
 `D-...` assertions describe the two ways a client can feed a tool result back, and they are reported
 independently:
 
-- `D-STATEFUL-CONTINUE` (**critical**), `D-STATEFUL-CONSUMES-TOOL-OUTPUT`,
+- `D-STATEFUL-CONTINUE` (**warning**), `D-STATEFUL-CONSUMES-TOOL-OUTPUT`,
   `D-STATEFUL-PREVIOUS-ID-ECHOED`: the streaming `previous_response_id` style — the leg carries
   `previous_response_id` plus the `function_call_output` on a stream, which is the shape Codex itself
-  sends. A refusal here is a refusal of the tool round trip, so `D-STATEFUL-CONTINUE` is critical and a
-  passing stateless replay does not average it away.
+  sends. Either leg failing is a warning (P2-2): the two legs are alternative paths, so a gateway that
+  serves one of them is not declared broken, and the aggregate id below carries the critical weight.
 - `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`: the style that replays the whole `input` array.
-- `D-AT-LEAST-ONE-CONTINUATION`: "at least one continuation style works", expected as "stateful OR
-  stateless continuation passes" (`src/validators/registry.ts:429-435`). It reports whether *any* style
-  worked; it never cancels a critical failure recorded against one of them.
+- `D-AT-LEAST-ONE-CONTINUATION` (**critical**): "at least one continuation style works", expected as
+  "stateful OR stateless continuation passes" (`src/validators/registry.ts:429-435`). It carries the
+  critical weight for the continuation path as a whole, so it fails only when no style works at all.
 - `D-NO-FALSE-GLOBAL-FAILURE`: the self-check assertion, critical, statement "A failure of one
   continuation mode is not generalised into 'all tool workflows are broken'", expected "per-mode
   results reported separately" (`src/validators/registry.ts:436-442`).
@@ -228,7 +228,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 ## Registry
 
-`critical` (33):
+`critical` (32):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -259,17 +259,17 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
 | `D-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
-| `D-STATEFUL-CONTINUE` | 2xx on the streaming continuation leg, and a second assistant answer | `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
 | `B-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `C-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (32):
+`warning` (33):
 
 | Id | Expected |
 | --- | --- |
+| `D-STATEFUL-CONTINUE` | 2xx on the streaming continuation leg, and a second assistant answer |
 | `A-RESPONSE-FIELDS` | `model` and `created_at` present |
 | `A-TEXT-NONTRAILING-WHITESPACE-OK` | at least one non-whitespace character |
 | `A-EMPTY-OUTPUT` | empty output produces a warning, not a critical failure |

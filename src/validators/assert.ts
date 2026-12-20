@@ -36,6 +36,13 @@ export class AssertionCollector {
     const fixId = override?.fixId ?? def.fixId;
     if (fixId) result.fixId = fixId;
     if (override?.skipKind) result.skipKind = override.skipKind;
+    /*
+     * P0-1.2 (root-cause order): a synthetic row is built by hand from a capture
+     * that threw, and the status it carries is the one fact that says whether an
+     * HTTP response arrived at all. Dropping it here sent every consumer back to
+     * the wording of `actual` to guess the status, which is what P0-2.4 forbids.
+     */
+    if (override?.httpStatus !== undefined) result.httpStatus = override.httpStatus;
     return result;
   }
 

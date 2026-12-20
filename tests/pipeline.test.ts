@@ -278,7 +278,7 @@ describe('the fail modes each end below the floor with real evidence', () => {
             // The verdict has to explain itself; which explanation it leads with
             // depends on whether anything answered at all.
             expect(envelope.verdict.reasons[0]).toMatch(
-                /the endpoint answered, but the Responses dialect is not fully met:|did not return a usable Responses response|never completed at the transport level|no scenario received a 2xx response/,
+                /the endpoint answered, but the Responses dialect is not fully met:|no HTTP response arrived for the request\(s\) that failed|the endpoint answered the request with a refusal|no HTTP response was recorded in this run|the endpoint failed at the server level|the endpoint refused the credential/,
             );
         });
     }
@@ -289,9 +289,11 @@ describe('the fail modes each end below the floor with real evidence', () => {
         expect(ids).toContain('C-FUNCTION-CALL-ITEM');
     });
 
-    it('fail-http blames the transport instead of the dialect', async () => {
+    it('fail-http names the refusal instead of the dialect', async () => {
         const envelope = JSON.parse(readFileSync(join(workDir, 'fail-http', 'report.json'), 'utf8')) as ReportEnvelope;
-        expect(envelope.verdict.reasons[0]).toContain('the endpoint did not return a usable Responses response');
+        // P0-2: a 404 on the first request is a refusal of the request itself — the
+        // endpoint was reached, and the dialect was never exercised.
+        expect(envelope.verdict.reasons[0]).toContain('the endpoint answered the request with a refusal');
     });
 
     it('fail-streaming-continuation ends at NOT-READY even though the stateless replay works', async () => {
@@ -303,9 +305,12 @@ describe('the fail modes each end below the floor with real evidence', () => {
         // mode pins down: the failure is critical now, and the passing style no longer rescues it.
         const streaming = envelope.assertions.find((assertion) => assertion.id === 'D-STATEFUL-CONTINUE');
         expect(streaming?.status).toBe('fail');
-        expect(streaming?.level).toBe('critical');
+        // P2-2 moved this id to warning level; the mode still lands on NOT-READY because
+        // the critical D-HTTP-STATUS check recorded the 400 on that leg.
+        expect(streaming?.level).toBe('warning');
         expect(streaming?.actual).toContain('400');
-        expect(envelope.verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
+        expect(envelope.verdict.criticalFailures).toContain('D-HTTP-STATUS');
+        expect(envelope.verdict.criticalFailures).not.toContain('D-STATEFUL-CONTINUE');
 
         const stateless = envelope.assertions.find((assertion) => assertion.id === 'D-STATELESS-CONTINUE');
         expect(stateless?.status).toBe('pass');

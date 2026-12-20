@@ -37,7 +37,8 @@ import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { buildDoctorReport, doctorExitCode, formatDoctorReport, resolveDoctorConfigPath } from './doctor/index.js';
 import { checkRegistryIntegrity } from './validators/assert.js';
-import { computeVerdict, verdictRank } from './verdict.js';
+import { computeVerdict, httpFacts, verdictRank } from './verdict.js';
+import type { AssertionResult } from './types.js';
 import type {
   BaselineComparison,
   FixtureScenario,
@@ -357,16 +358,29 @@ async function commandCheck(options: CheckOptions): Promise<number> {
       results.push(result);
       if (!config.quiet) process.stderr.write(`${result.status} (${result.requests} request(s))\n`);
       /*
-       * B1 supplement: a credential that was rejected once will be rejected for every later
-       * scenario too, so the run stops instead of spending the rest of its budget on the same
-       * answer. The scenarios that did not run stay absent from `results` — the completeness
-       * logic then reports the run as partial rather than letting the silence read as a pass.
+       * B1 supplement / P0-3: a credential that was rejected once will be rejected for every
+       * later scenario too, so the run stops instead of spending the rest of its budget on the
+       * same answer. The scenarios that did not run are recorded as **skipped with that reason**
+       * — they used to be left out of `results` entirely, which made the completeness arithmetic
+       * read as "everything ran" and left the reviewer to notice the missing rows.
        */
-      if (result.assertions.some((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)) {
+      const rejected = result.assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403);
+      if (rejected !== undefined) {
+        const remaining = order.slice(order.indexOf(id) + 1);
         warnings.push(
-          `the credential was rejected at scenario ${id}: the run stopped there instead of spending the remaining ` +
-            `${order.length - order.indexOf(id) - 1} scenario(s) on the same answer`,
+          `the credential was rejected at scenario ${id} (HTTP ${rejected.httpStatus}): the run stopped there instead of ` +
+            `spending the remaining ${remaining.length} scenario(s) on the same answer`,
         );
+        for (const later of remaining) {
+          results.push({
+            id: later,
+            title: scenarioDefinition(later).title,
+            status: 'skipped',
+            assertions: [],
+            requests: 0,
+            skippedReason: `the credential was rejected at scenario ${id} (HTTP ${rejected.httpStatus}), so this scenario was not requested`,
+          });
+        }
         break;
       }
     }
@@ -416,14 +430,38 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     if (found !== null) return found;
     return capture.status === 401 || capture.status === 403 ? capture.status : null;
   }, null);
+  /*
+   * P0-2.4: both sources are structured — the status a row carries and the status a
+   * capture recorded — and the regular expression over `actual` is gone. It stood in
+   * for the missing status and could fire on a fixture whose text merely mentioned
+   * 401, which is a fact about the fixture rather than about this endpoint.
+   */
   const authRejected =
     assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)?.httpStatus ??
-    assertions.reduce<number | null>((found, assertion) => {
-      if (found !== null) return found;
-      const match = /\bHTTP (401|403)\b/.exec(`${assertion.actual} ${assertion.evidence}`);
-      return match === null ? null : Number(match[1]);
-    }, null) ??
     captureAuthStatus;
+  /*
+   * P0-2 / P0-2.2: which hints this run may not give, decided once and applied to the rows
+   * themselves so every format inherits the same answer.
+   *
+   * A refused run recommends nothing (B1). A 5xx is an operational failure, so route, base-url
+   * and envelope hints point at the wrong thing (B2). P0-2 adds the third case: when no HTTP
+   * response arrived at all, "the base address does not exist" is not something this tool
+   * established — a missing response is a reachability fact — so the hints that assume a
+   * protocol answer go with it. B2-1 shipped a per-row `fixId` while the document said the
+   * hint was withdrawn, because each renderer decided for itself; suppression therefore
+   * happens here, on the data, in one place.
+   */
+  const suppressedFixIds: string[] =
+    verdict.finalState === 'refused' ||
+    httpFacts(assertions).some((fact) => fact.kind === 'server-error' || fact.kind === 'no-response')
+      ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE-INCONSISTENT']
+      : [];
+  const withoutSuppressedFixId = (row: AssertionResult): AssertionResult => {
+    if (row.fixId === undefined || !suppressedFixIds.includes(row.fixId)) return row;
+    const copy: AssertionResult = { ...row };
+    delete copy.fixId;
+    return copy;
+  };
   if (authRejected !== null) {
     /*
      * B1: an auth rejection is not a finding. The report used to print `VERDICT NOT-READY` and
@@ -483,24 +521,20 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     mode: mockMode ? 'mock' : 'live',
     verdict,
     scenarios: results,
-    assertions,
+    assertions: suppressedFixIds.length === 0 ? assertions : assertions.map(withoutSuppressedFixId),
     /*
      * Scope-2 / B2: a 5xx is an operational failure. Advice about mounting the Responses route,
      * normalising the base URL or the error envelope points the operator at the wrong thing when
      * the endpoint (or its upstream) simply failed, so those hints are withheld whenever a 5xx came
      * back. B1 goes further: a refused run recommends nothing at all, because every hint is derived
-     * from a judgement this run did not reach.
+     * from a judgement this run did not reach. P0-2.2 adds "no HTTP response arrived": reachability
+     * is not a protocol finding either, so the same hints are withheld. The list itself is built
+     * once, above, from the structured facts.
      */
     fixes:
       verdict.finalState === 'refused'
         ? []
-        : fixesForFailures(
-            failedIds,
-            [],
-            assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500)
-              ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE-INCONSISTENT']
-              : [],
-          ),
+        : fixesForFailures(failedIds, [], suppressedFixIds),
     scope,
     counters: {
       requests: runner.stats.requests,

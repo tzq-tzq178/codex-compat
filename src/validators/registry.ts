@@ -460,7 +460,14 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
   'D-STATEFUL-CONTINUE': {
     id: 'D-STATEFUL-CONTINUE',
     name: 'streaming previous_response_id continuation',
-    level: 'critical',
+    /*
+     * P2-2 (root-cause order): the streaming and the stateless continuation are two
+     * ways to do the same thing — a session that keeps a tool round trip alive.
+     * Whichever one of them an endpoint supports is enough, so neither leg carries
+     * the critical weight; `D-AT-LEAST-ONE-CONTINUATION` does, and it fails only
+     * when both are refused. A leg that fails is still reported, in its own mode.
+     */
+    level: 'warning',
     statement: 'The streaming continuation leg — the same stream shape Codex itself sends — carries `previous_response_id` plus the `function_call_output` and is accepted with a second turn.',
     expected: '2xx on the streaming continuation leg, and a second assistant answer',
     fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',

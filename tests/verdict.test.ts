@@ -91,7 +91,9 @@ describe('the verdict ladder', () => {
       mock: false,
     });
     expect(verdict.level).toBe('NOT-READY');
-    expect(verdict.reasons[0]).toBe('the endpoint did not return a usable Responses response to the basic request:');
+    // P0-2: the headline comes from the HTTP facts, not from the sentence "the endpoint
+    // did not answer with a usable response" — no status was recorded at all here.
+    expect(verdict.reasons[0]).toBe('no HTTP response arrived for the request(s) that failed, so the endpoint was not reached:');
   });
 
   it('gives a transport failure its own headline instead of blaming the dialect', () => {
@@ -101,7 +103,7 @@ describe('the verdict ladder', () => {
       mock: false,
     });
     expect(verdict.level).toBe('NOT-READY');
-    expect(verdict.reasons[0]).toBe('the request never completed at the transport level:');
+    expect(verdict.reasons[0]).toBe('no HTTP response was recorded in this run, so the dialect could not be exercised at all');
   });
 
   it('fails closed when the run emitted an id the registry does not declare', () => {
@@ -127,7 +129,7 @@ describe('the verdict ladder', () => {
   it('says so instead of over-claiming when no scenario ever saw a 2xx response', () => {
     const verdict = computeVerdict({ scenarios: allRunning(), assertions: [assertion('A-JSON-ENVELOPE', 'pass')], mock: false });
     expect(verdict.level).toBe('NOT-READY');
-    expect(verdict.reasons[0]).toBe('no scenario received a 2xx response, so the dialect could not be exercised at all');
+    expect(verdict.reasons[0]).toBe('no HTTP response was recorded in this run, so the dialect could not be exercised at all');
   });
 
   it('refuses to conclude anything when no scenario ran', () => {
@@ -327,16 +329,19 @@ function toolRoundTrip(streaming: Status, stateless: Status): { scenarios: Scena
 }
 
 describe('the tool round-trip legs', () => {
-  it('a streaming-continuation failure is critical, and the stateless leg does not mask it', () => {
+  it('a streaming-continuation refusal is a warning, and the open stateless leg carries the run', () => {
     const run = toolRoundTrip('fail', 'pass');
     const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
-    expect(verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
-    expect(verdict.level).toBe('NOT-READY');
+    // P2-2: the two legs are alternative paths, so refusing one of them is a warning;
+    // the aggregate id (D-AT-LEAST-ONE-CONTINUATION) keeps the weight for the case
+    // where no path works at all.
+    expect(verdict.criticalFailures).not.toContain('D-STATEFUL-CONTINUE');
+    expect(verdict.criticalFailures).toEqual([]);
+    expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
     expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
     // The stateless replay still passed, so this is not a global "tool workflows
     // are broken" claim: the failure stays attached to the one leg that was refused.
     expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
-    expect(verdict.reasons.join('\n')).toContain('D-STATEFUL-CONTINUE');
   });
 
   it('a stateless-only failure is not generalised into a global failure', () => {
@@ -347,12 +352,11 @@ describe('the tool round-trip legs', () => {
     expect(computeCoverage(run.scenarios, run.assertions).failed).toBe(1);
   });
 
-  it('both legs failing ends at NOT-READY with the aggregate id as well as the leg id', () => {
+  it('both legs failing ends at NOT-READY with the aggregate id', () => {
     const run = toolRoundTrip('fail', 'fail');
     const verdict = computeVerdict({ scenarios: run.scenarios, assertions: run.assertions, mock: false });
     expect(verdict.level).toBe('NOT-READY');
     expect(verdict.criticalFailures).toContain('D-AT-LEAST-ONE-CONTINUATION');
-    expect(verdict.criticalFailures).toContain('D-STATEFUL-CONTINUE');
     expect(run.scenarios.find((entry) => entry.id === 'd')?.status).toBe('fail');
   });
 });
@@ -363,7 +367,7 @@ describe('the top rung is a claim about what was graded', () => {
       scenarios: allRunning(),
       assertions: [
         answered('A-JSON-ENVELOPE'),
-        assertion('D-STATEFUL-CONTINUE', 'skip', 'critical', {
+        assertion('D-TERMINAL-STATE', 'skip', 'critical', {
           httpStatus: 200,
           skipKind: 'unverified',
           actual: 'the continuation leg was never sent',
@@ -375,7 +379,7 @@ describe('the top rung is a claim about what was graded', () => {
 
     expect(verdict.realCliTested).toBe(true);
     expect(verdict.level).toBe('RESPONSES-COMPATIBLE');
-    expect(verdict.reasons.join('\n')).toContain('D-STATEFUL-CONTINUE');
+    expect(verdict.reasons.join('\n')).toContain('D-TERMINAL-STATE');
     expect(verdict.reasons.join('\n')).toContain('could not be');
   });
 

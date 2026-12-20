@@ -84,19 +84,24 @@ describe('docs/assertion-policy.md keeps its promises', () => {
     }
   });
 
-  it('documents the streaming continuation as critical and the remaining single-style ids as warnings', () => {
+  it('documents the continuation legs as warnings and the aggregate as critical', () => {
     // The single-style assertions used to be critical, which turned "your gateway supports one of the
-    // two continuation styles" into NOT-READY. 0.1.5 moved the streaming continuation back: it is the
-    // shape Codex itself sends, so a refusal there is a refusal of the tool round trip, and a passing
-    // stateless replay must not average it away.
-    const singleStyleWarnings = ['D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO'];
+    // two continuation styles" into NOT-READY. 0.1.5 moved the streaming continuation back to critical;
+    // P2-2 (0.1.7) settled it the other way: the two legs are alternative paths, so either leg failing
+    // is a warning, and the aggregate id carries the critical weight for the case where no path works.
+    const singleStyleWarnings = [
+      'D-STATEFUL-CONTINUE',
+      'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
+      'D-STATELESS-CONTINUE',
+      'D-STATELESS-INPUT-ECHO',
+    ];
     const warnings = idsInTable(registrySection, 'warning');
     for (const id of singleStyleWarnings) {
       expect(CHECK_REGISTRY[id as keyof typeof CHECK_REGISTRY].level).toBe('warning');
       expect(warnings).toContain(id);
     }
-    expect(CHECK_REGISTRY['D-STATEFUL-CONTINUE'].level).toBe('critical');
-    expect(idsInTable(registrySection, 'critical')).toContain('D-STATEFUL-CONTINUE');
+    expect(CHECK_REGISTRY['D-AT-LEAST-ONE-CONTINUATION'].level).toBe('critical');
+    expect(idsInTable(registrySection, 'critical')).toContain('D-AT-LEAST-ONE-CONTINUATION');
     expect(CHECK_REGISTRY['D-AT-LEAST-ONE-CONTINUATION'].level).toBe('critical');
     expect(idsInTable(registrySection, 'critical')).toContain('D-AT-LEAST-ONE-CONTINUATION');
     expect(librarySection).toContain('scope statement, not an accusation');

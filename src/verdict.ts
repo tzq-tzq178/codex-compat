@@ -94,13 +94,66 @@ export interface Coverage {
 }
 
 /**
- * Failure ids that mean "the endpoint did not answer at all", as opposed to
- * "the endpoint answered in the wrong dialect".
+ * What the run established about HTTP, read from structured fields only (P0-2).
  *
- * Both end at NOT-READY. These ids only decide *which* explanation the verdict
- * leads with, so that a transport problem is not reported as a protocol gap.
+ * Three separate decisions used to be guessed: "did anything answer at all?" by
+ * an arithmetic over `httpStatus >= 200`, "was the endpoint unreachable?" by the
+ * two assertion ids a transport failure happened to use, and "was the credential
+ * refused?" by a regular expression over the human-readable `actual` text. All
+ * three could be wrong together, because a synthesised row carried no status
+ * unless the capture brought one — a gateway that answered 401 and then dropped
+ * the connection looked exactly like a request that never arrived.
+ *
+ * A fact is now read from the status a row carries (P0-1 makes that reliable on
+ * every path, including the synthetic ones) plus the row's own id family, and
+ * the verdict's headline explanation is a switch over these facts rather than
+ * over ids or wording. A row that failed with no status is a `no-response`: the
+ * absence is itself the fact, and it is never filled in from text.
  */
-const UNREACHABLE_IDS = new Set(['A-HTTP-STATUS', 'B-CONTENT-TYPE']);
+export type HttpFactKind =
+  | 'no-response'
+  | 'auth-rejected'
+  | 'rate-limited'
+  | 'server-error'
+  | 'body-read-failure'
+  | 'protocol-mismatch'
+  | 'request-refused'
+  | 'unexpected-status';
+
+export interface HttpFact {
+  kind: HttpFactKind;
+  /** The status the row carried; absent only for `no-response`. */
+  status?: number;
+  /** The row the fact was read from. */
+  id: string;
+}
+
+/** Row ids whose failure, under a 2xx status, means the body could not be read. */
+const BODY_READ_IDS = new Set(['B-EMPTY-STREAM', 'B-DELTA-ASSEMBLY', 'B-TRUNCATED-STREAM', 'B-MULTI-BYTE-UTF8']);
+
+export function httpFacts(assertions: AssertionResult[]): HttpFact[] {
+  const facts: HttpFact[] = [];
+  for (const result of assertions) {
+    // P0-2: only failing rows describe the failure. A warning-level row without a
+    // status must not become the headline for a run whose critical check did answer.
+    if (result.status !== 'fail') continue;
+    const status = result.httpStatus;
+    if (typeof status !== 'number') {
+      // No status on the row means no HTTP response arrived for that exchange.
+      // A skipped row is not a fact about the endpoint, so it is left out.
+      if (result.status === 'fail' || result.status === 'warn') facts.push({ kind: 'no-response', id: result.id });
+      continue;
+    }
+    if (status === 401 || status === 403) facts.push({ kind: 'auth-rejected', status, id: result.id });
+    else if (status === 429) facts.push({ kind: 'rate-limited', status, id: result.id });
+    else if (status >= 500) facts.push({ kind: 'server-error', status, id: result.id });
+    else if (status >= 200 && status < 300) {
+      facts.push({ kind: BODY_READ_IDS.has(result.id) ? 'body-read-failure' : 'protocol-mismatch', status, id: result.id });
+    } else if (status >= 400) facts.push({ kind: 'request-refused', status, id: result.id });
+    else facts.push({ kind: 'unexpected-status', status, id: result.id });
+  }
+  return facts;
+}
 
 /** Failure ids that mean this tool malfunctioned rather than the endpoint. */
 const SELF_CHECK_IDS = new Set(['D-NO-FALSE-GLOBAL-FAILURE']);
@@ -231,11 +284,34 @@ export function computeTiers(
  */
 const STATUS_SEVERITY: Record<AssertionResult['status'], number> = { pass: 0, skip: 1, warn: 2, fail: 3 };
 
+/** Between two skip rows, "this should have been graded" outranks "it did not apply". */
+const SKIP_KIND_SEVERITY: Record<string, number> = { 'not-applicable': 0, unverified: 1 };
+
+/**
+ * Is the candidate row the one a consumer keyed by id should see?
+ *
+ * P1-2 (root-cause order): the worst status wins, but two rows of the same status
+ * can still disagree — one id can be skipped `unverified` in one place and
+ * `not-applicable` in another, and which of the two survived used to depend on
+ * the order the scenario happened to write them in. The collapse is therefore
+ * order-independent: severity first, and between two skips the unverified row
+ * wins, because a hole in the evidence must not be hidden by a row that says the
+ * check had no occasion to run.
+ */
+function outranks(candidate: AssertionResult, current: AssertionResult): boolean {
+  const severity = STATUS_SEVERITY[candidate.status] - STATUS_SEVERITY[current.status];
+  if (severity !== 0) return severity > 0;
+  if (candidate.status === 'skip') {
+    return (SKIP_KIND_SEVERITY[candidate.skipKind ?? ''] ?? 0) > (SKIP_KIND_SEVERITY[current.skipKind ?? ''] ?? 0);
+  }
+  return false;
+}
+
 function worstStatusPerId(assertions: AssertionResult[]): AssertionResult[] {
   const byId = new Map<string, AssertionResult>();
   for (const result of assertions) {
     const current = byId.get(result.id);
-    if (current === undefined || STATUS_SEVERITY[result.status] > STATUS_SEVERITY[current.status]) {
+    if (current === undefined || outranks(result, current)) {
       byId.set(result.id, result);
     }
   }
@@ -265,10 +341,21 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const executedScenarios = scenarios.filter((scenario) => scenario.status !== 'skipped');
   const skippedScenarios = scenarios.filter((scenario) => scenario.status === 'skipped');
 
-  const unreachable = failedCritical.filter((result) => UNREACHABLE_IDS.has(result.id));
+  const facts = httpFacts(assertions);
+  const noResponseFacts = facts.filter((fact) => fact.kind === 'no-response');
+  const authFacts = facts.filter((fact) => fact.kind === 'auth-rejected');
+  const rateLimitFacts = facts.filter((fact) => fact.kind === 'rate-limited');
+  const serverErrorFacts = facts.filter((fact) => fact.kind === 'server-error');
+  const readFailureFacts = facts.filter((fact) => fact.kind === 'body-read-failure');
+  const protocolFacts = facts.filter((fact) => fact.kind === 'protocol-mismatch');
   const selfCheckFailures = failedCritical.filter((result) => SELF_CHECK_IDS.has(result.id));
-  const transportFailure = failedCritical.some((result) => result.id.endsWith('-HTTP-STATUS') && /transport|no response/i.test(result.actual));
-  const answeredSomewhere = assertions.some((result) => typeof result.httpStatus === 'number' && result.httpStatus >= 200);
+  /**
+   * "Did any HTTP response arrive at all?" is answered from the record: a row
+   * carries a status because a response carried one (P0-1). It is deliberately
+   * *not* `httpStatus >= 200` — that arithmetic read a synthesised row's missing
+   * status as "nothing answered", which is the one thing it cannot establish.
+   */
+  const answeredSomewhere = assertions.some((result) => typeof result.httpStatus === 'number');
   /**
    * Ids are the contract between the scenarios and the registry: a report is only
    * readable because every id in it can be looked up (docs/assertion-policy.md).
@@ -328,11 +415,31 @@ export function computeVerdict(input: VerdictInput): Verdict {
    * ids are expected to appear.
    */
   const recordedIds = new Set(collapsed.map((result) => result.id));
+  /**
+   * Which scenarios this invocation actually executed (P1-3).
+   *
+   * A registry id belongs to one scenario, and every id is prefixed with its
+   * scenario's letter, so the comparison is a property of the declaration rather
+   * than of the run. Before P1-3, `--only a` reported the ids of b–e as "produced
+   * no record at all", which read as a hole in the checker when it was simply a
+   * run that never asked those questions. The two are now separated:
+   *
+   *   - `unrecorded*` — declared, expected of a scenario that ran, and missing.
+   *   - `notRun*`     — declared for a scenario this invocation did not execute.
+   */
+  const ranScenarios = new Set<string>(scenarios.map((scenario) => scenario.id));
+  const scenarioOfId = (id: string): string => id.slice(0, 1).toLowerCase();
+  const conditionallyAbsent = (id: string): boolean => id === transportFailureId('e');
   const unrecordedEntries = Object.entries(CHECK_REGISTRY).filter(
-    ([id]) => !recordedIds.has(id) && id !== transportFailureId('e'),
+    ([id]) => !recordedIds.has(id) && !conditionallyAbsent(id) && ranScenarios.has(scenarioOfId(id)),
+  );
+  const notRunEntries = Object.entries(CHECK_REGISTRY).filter(
+    ([id]) => !recordedIds.has(id) && !conditionallyAbsent(id) && !ranScenarios.has(scenarioOfId(id)),
   );
   const unrecordedIds = unrecordedEntries.map(([id]) => id);
   const criticalUnrecorded = unrecordedEntries.filter(([, entry]) => entry.level === 'critical').length;
+  const notRunIds = notRunEntries.map(([id]) => id);
+  const criticalNotRun = notRunEntries.filter(([, entry]) => entry.level === 'critical').length;
 
   /** `--only` measured part of the surface on purpose; it is not a complete pass. */
   const restrictedTo = (input.only?.length ?? 0) > 0;
@@ -362,7 +469,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
     ? 'withheld'
     : restrictedTo
       ? 'restricted'
-      : executedScenarios.length < scenarios.length || budgetStopped || criticalUnrecorded > 0
+      : executedScenarios.length < scenarios.length || budgetStopped || criticalUnrecorded > 0 || criticalUnverified > 0
         ? 'partial'
         : 'complete';
   const evidenceCeiling: VerdictLevel = withheld
@@ -374,8 +481,19 @@ export function computeVerdict(input: VerdictInput): Verdict {
         : 'RESPONSES-COMPATIBLE';
 
   const reasons: string[] = [];
+  /*
+   * P1-1 (root-cause order): a critical check that should have been graded and
+   * was not is a hole in the evidence, so it constrains the *level* and the
+   * *scope* rather than only being mentioned in a reason line. A run in that
+   * shape is `partial`: RESPONSES-COMPATIBLE may still be honest (the protocol
+   * did hold for what ran), but "complete" and any rung above it are not.
+   */
   const incomplete =
-    executedScenarios.length < scenarios.length || unregisteredIds.length > 0 || restrictedTo || criticalUnrecorded > 0;
+    executedScenarios.length < scenarios.length ||
+    unregisteredIds.length > 0 ||
+    restrictedTo ||
+    criticalUnrecorded > 0 ||
+    criticalUnverified > 0;
   let level: VerdictLevel;
 
   if (unregisteredIds.length > 0) {
@@ -396,14 +514,35 @@ export function computeVerdict(input: VerdictInput): Verdict {
     // dialect. The headline below picks the honest explanation; the failures
     // themselves are always listed in full.
     level = 'NOT-READY';
-    if (unreachable.length > 0) {
-      reasons.push('the endpoint did not return a usable Responses response to the basic request:');
-    } else if (transportFailure) {
-      reasons.push('the request never completed at the transport level:');
+    /*
+     * P0-2: which kind of failure this is decides the headline, and the kind is
+     * read from structured facts rather than from an id table or the wording of
+     * `actual`. The order matters — an auth rejection is a configuration fact, a
+     * 5xx is an operational one, and a missing response is a reachability one —
+     * and none of them may be reported as a protocol gap.
+     */
+    if (authFacts.length > 0) {
+      reasons.push('the endpoint refused the credential, so nothing in this run is a statement about the Responses dialect:');
+    } else if (rateLimitFacts.length > 0) {
+      reasons.push('the endpoint rate-limited this run, so the dialect was not exercised:');
+    } else if (serverErrorFacts.length > 0) {
+      reasons.push('the endpoint (or the upstream behind it) failed at the server level, which establishes nothing about the dialect:');
+    } else if (!answeredSomewhere && executedScenarios.length > 0) {
+      // Nothing in the run recorded a status at all: the honest statement is about
+      // the record itself, and it comes before the per-row facts, which describe a
+      // run where something did answer.
+      reasons.push('no HTTP response was recorded in this run, so the dialect could not be exercised at all');
+    } else if (noResponseFacts.length > 0) {
+      reasons.push('no HTTP response arrived for the request(s) that failed, so the endpoint was not reached:');
+    } else if (readFailureFacts.length > 0 && protocolFacts.length === 0) {
+      reasons.push('the endpoint answered with content this run could not read to the end, so the dialect could not be graded:');
+    } else if (facts.some((fact) => fact.kind === 'request-refused') && protocolFacts.length === 0) {
+      // A 4xx that is neither auth nor a rate limit is a refusal of the request
+      // itself: the endpoint was reached and declined it, which is a fact about the
+      // request this run sent rather than about the dialect it serves.
+      reasons.push('the endpoint answered the request with a refusal, so the dialect was never exercised:');
     } else if (executedScenarios.length === 0) {
       reasons.push('no scenario executed, so nothing about this endpoint was established');
-    } else if (!answeredSomewhere) {
-      reasons.push('no scenario received a 2xx response, so the dialect could not be exercised at all');
     } else {
       reasons.push('the endpoint answered, but the Responses dialect is not fully met:');
     }
@@ -454,6 +593,13 @@ export function computeVerdict(input: VerdictInput): Verdict {
       reasons.push(`${criticalUnrecorded} critical check(s) the registry declares produced no record at all in this run, so nothing here says whether they hold:`);
       reasons.push(...unrecordedEntries.filter(([, entry]) => entry.level === 'critical').map(([id]) => id));
     }
+    if (criticalNotRun > 0) {
+      // P1-3: declared for a scenario this invocation never executed. That is a
+      // property of the run's scope, not a missing record, and the two must not
+      // read as the same thing.
+      reasons.push(`${criticalNotRun} critical check(s) belong to scenario(s) this run did not execute, so nothing here says whether they hold:`);
+      reasons.push(...notRunEntries.filter(([, entry]) => entry.level === 'critical').map(([id]) => id));
+    }
   } else {
     // Protocol complete. The rung above requires a real CLI session *and* a run
     // that measured everything it set out to measure.
@@ -500,6 +646,14 @@ export function computeVerdict(input: VerdictInput): Verdict {
         `${criticalUnrecorded} critical check(s) the registry declares produced no record at all, so the claim the upper rungs make was never established`,
       );
     }
+    if (criticalUnverified > 0) {
+      // P1-1: a critical check the run was meant to grade and skipped is a hole in
+      // the evidence, so it caps the rung the evidence can justify — not only the
+      // rung the assertion rows reached.
+      because.push(
+        `${criticalUnverified} critical check(s) this run was meant to grade were skipped as unverified, so the claim the upper rungs make was never established`,
+      );
+    }
     reasons.push(`the verdict is capped at ${evidenceCeiling}: ${because.join('; ')}`);
     level = evidenceCeiling;
   }
@@ -530,6 +684,9 @@ export function computeVerdict(input: VerdictInput): Verdict {
           : 'all five scenarios executed') +
     (unrecordedIds.length > 0
       ? `, and ${unrecordedIds.length} declared check(s) — ${criticalUnrecorded} of them critical — produced no record at all in this run, so nothing here says whether they hold`
+      : '') +
+    (notRunIds.length > 0
+      ? `, and ${notRunIds.length} declared check(s) belong to scenario(s) this run did not execute (${criticalNotRun} of them critical), which is a property of the run's scope rather than a missing record`
       : '');
   reasons.push(scenarioNote);
 
