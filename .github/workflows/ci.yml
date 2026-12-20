@@ -106,7 +106,8 @@ jobs:
       # without --allow-private, and nothing is dialled. That case needs a
       # credential of its own — with no key the run is refused by the credential
       # guard first, which hides the private-network policy this step exists to
-      # exercise.
+      # exercise — and its refusal must name that policy, so the reason is
+      # asserted and not merely assumed.
       - name: refusal paths must exit 2 without touching the network
         run: |
           failed=0
@@ -126,8 +127,13 @@ jobs:
           # refusal below on the private-network policy rather than the credential
           # guard.
           export CODEX_COMPAT_API_KEY=sk-test-not-real
-          expect2 --base-url http://10.0.0.1:8000 --allow-remote
+          expect2 --base-url http://10.0.0.1:8000 --allow-remote 2> "$RUNNER_TEMP/private-target.log"
           unset CODEX_COMPAT_API_KEY
+          cat "$RUNNER_TEMP/private-target.log"
+          if ! grep -q 'private network endpoint' "$RUNNER_TEMP/private-target.log"; then
+            echo "::error::the private target must be refused by the private-network policy; that is not what the refusal said"
+            failed=1
+          fi
           exit "$failed"
 
       - name: an incomplete run exits 2 and says so in the report
