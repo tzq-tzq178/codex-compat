@@ -116,7 +116,21 @@ export class Runner {
       // so the body phase stays covered and the evidence can say *which* deadline
       // fired. They are separate knobs (--timeout / --idle-timeout) because "too
       // slow overall" and "stopped sending data" are different diagnoses.
-      const deadline = new AttemptDeadline(this.limits.timeoutMs, this.limits.idleTimeoutMs);
+      /*
+       * P1-3: the timeout is a budget for the whole exchange, not one per hop. A
+       * chain of redirects used to reset the clock on every attempt, so N hops
+       * bought N × --timeout and the deadline the report advertises was not the
+       * one that applied. What each hop may spend is what is left of the budget.
+       */
+      const elapsedBeforeHop = Date.now() - started;
+      const remaining = this.limits.timeoutMs - elapsedBeforeHop;
+      if (remaining <= 0) {
+        capture.durationMs = elapsedBeforeHop;
+        capture.transportError = deadlineText('overall', this.limits);
+        this.timeouts += 1;
+        throw new RunnerError(`${request.label}: ${capture.transportError}`, 'timeout', capture);
+      }
+      const deadline = new AttemptDeadline(remaining, this.limits.idleTimeoutMs);
       let response: Response;
       try {
         deadline.armOverall();
@@ -138,6 +152,16 @@ export class Runner {
         capture.transportError = text;
         throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport', capture);
       }
+
+      /*
+       * The hop's own status is recorded before anything below can throw: a
+       * redirect that is refused, or that runs into the hop budget, is still a
+       * response that arrived, and P1-3 wants the 3xx to survive into the
+       * evidence instead of being reported as "no response".
+       */
+      capture.status = response.status;
+      capture.statusText = response.statusText;
+      capture.contentType = response.headers.get('content-type');
 
       // Redirect handling: we follow, but we treat an origin change as a hard
       // boundary for credentials.
@@ -190,18 +214,47 @@ export class Runner {
             : hopNote;
         }
         capture.redirects += 1;
+        /*
+         * P1-3: the hop is recorded as data, not only as a count. Which address
+         * the chain walked to, and whether that hop crossed an origin boundary,
+         * is what makes a refused or over-budget chain diagnosable afterwards.
+         */
+        capture.redirectHistory = [
+          ...(capture.redirectHistory ?? []),
+          { status: response.status, location: this.redactor.url(nextUrl), crossOrigin: nextOrigin !== originAtStart },
+        ];
         currentUrl = nextUrl;
-        // Drain the redirect body so the socket is not left half-read — under the
-        // same two deadlines, so a stalling redirect cannot hang the loop either.
+        /*
+         * Drain the redirect body so the socket is not left half-read — through
+         * the same reader as a graded body, so the byte cap and both deadlines
+         * apply here as well: a redirect that stalls, or answers with a
+         * gigabyte, must not be a hole in the limits this run advertises. A
+         * drain failure is a real failure now; swallowing it hid the timeout
+         * (P1-3).
+         */
         deadline.armIdle();
-        await response.arrayBuffer().catch(() => undefined);
-        deadline.disarm();
+        try {
+          const drained = await this.readBody(response, request, deadline);
+          if (drained.tooLarge) {
+            capture.durationMs = Date.now() - started;
+            throw new RunnerError(
+              `${request.label}: the redirect body exceeded the ${this.limits.maxResponseBytes}-byte cap`,
+              'too-large',
+              capture,
+            );
+          }
+        } catch (error) {
+          capture.durationMs = Date.now() - started;
+          if (error instanceof RunnerError) {
+            throw error.capture === undefined ? new RunnerError(error.message, error.kind, capture) : error;
+          }
+          throw new RunnerError(`${request.label}: ${describeFetchError(error).text}`, 'transport', capture);
+        } finally {
+          deadline.disarm();
+        }
         continue;
       }
 
-      capture.status = response.status;
-      capture.statusText = response.statusText;
-      capture.contentType = response.headers.get('content-type');
       // The redirect notes were written while the chain was being followed, and
       // the allow-listed headers of the *final* response would otherwise wipe
       // them — leaving the one record of where the chain went unreadable.
@@ -248,8 +301,19 @@ export class Runner {
             capture.transportError = stripLabel(error.message, request.label);
           }
           if (error.capture === undefined) throw new RunnerError(error.message, error.kind, capture);
+          throw error;
         }
-        throw error;
+        /*
+         * P0-2: anything else raised while the body was being read is still an
+         * execution failure. Letting it escape bare cost the run its capture and
+         * turned a real timeout into "unexpected failure", which the verdict
+         * then had to guess about from text.
+         */
+        throw new RunnerError(
+          `${request.label}: ${error instanceof Error ? error.message : String(error)}`,
+          'transport',
+          capture,
+        );
       } finally {
         deadline.disarm();
       }
@@ -272,6 +336,19 @@ export class Runner {
       try {
         const text = await response.text();
         return { text, bytes: Buffer.byteLength(text, 'utf8'), tooLarge: false, chunks: [Buffer.from(text, 'utf8')] };
+      } catch (error) {
+        /*
+         * P0-2: the two read paths wrap their failures identically. This branch
+         * used to let a plain Error escape, so a timeout here arrived downstream
+         * as "unexpected failure" with no capture and no kind — the endpoint was
+         * blamed for the checker's own omission.
+         */
+        const described = describeFetchError(error);
+        const tripped = deadline.trippedBy;
+        const timedOut = tripped !== null || described.kind === 'timeout';
+        if (timedOut) this.timeouts += 1;
+        const text = tripped ? deadlineText(tripped, this.limits) : described.text;
+        throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport');
       } finally {
         deadline.clearIdle();
       }

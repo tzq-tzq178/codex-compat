@@ -1,5 +1,5 @@
 import { CHECK_REGISTRY, type CheckId } from './registry.js';
-import type { AssertionResult, Level, SkipKind, Status } from '../types.js';
+import type { AssertionResult, ExecutionFailureKind, Level, SkipKind, Status } from '../types.js';
 
 /**
  * The assertion collector: the only place where a scenario's observations become
@@ -15,7 +15,19 @@ import type { AssertionResult, Level, SkipKind, Status } from '../types.js';
 export class AssertionCollector {
   private readonly results: AssertionResult[] = [];
 
-  constructor(private readonly scenario: string) {}
+  /**
+   * `sink` is how one run keeps hold of the collectors it created.
+   *
+   * The budget path needs it: when a run runs out of requests the scenario is
+   * still recorded, and everything it had already observed has to survive into
+   * that record (P0-2) instead of being thrown away with the stack.
+   */
+  constructor(
+    private readonly scenario: string,
+    sink?: AssertionCollector[],
+  ) {
+    sink?.push(this);
+  }
 
   private resolve(id: CheckId, status: Status, actual: string, evidence: string, override?: Partial<AssertionResult>): AssertionResult {
     const def = CHECK_REGISTRY[id];
@@ -43,6 +55,14 @@ export class AssertionCollector {
      * the wording of `actual` to guess the status, which is what P0-2.4 forbids.
      */
     if (override?.httpStatus !== undefined) result.httpStatus = override.httpStatus;
+    /*
+     * P0 (unified execution facts): how an exchange failed is a fact the runner
+     * established, so it travels on the row exactly like the status does. Without
+     * it every consumer was left to infer "nothing answered" from a missing
+     * status, which conflated a timeout or a budget stop with an endpoint that
+     * never spoke.
+     */
+    if (override?.failureKind !== undefined) result.failureKind = override.failureKind;
     return result;
   }
 
@@ -127,6 +147,21 @@ export class AssertionCollector {
     for (let index = from; index < this.results.length; index++) {
       const result = this.results[index];
       if (result && result.httpStatus === undefined) result.httpStatus = status;
+    }
+  }
+
+  /**
+   * Records how the exchange behind a run of assertions failed.
+   *
+   * The status variant above answers "what did the endpoint answer"; this one
+   * answers "why did the exchange stop" for a failure that never reached a
+   * graded response. Both are applied to every row the scenario produced from
+   * that exchange, so a leg that threw does not leave its rows fact-free.
+   */
+  tagFailureKind(from: number, kind: ExecutionFailureKind): void {
+    for (let index = from; index < this.results.length; index++) {
+      const result = this.results[index];
+      if (result && result.failureKind === undefined) result.failureKind = kind;
     }
   }
 

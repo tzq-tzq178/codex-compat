@@ -36,8 +36,8 @@ import { Redactor } from './security/redact.js';
 import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { buildDoctorReport, doctorExitCode, formatDoctorReport, resolveDoctorConfigPath } from './doctor/index.js';
-import { checkRegistryIntegrity } from './validators/assert.js';
-import { computeVerdict, httpFacts, verdictRank } from './verdict.js';
+import { AssertionCollector, checkRegistryIntegrity } from './validators/assert.js';
+import { computeVerdict, httpFacts, verdictRank, type HttpFactKind } from './verdict.js';
 import type { AssertionResult } from './types.js';
 import type {
   BaselineComparison,
@@ -316,6 +316,15 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   }
 
   const captures: HttpCapture[] = [];
+  /**
+   * Every collector built during this run, in order.
+   *
+   * The run needs them for one reason: when it stops itself (budget) or a
+   * scenario throws before `finish()`, the assertions produced up to that point
+   * still exist, and dropping them would report an empty scenario where the run
+   * had already learned something (P0).
+   */
+  const collectors: AssertionCollector[] = [];
   const budget = new RequestBudget(config.limits.maxRequests);
   const redactor = new Redactor();
   registerRedactionTargets(redactor, endpoint, config.apiKey ?? undefined);
@@ -343,6 +352,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     mock: mockMode,
     requestsBefore: () => runner.stats.requests,
     captures,
+    collectors,
   };
 
   let scope: ReportScope;
@@ -451,9 +461,19 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    * hint was withdrawn, because each renderer decided for itself; suppression therefore
    * happens here, on the data, in one place.
    */
+  /**
+   * Facts that mean "the endpoint was never graded" (P0).
+   *
+   * This set used to be `server-error` plus `no-response` alone, because every
+   * unreached exchange was reported as `no-response`. Now that a budget stop, a
+   * timeout, a transport reset, a refused redirect and an over-large body are
+   * their own facts, each of them has to withdraw the same hints — an endpoint
+   * that was never reached must not be told to fix its Responses route.
+   */
+  const unreachedFactKinds = new Set<HttpFactKind>(['no-response', 'timeout', 'transport', 'redirect', 'unsupported', 'too-large', 'budget-stopped']);
   const suppressedFixIds: string[] =
     verdict.finalState === 'refused' ||
-    httpFacts(assertions).some((fact) => fact.kind === 'server-error' || fact.kind === 'no-response')
+    httpFacts(assertions).some((fact) => fact.kind === 'server-error' || unreachedFactKinds.has(fact.kind))
       ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE-INCONSISTENT']
       : [];
   const withoutSuppressedFixId = (row: AssertionResult): AssertionResult => {

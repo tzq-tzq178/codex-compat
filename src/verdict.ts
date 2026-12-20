@@ -39,6 +39,7 @@ import type {
   AssertionResult,
   CapabilityTier,
   EvidenceSource,
+  ExecutionFailureKind,
   ScenarioResult,
   Status,
   TierResult,
@@ -112,6 +113,18 @@ export interface Coverage {
  */
 export type HttpFactKind =
   | 'no-response'
+  /** The run stopped before the request could be sent (P0). */
+  | 'budget-stopped'
+  /** The exchange ran out of time, on either deadline (P0). */
+  | 'timeout'
+  /** The connection failed below HTTP: reset, DNS, TLS (P0). */
+  | 'transport'
+  /** The response was larger than this run is allowed to read (P0). */
+  | 'too-large'
+  /** A redirect hop was followed but the chain could not finish (P0). */
+  | 'redirect'
+  /** A redirect hop was refused by the URL policy (P0). */
+  | 'unsupported'
   | 'auth-rejected'
   | 'rate-limited'
   | 'server-error'
@@ -122,7 +135,7 @@ export type HttpFactKind =
 
 export interface HttpFact {
   kind: HttpFactKind;
-  /** The status the row carried; absent only for `no-response`. */
+  /** The status the row carried; absent when no HTTP response arrived at all. */
   status?: number;
   /** The row the fact was read from. */
   id: string;
@@ -131,17 +144,43 @@ export interface HttpFact {
 /** Row ids whose failure, under a 2xx status, means the body could not be read. */
 const BODY_READ_IDS = new Set(['B-EMPTY-STREAM', 'B-DELTA-ASSEMBLY', 'B-TRUNCATED-STREAM', 'B-MULTI-BYTE-UTF8']);
 
+/**
+ * The runner's failure kinds, as verdict facts (P0).
+ *
+ * One-to-one by design: the runner decides how an exchange failed, and the
+ * verdict names that decision. Nothing here is inferred, and nothing is folded
+ * together — "we never asked", "we asked and it never answered" and "the
+ * connection dropped mid-answer" are three different statements about an
+ * endpoint, and a report that prints one of them for all three is wrong twice.
+ */
+const FAILURE_KIND_FACTS: Record<ExecutionFailureKind, HttpFactKind> = {
+  budget: 'budget-stopped',
+  timeout: 'timeout',
+  transport: 'transport',
+  'too-large': 'too-large',
+  redirect: 'redirect',
+  unsupported: 'unsupported',
+};
+
 export function httpFacts(assertions: AssertionResult[]): HttpFact[] {
   const facts: HttpFact[] = [];
   for (const result of assertions) {
-    // P0-2: only failing rows describe the failure. A warning-level row without a
-    // status must not become the headline for a run whose critical check did answer.
+    // Only failing rows describe a failure. A row that passed says the exchange
+    // worked, whatever status it carried.
     if (result.status !== 'fail') continue;
+    if (result.failureKind !== undefined) {
+      // The runner established why this exchange failed; that is a fact, and it
+      // is never re-derived from the wording of `actual` (P0).
+      const fact: HttpFact = { kind: FAILURE_KIND_FACTS[result.failureKind], id: result.id };
+      if (typeof result.httpStatus === 'number') fact.status = result.httpStatus;
+      facts.push(fact);
+      continue;
+    }
     const status = result.httpStatus;
     if (typeof status !== 'number') {
-      // No status on the row means no HTTP response arrived for that exchange.
-      // A skipped row is not a fact about the endpoint, so it is left out.
-      if (result.status === 'fail' || result.status === 'warn') facts.push({ kind: 'no-response', id: result.id });
+      // No status and no stated failure kind: nothing answered for that
+      // exchange, and the absence is the fact.
+      facts.push({ kind: 'no-response', id: result.id });
       continue;
     }
     if (status === 401 || status === 403) facts.push({ kind: 'auth-rejected', status, id: result.id });
@@ -348,6 +387,29 @@ export function computeVerdict(input: VerdictInput): Verdict {
   const serverErrorFacts = facts.filter((fact) => fact.kind === 'server-error');
   const readFailureFacts = facts.filter((fact) => fact.kind === 'body-read-failure');
   const protocolFacts = facts.filter((fact) => fact.kind === 'protocol-mismatch');
+  /**
+   * Failures that never reached a graded response (P0).
+   *
+   * These used to be one bucket — "no response" — which asserted more than the
+   * run had established: a budget stop never asked, a timeout asked and got no
+   * answer in time, a transport reset got part of an answer, and a refused
+   * redirect never went where it was pointed. Each is its own fact now, and the
+   * headline names the one that happened.
+   */
+  const budgetFacts = facts.filter((fact) => fact.kind === 'budget-stopped');
+  const tooLargeFacts = facts.filter((fact) => fact.kind === 'too-large');
+  const unreachedFacts = facts.filter(
+    (fact) => fact.kind === 'timeout' || fact.kind === 'transport' || fact.kind === 'redirect' || fact.kind === 'unsupported',
+  );
+  /**
+   * Scenarios that ran and failed as a whole (P0).
+   *
+   * `ScenarioResult.status` carried a fact the verdict never read: it was
+   * consumed only as "not skipped", so a scenario that failed without writing a
+   * critical row — the transport catch, a run stopped short — arrived here as
+   * silence. It now grades like the failure it is.
+   */
+  const failedScenarios = scenarios.filter((scenario) => scenario.status === 'fail');
   const selfCheckFailures = failedCritical.filter((result) => SELF_CHECK_IDS.has(result.id));
   /**
    * "Did any HTTP response arrive at all?" is answered from the record: a row
@@ -469,7 +531,7 @@ export function computeVerdict(input: VerdictInput): Verdict {
     ? 'withheld'
     : restrictedTo
       ? 'restricted'
-      : executedScenarios.length < scenarios.length || budgetStopped || criticalUnrecorded > 0 || criticalUnverified > 0
+      : executedScenarios.length < scenarios.length || budgetStopped || criticalUnrecorded > 0 || criticalUnverified > 0 || failedScenarios.length > 0
         ? 'partial'
         : 'complete';
   const evidenceCeiling: VerdictLevel = withheld
@@ -493,7 +555,17 @@ export function computeVerdict(input: VerdictInput): Verdict {
     unregisteredIds.length > 0 ||
     restrictedTo ||
     criticalUnrecorded > 0 ||
-    criticalUnverified > 0;
+    criticalUnverified > 0 ||
+    /*
+     * P0: two facts were missing from this sum. `budgetStopped` was already in
+     * `scope` but not here, so a stopped run could print scope=partial with
+     * incomplete=false in the same document — a contradiction a reader has to
+     * resolve by trusting one half of the sentence. A scenario that failed as a
+     * whole belongs here for the same reason: the run did not establish what it
+     * set out to establish.
+     */
+    budgetStopped ||
+    failedScenarios.length > 0;
   let level: VerdictLevel;
 
   if (unregisteredIds.length > 0) {
@@ -527,15 +599,30 @@ export function computeVerdict(input: VerdictInput): Verdict {
       reasons.push('the endpoint rate-limited this run, so the dialect was not exercised:');
     } else if (serverErrorFacts.length > 0) {
       reasons.push('the endpoint (or the upstream behind it) failed at the server level, which establishes nothing about the dialect:');
+    } else if (budgetFacts.length > 0) {
+      // The run stopped itself. Saying "the endpoint was not reached" about a
+      // request that was never sent blamed the wrong side of the wire (P0).
+      reasons.push('the request budget stopped this run before the failing request was sent, so this is a statement about the run rather than about the endpoint:');
+    } else if (tooLargeFacts.length > 0) {
+      reasons.push('the endpoint answered with more bytes than this run was allowed to read, so the dialect could not be graded:');
+    } else if (unreachedFacts.length > 0) {
+      // Ahead of the "no response at all" branch on purpose: these exchanges were
+      // attempted and ended below the graded response — a stall, a reset, a
+      // refused redirect — and each of them is a different thing to fix. The
+      // generic sentence would erase that (P0).
+      reasons.push('the connection did not produce a graded response for the request(s) that failed, so the dialect was not exercised:');
+      reasons.push(
+        ...unreachedFacts.map((fact) => `${fact.id}: ${fact.kind}${typeof fact.status === 'number' ? ` (HTTP ${fact.status})` : ''}`),
+      );
     } else if (!answeredSomewhere && executedScenarios.length > 0) {
       // Nothing in the run recorded a status at all: the honest statement is about
       // the record itself, and it comes before the per-row facts, which describe a
       // run where something did answer.
       reasons.push('no HTTP response was recorded in this run, so the dialect could not be exercised at all');
-    } else if (noResponseFacts.length > 0) {
-      reasons.push('no HTTP response arrived for the request(s) that failed, so the endpoint was not reached:');
     } else if (readFailureFacts.length > 0 && protocolFacts.length === 0) {
       reasons.push('the endpoint answered with content this run could not read to the end, so the dialect could not be graded:');
+    } else if (noResponseFacts.length > 0) {
+      reasons.push('no HTTP response arrived for the request(s) that failed, so the endpoint was not reached:');
     } else if (facts.some((fact) => fact.kind === 'request-refused') && protocolFacts.length === 0) {
       // A 4xx that is neither auth nor a rate limit is a refusal of the request
       // itself: the endpoint was reached and declined it, which is a fact about the
@@ -580,6 +667,18 @@ export function computeVerdict(input: VerdictInput): Verdict {
       for (const scenario of skippedScenarios) reasons.push(`scenario ${scenario.id} did not run: ${scenario.skippedReason ?? 'reason not recorded'}`);
     } else {
       reasons.push('the core protocol held for every scenario this run executed, but the run does not cover the whole surface, so this verdict is not final');
+    }
+    if (budgetStopped) {
+      // Named in the partial branch because scope and incomplete both depend on
+      // it: the run stopped itself, and a summary that quotes the rung without
+      // this sentence would read as a full run (P0).
+      reasons.push('the request budget was exhausted before the run finished, so the surface was not covered in full');
+    }
+    if (failedScenarios.length > 0) {
+      reasons.push(`${failedScenarios.length} scenario(s) failed as a whole, so this verdict is not final:`);
+      reasons.push(
+        ...failedScenarios.map((scenario) => `scenario ${scenario.id}: ${scenario.skippedReason ?? 'the scenario reported a failure'}`),
+      );
     }
     if (criticalUnverified > 0) {
       // The checks the run was meant to grade and could not: a hole in the

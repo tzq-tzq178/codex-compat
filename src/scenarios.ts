@@ -3,7 +3,7 @@ import { ALL_CHECK_IDS, checkDefinition, transportFailureId, type CheckId } from
 import { analyzeStream, classifyTerminal, extractMessageText, extractOutputText, type StreamFacts, type ToolCallAccumulator } from './validators/state.js';
 import { parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
 import { SCENARIOS, type ScenarioId } from './constants.js';
-import type { HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
+import type { ExecutionFailureKind, HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
 import { Runner, RunnerError } from './runner.js';
 import { Redactor } from './security/redact.js';
 import { BudgetExceededError, type Limits } from './security/limits.js';
@@ -61,6 +61,15 @@ export interface ScenarioContext {
    * has to be able to point at the exchange a snippet came from.
    */
   captures: HttpCapture[];
+  /**
+   * Collectors created during this run, in creation order.
+   *
+   * A scenario builds its own collector, and a failure that unwinds past it used
+   * to take every row it had already written with it. The run holds them here so
+   * a budget stop or an unexpected error can still report what was observed
+   * before it stopped (P0-2).
+   */
+  collectors?: AssertionCollector[];
 }
 
 export interface ScenarioDefinition {
@@ -172,6 +181,13 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
   const selection = selectLiveTraces(definition, traces);
   if (!selection.ok) return skippedResult(id, definition.title, selection.reason, started, context);
   const live = selection.traces;
+  /*
+   * The run keeps every collector it builds so a stop mid-scenario can still
+   * report what was observed before it stopped. A context built by hand (the
+   * scenario tests) arrives without the hook, so it is added here.
+   */
+  context.collectors ??= [];
+  const collectorsFrom = context.collectors.length;
   try {
     switch (id) {
       case 'a':
@@ -193,7 +209,20 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
     // skipped with the reason attached: the verdict then treats "we could not
     // afford to ask" as a gap in coverage, not as a defect in a gateway.
     if (error instanceof BudgetExceededError || (error instanceof RunnerError && error.kind === 'budget')) {
-      return skippedResult(id, definition.title, `${BUDGET_STOP_PREFIX}${error.message}`, started, context);
+      /*
+       * P0-2: the scenario is still a skip — the endpoint was not what stopped
+       * this — but everything it had already observed is kept. Throwing the rows
+       * away made a run that was cut short look like a run that never looked.
+       */
+      const collector = lastCollector(context, collectorsFrom);
+      return {
+        id,
+        title: definition.title,
+        status: 'skipped',
+        assertions: collector?.all ?? [],
+        requests: Math.max(0, context.requestsBefore() - started),
+        skippedReason: `${BUDGET_STOP_PREFIX}${error.message}`,
+      };
     }
     /*
      * A capture that ended in a transport error is still a capture: the status line can
@@ -203,17 +232,45 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
      */
     if (error instanceof RunnerError && error.capture) context.captures.push(error.capture);
     const reason = error instanceof RunnerError ? `${error.kind}: ${error.message}` : `unexpected failure: ${(error as Error).message}`;
+    /*
+     * P0-2: the rows the scenario managed to write before it fell over are kept
+     * ahead of the row that describes the fall. Dropping them reported a crash as
+     * if the scenario had observed nothing at all.
+     */
+    const observed = lastCollector(context, collectorsFrom)?.all ?? [];
     return {
       id,
       title: definition.title,
       status: 'fail',
-      // An assertion list is deliberately *not* fabricated here. The scenario
-      // never ran, so it produced no evidence of its own beyond the reason.
-      assertions: error instanceof RunnerError && error.capture ? [syntheticTransportFailure(id, error)] : [],
+      assertions: error instanceof RunnerError && error.capture ? [...observed, syntheticTransportFailure(id, error)] : observed,
       requests: context.requestsBefore() - started,
       skippedReason: `the scenario could not be executed: ${reason}`,
     };
   }
+}
+
+/** The collector a scenario built during this call, when the run kept track. */
+function lastCollector(context: ScenarioContext, from: number): AssertionCollector | undefined {
+  const created = context.collectors?.slice(from) ?? [];
+  return created[created.length - 1];
+}
+
+/**
+ * The execution-level facts a thrown request error carries.
+ *
+ * One place decides what a failure proves: whether a response arrived at all
+ * (`httpStatus`) and why the exchange stopped (`failureKind`). Both travel onto
+ * the rows the scenario wrote for that exchange, so nothing downstream has to
+ * read the wording of a reason to find out what happened.
+ */
+function failureFactsOf(error: unknown): { capture?: HttpCapture; httpStatus?: number; failureKind?: ExecutionFailureKind } {
+  if (!(error instanceof RunnerError)) return {};
+  const status = error.capture && typeof error.capture.status === 'number' ? error.capture.status : undefined;
+  return {
+    ...(error.capture ? { capture: error.capture } : {}),
+    ...(status !== undefined ? { httpStatus: status } : {}),
+    failureKind: error.kind,
+  };
 }
 
 function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
@@ -244,6 +301,12 @@ function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
      * is a fact, not a status to invent.
      */
     ...(error.capture && typeof error.capture.status === 'number' ? { httpStatus: error.capture.status } : {}),
+    /*
+     * P0: why the exchange stopped travels with the row. A row with neither a
+     * status nor a kind is the only honest "no response"; a budget stop, a
+     * timeout and a refused redirect are three different facts about a run.
+     */
+    failureKind: error.kind,
   };
 }
 
@@ -364,8 +427,15 @@ function slice(collector: AssertionCollector, from: number): { failed: boolean; 
   };
 }
 
-/** How one sub-mode row of scenario d reads. */
-function modeStatus(run: { failed: boolean; warned: boolean; skipped: boolean }): ScenarioModeResult['status'] {
+/**
+ * How one sub-mode row reads.
+ *
+ * Exported so its four shapes can be pinned directly: a leg that failed, one
+ * that only warned, one that evaluated nothing, and one that passed. The bug
+ * this replaces read `failed ? 'fail' : 'pass'`, which reported a warned or an
+ * empty leg as a pass.
+ */
+export function modeStatus(run: { failed: boolean; warned: boolean; skipped: boolean }): ScenarioModeResult['status'] {
   if (run.failed) return 'fail';
   if (run.warned) return 'warn';
   if (run.skipped) return 'skip';
@@ -377,7 +447,7 @@ function modeStatus(run: { failed: boolean; warned: boolean; skipped: boolean })
 /* ------------------------------------------------------------------ */
 
 async function scenarioA(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
-  const collector = new AssertionCollector('a');
+  const collector = new AssertionCollector('a', context.collectors);
   for (const trace of traces) {
     const before = collector.all.length;
     const capture = await postJson(context, trace, `scenario-a/${trace.name}`);
@@ -514,7 +584,7 @@ const KNOWN_ITEM_TYPES = new Set([
 /* ------------------------------------------------------------------ */
 
 async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
-  const collector = new AssertionCollector('b');
+  const collector = new AssertionCollector('b', context.collectors);
   const modes: ScenarioModeResult[] = [];
   const main = traces[0];
   const minimal = traces[1];
@@ -529,7 +599,7 @@ async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, de
   }
   collector.tagHttpStatus(beforeMain, mainCapture.status);
   const mainRun = slice(collector, beforeMain);
-  modes.push({ id: 'b/full-events', title: 'Stream carrying the full event set (UTF-8 split across chunks)', status: mainRun.failed ? 'fail' : 'pass', assertionIds: mainRun.ids });
+  modes.push({ id: 'b/full-events', title: 'Stream carrying the full event set (UTF-8 split across chunks)', status: modeStatus(mainRun), assertionIds: mainRun.ids });
 
   if (minimal) {
     const beforeMinimal = collector.all.length;
@@ -541,7 +611,7 @@ async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, de
     }
     collector.tagHttpStatus(beforeMinimal, minimalCapture.status);
     const minimalRun = slice(collector, beforeMinimal);
-    modes.push({ id: 'b/minimal-events', title: 'Stream with optional intermediate events omitted', status: minimalRun.failed ? 'fail' : 'pass', assertionIds: minimalRun.ids });
+    modes.push({ id: 'b/minimal-events', title: 'Stream with optional intermediate events omitted', status: modeStatus(minimalRun), assertionIds: minimalRun.ids });
   }
 
   // Not a measurement of the endpoint: a statement of what the parser does,
@@ -726,7 +796,7 @@ const C_SINGLE_LEG_IDS: readonly CheckId[] = [
 const C_PARALLEL_LEG_IDS: readonly CheckId[] = [...C_SINGLE_LEG_IDS, 'C-MULTI-TOOL'];
 
 async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
-  const collector = new AssertionCollector('c');
+  const collector = new AssertionCollector('c', context.collectors);
   const modes: ScenarioModeResult[] = [];
   const single = traces[0];
   const parallel = traces[1];
@@ -742,7 +812,7 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
   }
   collector.tagHttpStatus(beforeSingle, singleCapture.status);
   const singleRun = slice(collector, beforeSingle);
-  modes.push({ id: 'c/single', title: 'Single forced tool call', status: singleRun.failed ? 'fail' : 'pass', assertionIds: singleRun.ids });
+  modes.push({ id: 'c/single', title: 'Single forced tool call', status: modeStatus(singleRun), assertionIds: singleRun.ids });
 
   if (parallel) {
     const beforeParallel = collector.all.length;
@@ -755,7 +825,7 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
     }
     collector.tagHttpStatus(beforeParallel, parallelCapture.status);
     const parallelRun = slice(collector, beforeParallel);
-    modes.push({ id: 'c/parallel', title: 'Two tool calls in one response', status: parallelRun.failed ? 'fail' : 'pass', assertionIds: parallelRun.ids });
+    modes.push({ id: 'c/parallel', title: 'Two tool calls in one response', status: modeStatus(parallelRun), assertionIds: parallelRun.ids });
   } else {
     // The single-tool live trace asks for `parallel_tool_calls: false`, so the
     // multi-call shape is genuinely not applicable here rather than untested.
@@ -923,7 +993,7 @@ const D_STREAMING_LEG_UNJUDGEABLE: readonly CheckId[] = ['D-STATEFUL-PREVIOUS-ID
 const D_STATELESS_LEG_IDS: readonly CheckId[] = ['D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO', 'D-TERMINAL-STATE'];
 
 async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
-  const collector = new AssertionCollector('d');
+  const collector = new AssertionCollector('d', context.collectors);
   const modes: ScenarioModeResult[] = [];
   const firstLeg = traces[0];
   const streaming = traces[1];
@@ -1052,7 +1122,18 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       }
     } catch (error) {
       const reason = describeRunnerError(error);
-      collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason);
+      const facts = failureFactsOf(error);
+      if (facts.capture) context.captures.push(facts.capture);
+      /*
+       * P0-2: a leg that threw keeps its execution facts. The row used to be
+       * written with the reason text alone, so this leg's failure carried no
+       * status and no kind, and the verdict had to guess which of them it was.
+       */
+      collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason, {
+        ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
+        ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
+      });
+      collector.tagHttpStatus(beforeStreaming, facts.httpStatus ?? null);
     }
   }
   const streamingRun = slice(collector, beforeStreaming);
@@ -1086,7 +1167,14 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     }
   } catch (error) {
     const reason = describeRunnerError(error);
-    collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason);
+    const facts = failureFactsOf(error);
+    if (facts.capture) context.captures.push(facts.capture);
+    // Same rule as the stateful leg: the row keeps the execution facts.
+    collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason, {
+      ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
+      ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
+    });
+    collector.tagHttpStatus(beforeStateless, facts.httpStatus ?? null);
   }
   const statelessRun = slice(collector, beforeStateless);
   modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: modeStatus(statelessRun), assertionIds: statelessRun.ids });
@@ -1156,7 +1244,7 @@ function consumedCallIds(capture: HttpCapture): string[] {
 /* ------------------------------------------------------------------ */
 
 async function scenarioE(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
-  const collector = new AssertionCollector('e');
+  const collector = new AssertionCollector('e', context.collectors);
   /** What each trace actually answered, so the classifier notes describe this run. */
   const seen: number[] = [];
   for (const trace of traces) {

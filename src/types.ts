@@ -90,6 +90,16 @@ export interface RawSnippet {
   bytes: number;
 }
 
+/** One redirect hop this run actually followed, oldest first. */
+export interface RedirectHop {
+  /** The hop's own status (3xx). Kept even when the chain failed afterwards. */
+  status: number;
+  /** Where the hop pointed, redacted like every other URL in the capture. */
+  location: string;
+  /** True when the hop crossed to another origin, which drops credentials. */
+  crossOrigin: boolean;
+}
+
 export interface HttpCapture {
   url: string;
   method: string;
@@ -102,6 +112,14 @@ export interface HttpCapture {
   responseHeaders: Record<string, string>;
   durationMs: number;
   redirects: number;
+  /**
+   * Where the chain went, hop by hop (P1-3).
+   *
+   * The redirect *count* plus a free-text note was the only record, so a refused
+   * or over-budget chain could not be told apart from one that never redirected,
+   * and none of it survived into the evidence as data.
+   */
+  redirectHistory?: RedirectHop[];
   /** Transport-level failure description (timeout, reset, DNS...). */
   transportError?: string;
   /** Raw JSON body for non-streaming requests (already redacted). */
@@ -169,6 +187,18 @@ export interface FixtureFile {
  */
 export type SkipKind = 'not-applicable' | 'unverified';
 
+/**
+ * How an exchange failed, when the failure was not a graded HTTP response.
+ *
+ * These are the runner's own kinds, carried to the report as a structured fact.
+ * They exist so the verdict can name what actually happened (a budget stop, a
+ * timeout, a transport reset, a refused redirect) instead of reading the wording
+ * of `actual`, and instead of collapsing every row without a status into "no
+ * response" — which is one specific situation, not the shape of failure in
+ * general (P0, unified execution facts).
+ */
+export type ExecutionFailureKind = 'budget' | 'transport' | 'timeout' | 'too-large' | 'redirect' | 'unsupported';
+
 export interface AssertionResult {
   id: string;
   level: Level;
@@ -189,6 +219,15 @@ export interface AssertionResult {
    * pattern-matching the human-readable `actual` text.
    */
   httpStatus?: number;
+  /**
+   * How the exchange behind this row failed, when it failed before a response
+   * could be graded.
+   *
+   * `httpStatus` and this field answer different questions: the status says what
+   * the endpoint answered (when anything did), this says why the exchange
+   * stopped. A row carrying neither is a genuine `no-response`.
+   */
+  failureKind?: ExecutionFailureKind;
   /**
    * Which kind of skip this is, present only when `status` is `skip`.
    *
