@@ -350,6 +350,19 @@ async function commandCheck(options: CheckOptions): Promise<number> {
       const result = await runScenario(id, store.load(id).traces, context);
       results.push(result);
       if (!config.quiet) process.stderr.write(`${result.status} (${result.requests} request(s))\n`);
+      /*
+       * B1 supplement: a credential that was rejected once will be rejected for every later
+       * scenario too, so the run stops instead of spending the rest of its budget on the same
+       * answer. The scenarios that did not run stay absent from `results` — the completeness
+       * logic then reports the run as partial rather than letting the silence read as a pass.
+       */
+      if (result.assertions.some((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)) {
+        warnings.push(
+          `the credential was rejected at scenario ${id}: the run stopped there instead of spending the remaining ` +
+            `${order.length - order.indexOf(id) - 1} scenario(s) on the same answer`,
+        );
+        break;
+      }
     }
 
     if (options.codexSmoke) {
@@ -388,14 +401,34 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    * compatibility result. The status comes from the rows themselves — the runner tags every
    * response — so a 401 or 403 that arrived anywhere in the run is visible without asking the
    * verdict to guess. The report carries the same sentence so the document and the exit code agree.
+   *
+   * B1 adds a second source: a gateway can answer 401 and then drop the connection, and those rows
+   * carry the status only in their text (the capture, and with it the tag, never completed). Reading
+   * both keeps the refusal honest in either shape instead of reporting "not ready" for a bad key.
    */
   const authRejected =
-    assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)?.httpStatus ?? null;
+    assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)?.httpStatus ??
+    assertions.reduce<number | null>((found, assertion) => {
+      if (found !== null) return found;
+      const match = /\bHTTP (401|403)\b/.exec(`${assertion.actual} ${assertion.evidence}`);
+      return match === null ? null : Number(match[1]);
+    }, null);
   if (authRejected !== null) {
-    warnings.push(
-      `the endpoint answered HTTP ${authRejected}: the credential was rejected, so this run established nothing about the ` +
-        'protocol. Fix the credential and run again; an auth rejection is not an incompatibility finding.',
-    );
+    /*
+     * B1: an auth rejection is not a finding. The report used to print `VERDICT NOT-READY` and
+     * suggest `F-V1-RESPONSES-ROUTE` / `F-ENDPOINT-BASE-URL` — "this gateway may be incompatible,
+     * try this route" — for what is a wrong or missing credential. The verdict withdraws its
+     * judgement instead, and the reason travels in one shape that terminal and JSON both read.
+     */
+    verdict.finalState = 'refused';
+    verdict.refusal = {
+      kind: 'credential-rejected',
+      status: authRejected,
+      note:
+        `the endpoint answered HTTP ${authRejected} during this run: the credential was rejected, so no judgement was reached ` +
+        'about the endpoint. Fix the credential (--api-key-env) and run again — an auth rejection is not an incompatibility finding.',
+    };
+    verdict.reasons.unshift(verdict.refusal.note);
   }
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 
@@ -439,7 +472,9 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     fixes: fixesForFailures(
       failedIds,
       [],
-      assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500) ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL'] : [],
+      authRejected !== null || assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500)
+        ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL']
+        : [],
     ),
     scope,
     counters: {
@@ -521,10 +556,10 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     fail('internal: this report carries assertion ids the registry does not declare, so no verdict is reported');
     return EXIT_UNUSABLE;
   }
-  if (authRejected !== null) {
+  if (verdict.finalState === 'refused') {
     fail(
-      `the endpoint answered HTTP ${authRejected}: the credential was rejected, so this run measured no protocol behaviour. ` +
-        'That is a configuration problem — fix the credential and run again — not a NOT-READY finding about the endpoint.',
+      `${verdict.refusal?.note ?? 'the run was refused'}` +
+        ' The exit code is 2: this run measured no protocol behaviour, so there is no verdict to read.',
     );
     return EXIT_UNUSABLE;
   }
@@ -655,7 +690,7 @@ async function smokeAgainst(
 function printPlan(
   order: ScenarioId[],
   store: FixtureStore,
-  config: { model: string; mock: string; limits: { maxRequests: number; timeoutMs: number } },
+  config: { model: string; mock: string; baseUrl: string | null; limits: { maxRequests: number; timeoutMs: number } },
   notes: string[],
 ): number {
   const lines: string[] = [];
@@ -673,6 +708,9 @@ function printPlan(
     `${TOOL_NAME} ${VERSION} — dry run, nothing was sent\n` +
       `  model:     ${config.model}\n` +
       `  mode:      ${config.mock === 'off' ? 'live endpoint' : `bundled fake server (${config.mock})`}\n` +
+      // The URL the run would actually use, after the scheme is assumed and the display is
+      // normalized — the point of a dry run is to see this before spending a request on it.
+      `  url:       ${config.baseUrl ?? '(the bundled fake server, chosen at run time)'}\n` +
       `  budget:    ${planned} planned request(s), ${config.limits.maxRequests} allowed, ${config.limits.timeoutMs} ms timeout\n` +
       `  scenarios:\n${lines.join('\n')}\n`,
   );
@@ -997,6 +1035,16 @@ function buildProgram(): Command {
     .showHelpAfterError(true)
     .showSuggestionAfterError(true)
     .configureHelp({ sortSubcommands: true });
+
+  program.addHelpText(
+    'after',
+    `
+Examples:
+  $ codex-compat check --base-url https://gateway.example.com/v1 --allow-remote
+  $ codex-compat check --mock pass --format json | jq .verdict.level
+  $ codex-compat check --base-url https://gateway.example.com/v1 --only a --dry-run
+  $ codex-compat doctor --config ~/.codex/config.toml`,
+  );
 
   program
     .command('check', { isDefault: true })

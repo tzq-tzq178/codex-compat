@@ -229,8 +229,29 @@ export interface FixRecommendation {
   triggeredBy: string[];
 }
 
+export interface VerdictRefusal {
+  kind: 'credential-rejected';
+  /** The status the endpoint answered (401 or 403). */
+  status: number;
+  /** One sentence a reader can act on, in the report's own voice. */
+  note: string;
+}
+
 export interface Verdict {
   level: VerdictLevel;
+  /**
+   * Whether the ladder reached a judgement at all (B1).
+   *
+   * `adjudicated` is the normal case. `refused` means the run stopped on a configuration-level
+   * problem — at present a rejected credential — before the endpoint could be judged, so the report
+   * must not present a `NOT-READY` finding and no "verified route" advice may travel with it: there
+   * is no verdict to read, only a reason the run stopped. Terminal and JSON report the same
+   * `finalState`, which is what keeps a consumer from reading one as a finding and the other as an
+   * error.
+   */
+  finalState: 'adjudicated' | 'refused';
+  /** Why no judgement was reached, when `finalState` is `refused`; otherwise `null`. */
+  refusal: VerdictRefusal | null;
   reasons: string[];
   criticalFailures: string[];
   warnings: number;

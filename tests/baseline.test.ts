@@ -18,6 +18,8 @@ afterAll(() => {
 function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict {
   return {
     level,
+    finalState: 'adjudicated',
+    refusal: null,
     reasons: [],
     criticalFailures: [],
     warnings: 0,

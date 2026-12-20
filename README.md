@@ -331,7 +331,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.1.4 check \
+          npx -y codex-compat-cli@0.1.6 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
@@ -478,7 +478,7 @@ named, and the raw JSON stays outside the repository. It fills in from
 | self-hosted gateway | LiteLLM proxy, started locally by the maintainer | 1.114.0 | 0.1.2 | 2026-12-18 | `CODEX-READY` † |
 | third-party gateway (L3) | independent relay, streaming Responses | — | probe | 2026-12-19 | `NOT-READY` (stateful continuation) |
 
-† Measured with 0.1.2, including the since-corrected fixture-id attribution; pending re-measurement with 0.1.4.
+† Measured with 0.1.2, including the since-corrected fixture-id attribution; pending re-measurement with 0.1.6.
 
 **Contributing a report.** Run the checker against a gateway you are authorized to test, then file the
 [endpoint report](.github/ISSUE_TEMPLATE/endpoint-report.yml) with redacted JSON only — the tool's redaction

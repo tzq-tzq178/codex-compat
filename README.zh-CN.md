@@ -274,7 +274,7 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 | 自建网关 | 维护者本机启动的 LiteLLM 代理 | 1.114.0 | 0.1.2 | 2026-12-18 | `CODEX-READY` † |
 | 第三方网关（L3） | 独立中转，流式 Responses | — | 探针 | 2026-12-19 | `NOT-READY`（有状态续接） |
 
-† 0.1.2 测得，含已修正的 fixture-id 归因；待 0.1.4 重测确认。
+† 0.1.2 测得，含已修正的 fixture-id 归因；待 0.1.6 重测确认。
 
 **提交报告**：对你有权测试的网关运行后，用 [endpoint report](.github/ISSUE_TEMPLATE/endpoint-report.yml)
 提交脱敏 JSON（工具自带脱敏层剥离密钥与主机，绝不粘贴密钥），注明网关类别/版本、模型、日期与工具版本。

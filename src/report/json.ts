@@ -31,6 +31,13 @@ function ordered(envelope: ReportEnvelope): unknown {
     verdict: {
       level: verdict.level,
       protocolCeiling: verdict.protocolCeiling,
+      /*
+       * B1: the document and the exit code have to agree. `finalState` says whether this run
+       * reached a judgement at all, and `refusal` carries the one sentence both channels print,
+       * so a consumer reading the JSON cannot mistake a rejected credential for a finding.
+       */
+      finalState: verdict.finalState,
+      refusal: verdict.refusal,
       // What the evidence in this run can justify, and how much of the surface
       // it speaks about (0.1.6, four-way audit). `level` is clamped to the
       // ceiling, so a consumer that only reads `level` still sees the honest

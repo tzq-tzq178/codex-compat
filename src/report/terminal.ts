@@ -215,7 +215,13 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
     }
   }
   lines.push('');
-  lines.push(`${GUTTER}${palette.bold}VERDICT ${verdictColor(palette, envelope.verdict.level)}${level}${palette.reset}`);
+  // B1: a refused run has no verdict to print. Printing `VERDICT NOT-READY` for a rejected
+  // credential would present a configuration mistake as a finding about the endpoint.
+  lines.push(
+    envelope.verdict.finalState === 'refused'
+      ? `${GUTTER}${palette.bold}NO VERDICT${palette.reset}  the run was refused before it could judge the endpoint`
+      : `${GUTTER}${palette.bold}VERDICT ${verdictColor(palette, envelope.verdict.level)}${level}${palette.reset}`,
+  );
   for (const reason of envelope.verdict.reasons) {
     for (const [index, piece] of wrap(reason, width - 10, 0).entries()) {
       lines.push(`${GUTTER}${index === 0 ? '  why  ' : '       '} ${piece}`);
@@ -241,10 +247,14 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   const verdictLines: string[] = [];
   verdictLines.push(
     `protocol ${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}` +
-      ` · CLI ${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}` +
       ` · evidence ${envelope.verdict.source}` +
       ` · scope ${envelope.verdict.scope}` +
       (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
+  );
+  // The two halves of the claim, on two lines: a reader should not have to read a long mixed
+  // sentence to learn that the wire format held while no CLI session was ever driven.
+  verdictLines.push(
+    `CLI      ${envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified'}`,
   );
   for (const tier of envelope.verdict.tiers) {
     const mark = tier.status === 'verified' ? '✓' : tier.status === 'failed' ? '✗' : '?';

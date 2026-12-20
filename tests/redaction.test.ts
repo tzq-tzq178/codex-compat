@@ -71,6 +71,8 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
     mode: 'live',
     verdict: {
       level: 'NOT-READY',
+      finalState: 'adjudicated',
+      refusal: null,
       reasons: [`nothing answered at http://${canary}/v1/responses`],
       criticalFailures: ['A-HTTP-STATUS'],
       warnings: 0,

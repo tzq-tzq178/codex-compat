@@ -571,6 +571,8 @@ export function computeVerdict(input: VerdictInput): Verdict {
 
   return {
     level,
+    finalState: 'adjudicated',
+    refusal: null,
     reasons,
     scope,
     evidenceCeiling,

@@ -65,6 +65,10 @@ async function waitForTerminal(runId: string, timeoutMs = 90_000): Promise<Recor
 }
 
 beforeAll(async () => {
+  // B3: this server is a child process, so the variable has to be in its environment before it
+  // starts. The A7 transport-failure case needs a usable credential (scope-1 refuses a run without
+  // one), and the suite must not depend on a variable that happens to be unset on this machine.
+  process.env.CODEX_COMPAT_TRANSPORT_KEY = 'sentinel-not-a-real-key';
   server = spawn(process.execPath, ['--import', 'tsx', join(REPO, 'scripts/gui-run.mjs'), '--port', '0'], {
     cwd: REPO,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -274,13 +278,14 @@ describe('the local execution side', { timeout: 120_000 }, () => {
   });
 
   it('keeps the cause a transport failure left in the report, which stderr never carried', async () => {
-    // A7 (second round): with a dead endpoint and an unset key environment the CLI exits 1,
-    // prints only `note: wrote …` on stderr and records the cause in the report. Before this
-    // round `lastError` stayed null, so D02 showed no reason for five failed scenarios.
+    // A7 (second round): with a dead endpoint the CLI exits 1 and records the cause in the report.
+    // Before that round `lastError` stayed null, so D02 showed no reason for five failed scenarios.
+    // B3: the key variable is set for this server in `beforeAll` — scope-1 refuses a run without a
+    // usable credential, and this suite must not depend on a variable that happens to be unset.
     const check = await precheck({
       mode: 'real',
       baseUrl: 'http://127.0.0.1:9/v1',
-      apiKeyEnv: 'A7_UNSET_KEY_X',
+      apiKeyEnv: 'CODEX_COMPAT_TRANSPORT_KEY',
       allowPrivate: 'on',
       runId: 'arealfail',
     });
