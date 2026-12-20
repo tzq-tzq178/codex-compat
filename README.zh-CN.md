@@ -27,7 +27,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 ```
 
-第二条命令就是全部产品：一个地址、一个密钥、一行判定、一份报告。
+第二条命令就是全部产品：一个地址、一个密钥、一个判定、一份报告。
 
 **你会看到什么** —— 一份可归档的报告，加一行 `--quiet` 时的判定：
 
@@ -42,13 +42,12 @@ codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests)
 这一行要分三句读。`RESPONSES-COMPATIBLE` 是本次运行的证据支撑到的档位（阶梯共四级，报告永远写明为什么停在这一级，见下文「四级判定」）；
 `51/67` 说的是本次运行覆盖了多少被断言的表面，不是分数；`7/8 requests` 的分母是本次运行的**请求预算**（`--max-requests`，默认 8）——
 分母是「这次允许发多少」，所以分子小了只说明它更早停下，报告会写明原因。`PARTIAL` 标记「没测全」：`--only`、某个场景没跑、
-本该判定的关键断言没判成；它接在同一行末尾，并且这次运行以 `2` 退出——比如这次 `--only a` 的通过：
+本该判定的关键断言没判成；部分运行照样回答某个具体问题，只是永远不当成完整通过来呈现。只要这次运行是部分的，
+该标记就接在汇总行末尾——包括 `--allow-partial-exit-0` 让部分运行以 `0` 退出的那种：
 
 ```text
 codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 ```
-
-部分运行照样回答某个具体问题，只是永远不当成完整通过来呈现。
 
 **缺 Key 或 Key 为空是拒跑，不是警告**：exit `2`、一个请求都不发、不打判定——回环目标也不例外，因为没有凭据的运行只能
 测出网关怎么拒绝一个空 Key。只有 `--mock` 和 `doctor` 两个例外（见下文「退出码」）。

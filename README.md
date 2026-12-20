@@ -31,7 +31,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 ```
 
-The second command is the whole product: one address, one key, one verdict line, one report.
+The second command is the whole product: one address, one key, one verdict, one report.
 
 **What you get back** — a report you can archive, and the verdict as one line when you ask for it with `--quiet`:
 
@@ -49,14 +49,13 @@ ladder has four rungs and the report always says why it stopped where it stopped
 is how much of the graded surface the run spoke about, not a grade. `7/8 requests` is the run's **request budget**
 (`--max-requests`, default 8): the denominator is what the run was allowed to send, so a smaller numerator means
 it stopped earlier and the report says why. `PARTIAL` marks a run that did not measure the whole surface —
-`--only`, a scenario that did not run, a critical check it was meant to grade and could not; it is appended to the
-same line and the run exits `2`, as in this `--only a` pass:
+`--only`, a scenario that did not run, a critical check it was meant to grade and could not; a partial run still
+answers a question, it is just never presented as a complete pass. The tag rides on the end of the summary line
+whenever the run is partial — including when `--allow-partial-exit-0` lets a partial run exit `0`:
 
 ```text
 codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 ```
-
-a partial run still answers a question, it is just never presented as a complete pass.
 
 A **missing or empty key is a refusal, not a warning**: the run exits `2`, sends no request and prints no verdict —
 loopback included, because a run without a credential would only measure the gateway's rejection of an empty one.
