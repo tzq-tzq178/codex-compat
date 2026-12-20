@@ -283,10 +283,10 @@ written by a different schema version stops the run at exit `2` and says which o
 
 `check` needs an endpoint; `doctor` needs nothing. It reads the Codex CLI config you already have — `~/.codex/config.toml`,
 `$CODEX_HOME/config.toml` when that variable is set, or whatever `--config` names — and reports what the CLI would do with
-it: the `base_url`, the URL the CLI composes from that base URL, the `wire_api`, and whether the variable named by `env_key`
-exists.
+it: the `base_url` (redacted if it carries credentials), the URL the CLI composes from that base URL, the `wire_api`, and
+whether the variable named by `env_key` is set and non-empty — never its value.
 
-It reads **no key value**, sends **no request** and needs **no network**. The error patterns it names are the ones that
+It prints **no key value** — a `base_url` that carries credentials is redacted before it is shown — sends **no request** and needs **no network**. The error patterns it names are the ones that
 still look like a working config: `/v1` doubled (`…/v1/v1`) or missing, a `base_url` that already ends in `/responses` (the
 CLI appends its own, so that becomes `/responses/responses`), plain `http` to a host that is not this machine, and a
 `wire_api` that is not `responses`.
@@ -294,7 +294,7 @@ CLI appends its own, so that becomes `/responses/responses`), plain `http` to a 
 ```bash
 codex-compat doctor                            # the default location
 codex-compat doctor --config ./config.toml     # any file you name
-# -> provider, base_url, wire_api, env_key (set / not set), the composed request URL, then problems and notes
+# -> provider, base_url, wire_api, env_key (set and non-empty / not set), the composed request URL, then problems and notes
 ```
 
 Exit codes: `0` no configuration problem, `1` configuration problems found, `2` the file is missing or cannot be parsed.
@@ -447,7 +447,7 @@ shares no code with this project, and it is not the package you install — `cod
 
 We registered with and screened approximately 35 providers, identifying two positive cases. This was a self-selected sample, not a representative market survey, and should not be interpreted as a market-wide compatibility rate.
 
-In a separate real-world test, the official Codex CLI completed a small coding task end to end through one verified gateway, earning a PASS under the tested configuration. The task covered file reading, code modification, and test execution.
+In a separate real-world test, the official Codex CLI completed a small coding task end to end through one verified gateway, earning a PASS under the tested configuration — that PASS comes from the independent end-to-end acceptance recorded outside this repository, not from a `check` verdict. The task covered file reading, code modification, and test execution.
 
 This demonstrates a working integration path for the tested gateway and setup. It does not establish broad provider compatibility, multi-gateway coverage, or universal compatibility across models and configurations.
 

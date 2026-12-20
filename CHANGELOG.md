@@ -15,7 +15,8 @@ released version with evidence in the repository.
 - **Added `codex-compat doctor`**: the offline counterpart to `check`. It reads a Codex CLI config
   (`~/.codex/config.toml`, `$CODEX_HOME/config.toml`, or `--config <path>`), prints the provider, the `base_url`,
   the request URL the CLI composes from that base URL, the `wire_api`, and whether the variable named by `env_key`
-  exists — reading **no key value**, sending **no request**, needing **no network**. It reports the patterns that
+  exists and is non-empty — its value is never printed, stored or sent — sending **no request**, needing
+  **no network**. It reports the patterns that
   still look like a working config: `/v1` doubled (`…/v1/v1`) or missing, a `base_url` that already ends in
   `/responses` (the CLI appends its own), plain `http` to a host that is not this machine, and a `wire_api` that is
   not `responses`. Exit codes: `0` no configuration problem, `1` configuration problems found, `2` the file is

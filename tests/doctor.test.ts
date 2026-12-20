@@ -80,6 +80,14 @@ describe('the doctor report over the fixture classes', () => {
     expect(report.provider.envKeySet).toBe(true);
     expect(report.requestUrl.value).toBe('https://gateway.example.test/v1/responses');
     expect(report.requestUrl.normalization).toBe('appended-responses');
+    expect(report.parse.tableCount).toBe(1);
+    expect(report.findings.filter((finding) => finding.severity === 'problem')).toEqual([]);
+  });
+
+  it('trims a trailing slash before appending /responses', () => {
+    const report = buildDoctorReport(fixturePath('trailing-slash.toml'), 'explicit', OK_ENV);
+    expect(report.requestUrl.value).toBe('https://gateway.example.test/v1/responses');
+    expect(report.requestUrl.normalization).toBe('appended-responses');
     expect(report.findings.filter((finding) => finding.severity === 'problem')).toEqual([]);
   });
 
@@ -87,7 +95,7 @@ describe('the doctor report over the fixture classes', () => {
     const report = buildDoctorReport(fixturePath('ok.toml'), 'explicit', OK_ENV);
     const text = formatDoctorReport(report);
     expect(text).not.toContain(SENTINEL_KEY);
-    expect(text).toContain('variable is set (value not read)');
+    expect(text).toContain('variable is set and non-empty (its value is never printed, stored or sent)');
     expect(JSON.stringify(report)).not.toContain(SENTINEL_KEY);
   });
 
@@ -102,18 +110,53 @@ describe('the doctor report over the fixture classes', () => {
     const report = buildDoctorReport(fixturePath('missing-v1.toml'), 'explicit', OK_ENV);
     expect(report.findings.map((finding) => finding.code)).toContain('missing-v1');
     expect(doctorExitCode(report)).toBe(1);
+    // F1: the printed request URL and the finding must name the same URL — doctor composes with
+    // the Codex CLI's rule (trim the slash, append /responses), not check's endpoint normalization.
+    expect(report.requestUrl.value).toBe('https://gateway.example.test/responses');
+    expect(report.findings.find((finding) => finding.code === 'missing-v1')?.message).toContain(
+      'https://gateway.example.test/responses',
+    );
   });
 
   it('reports a base URL that already ends in /responses', () => {
     const report = buildDoctorReport(fixturePath('duplicated-responses.toml'), 'explicit', OK_ENV);
     expect(report.findings.map((finding) => finding.code)).toContain('duplicated-responses');
     expect(doctorExitCode(report)).toBe(1);
+    expect(report.requestUrl.value).toBe('https://gateway.example.test/v1/responses/responses');
+    expect(report.requestUrl.normalization).toBe('already-responses');
+    expect(report.findings.find((finding) => finding.code === 'duplicated-responses')?.message).toContain(
+      'https://gateway.example.test/v1/responses/responses',
+    );
   });
 
   it('reports plain http to a host that is not this machine', () => {
     const report = buildDoctorReport(fixturePath('plain-http.toml'), 'explicit', OK_ENV);
     expect(report.findings.map((finding) => finding.code)).toContain('plain-http');
     expect(doctorExitCode(report)).toBe(1);
+    // F2: doctor is offline. The url-policy notes that belong to `check` — the ones that promise a
+    // real request and name --allow-remote / --allow-private — must not appear anywhere in its text.
+    const text = formatDoctorReport(report);
+    expect(text).not.toContain('--allow-remote');
+    expect(text).not.toContain('--allow-private');
+    expect(text).not.toContain('this run sends real requests');
+    expect(text).not.toContain('url-note');
+  });
+
+  it('hides credentials a base_url carries, and says that it did', () => {
+    const report = buildDoctorReport(fixturePath('credentials-in-url.toml'), 'explicit', OK_ENV);
+    expect(report.findings.map((finding) => finding.code)).toContain('credentials-in-base-url');
+    expect(report.requestUrl.redacted).toBe(true);
+    expect(report.provider.baseUrl).toContain('<credentials hidden>');
+    // The fixture's password, query value, fragment and user are all sentinels: nothing of the
+    // config may reach the terminal or the JSON, because config files are where real keys get pasted.
+    const text = formatDoctorReport(report);
+    for (const secret of ['sup3r-s3cret', 'SENTINEL_QUERY_KEY', 'SENTINEL_FRAGMENT', 'operator']) {
+      expect(text).not.toContain(secret);
+      expect(JSON.stringify(report)).not.toContain(secret);
+    }
+    expect(text).toContain('[redacted]');
+    // A query string must not make the /v1 path check fire on a base URL that does have /v1.
+    expect(report.findings.map((finding) => finding.code)).not.toContain('missing-v1');
   });
 
   it('keeps three separate findings instead of collapsing them', () => {
@@ -131,6 +174,9 @@ describe('the doctor report over the fixture classes', () => {
     expect(report.parse.problems.length).toBeGreaterThanOrEqual(3);
     expect(report.status).toBe('unreadable');
     expect(doctorExitCode(report)).toBe(2);
+    // F5: an unparsable file reports its parse problems alone. Stacked "no [table]" / "no wire_api"
+    // findings would read as separate defects the file may not even have.
+    expect(report.findings.every((finding) => finding.code === 'toml-problem')).toBe(true);
   });
 
   it('reports a missing config file as unreadable, with exit 2', () => {
@@ -197,6 +243,29 @@ describe('the command through the real CLI', () => {
   it('exits 2 when the file cannot be parsed, and 1 when it parses but is wrong', () => {
     expect(run(['doctor', '--config', 'tests/fixtures/doctor/bad-toml.toml']).code).toBe(2);
     expect(run(['doctor', '--config', 'tests/fixtures/doctor/double-v1.toml']).code).toBe(1);
+  });
+
+  it('never prints the url-policy notes that belong to check', () => {
+    // F2: doctor is offline. `check`'s url-policy notes promise a real request and name
+    // --allow-remote / --allow-private; none of that may appear in a doctor run.
+    for (const fixture of ['ok.toml', 'plain-http.toml', 'missing-v1.toml', 'duplicated-responses.toml']) {
+      const result = run(['doctor', '--config', `tests/fixtures/doctor/${fixture}`]);
+      for (const banned of ['--allow-remote', '--allow-private', 'this run sends real requests', 'url-note']) {
+        expect(result.stdout).not.toContain(banned);
+        expect(result.stderr).not.toContain(banned);
+      }
+    }
+  });
+
+  it('hides a config that carries credentials, in stdout and in stderr', () => {
+    // F3: the fixture's password, query value, fragment and user name are all sentinels.
+    const result = run(['doctor', '--config', 'tests/fixtures/doctor/credentials-in-url.toml']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('<credentials hidden>');
+    for (const secret of ['sup3r-s3cret', 'SENTINEL_QUERY_KEY', 'SENTINEL_FRAGMENT', 'operator']) {
+      expect(result.stdout).not.toContain(secret);
+      expect(result.stderr).not.toContain(secret);
+    }
   });
 
   it('reaches no network: the doctor module contains no request machinery', () => {

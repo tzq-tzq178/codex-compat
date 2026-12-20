@@ -1,0 +1,8 @@
+# A base_url whose trailing slash the Codex CLI trims before appending /responses.
+model = "gpt-6.2-sol"
+model_provider = "trailing"
+
+[model_providers.trailing]
+base_url = "https://gateway.example.test/v1/"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

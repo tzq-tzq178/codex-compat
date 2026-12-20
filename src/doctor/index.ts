@@ -4,10 +4,15 @@
  * `check` answers "does this endpoint run Codex" by sending requests. The doctor
  * answers the question that comes *before* that: is the config the operator already
  * has even pointing anywhere sensible? It reads `~/.codex/config.toml`, prints the
- * base URL, the URL the Codex CLI will actually compose from it, the `wire_api`, and
- * whether the variable named by `env_key` exists — and it does none of the three
- * things that would make that answer expensive: it reads no key value, sends no
- * request, and needs no network at all.
+ * base URL (redacted if it carries credentials), the URL the Codex CLI will actually
+ * compose from it, the `wire_api`, and whether the variable named by `env_key` is set
+ * and non-empty — and it does none of the three things that would make that answer
+ * expensive: it never prints, stores or sends a key value, it sends no request, and it
+ * needs no network at all.
+ *
+ * The request URL follows the Codex CLI's own rule (trim trailing slashes, append
+ * `/responses`), *not* `check`'s endpoint normalization — borrowing that rule made the
+ * printed URL contradict doctor's own findings.
  *
  * The error patterns it reports are the ones that silently produce a plausible-looking
  * config: `/v1` doubled or missing, a base URL that already ends in `/responses` (the
@@ -17,7 +22,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { evaluateUrlPolicy, UrlPolicyError } from '../security/url-policy.js';
 import { parseToml, tomlString, type TomlProblem } from './toml.js';
 
 export type DoctorStatus = 'ok' | 'config-problems' | 'unreadable';
@@ -46,10 +50,11 @@ export interface DoctorReport {
     wireApiLine: number | null;
     envKey: string | null;
     envKeyLine: number | null;
-    /** `true`/`false` for "the variable exists in this process's environment"; null when unknown. */
+    /** `true`/`false` for "the variable exists and is non-empty"; null when unknown. Its value is never printed, stored or sent. */
     envKeySet: boolean | null;
   };
-  requestUrl: { value: string | null; normalization: string | null; error: string | null };
+  /** The URL the Codex CLI composes from `base_url`. `redacted` marks a value that hid credentials. */
+  requestUrl: { value: string | null; normalization: string | null; error: string | null; redacted: boolean };
   findings: DoctorFinding[];
 }
 
@@ -101,7 +106,7 @@ export function buildDoctorReport(
         envKeyLine: null,
         envKeySet: null,
       },
-      requestUrl: { value: null, normalization: null, error: null },
+      requestUrl: { value: null, normalization: null, error: null, redacted: false },
       findings: [
         {
           code: 'config-missing',
@@ -134,7 +139,7 @@ export function buildDoctorReport(
         envKeyLine: null,
         envKeySet: null,
       },
-      requestUrl: { value: null, normalization: null, error: null },
+      requestUrl: { value: null, normalization: null, error: null, redacted: false },
       findings: [
         {
           code: 'config-unreadable',
@@ -147,7 +152,14 @@ export function buildDoctorReport(
   }
 
   const document = parseToml(raw);
-  const tableCount = new Set([...document.values.keys()].map((key) => key.split('.').slice(0, -1).join('.'))).size;
+  // F4: keys at the file's root live in the implicit root scope; counting that empty name as a
+  // table made a config with a single [table] report "2 tables".
+  const scopes = new Set(
+    [...document.values.keys()]
+      .map((key) => key.split('.').slice(0, -1).join('.'))
+      .filter((scope) => scope !== ''),
+  );
+  const tableCount = scopes.size;
 
   for (const problem of document.problems) {
     findings.push({
@@ -156,6 +168,32 @@ export function buildDoctorReport(
       message: problem.message,
       line: problem.line,
     });
+  }
+
+  if (document.problems.length > 0) {
+    // F5: with an unparsable file the derived checks have nothing to stand on. "no [table]", "no
+    // wire_api", "no env_key" printed beside three parse errors read as four independent defects,
+    // so this stops here, reports the parse problems alone, and lets the caller exit 2.
+    return {
+      configPath,
+      pathSource,
+      exists: true,
+      status: 'unreadable',
+      parse: { ok: false, problems: document.problems, keyCount: document.values.size, tableCount: 0 },
+      provider: {
+        name: null,
+        nameLine: null,
+        baseUrl: null,
+        baseUrlLine: null,
+        wireApi: null,
+        wireApiLine: null,
+        envKey: null,
+        envKeyLine: null,
+        envKeySet: null,
+      },
+      requestUrl: { value: null, normalization: null, error: null, redacted: false },
+      findings,
+    };
   }
 
   const providerName = tomlString(document, 'model_provider');
@@ -190,49 +228,60 @@ export function buildDoctorReport(
     }
   }
 
-  let requestUrl: DoctorReport['requestUrl'] = { value: null, normalization: null, error: null };
+  let requestUrl: DoctorReport['requestUrl'] = { value: null, normalization: null, error: null, redacted: false };
   if (baseUrl.value !== null) {
-    try {
-      const decision = evaluateUrlPolicy(baseUrl.value);
-      requestUrl = {
-        value: decision.normalizedUrl,
-        normalization: decision.normalization,
-        error: null,
-      };
-      for (const note of decision.notes) {
-        findings.push({ code: 'url-note', severity: 'note', message: note, line: baseUrl.line });
-      }
-    } catch (error) {
-      const message = error instanceof UrlPolicyError ? error.message : String(error);
-      requestUrl = { value: null, normalization: null, error: message };
+    const composition = composeCliRequestUrl(baseUrl.value);
+    if (composition.error !== null) {
+      requestUrl = { value: null, normalization: null, error: composition.error, redacted: false };
       findings.push({
         code: 'unusable-base-url',
         severity: 'problem',
-        message: `base_url cannot be used: ${message}`,
+        message: `base_url cannot be used: ${composition.error}`,
         line: baseUrl.line,
       });
+    } else {
+      const redaction = redactUrl(composition.value ?? '');
+      requestUrl = {
+        value: redaction.display,
+        normalization: composition.normalization,
+        error: null,
+        redacted: redaction.redacted,
+      };
+      if (redaction.redacted) {
+        findings.push({
+          code: 'credentials-in-base-url',
+          severity: 'problem',
+          message:
+            'base_url carries credentials (user information, or a query or fragment): this output shows a redacted form — keep the key in the variable named by env_key instead',
+          line: baseUrl.line,
+        });
+      }
     }
+  const composedUrl = requestUrl.value ?? '(no base_url)';
 
-    const lower = baseUrl.value.trim().toLowerCase();
+    // Path checks read the URL without its query or fragment: `…/v1?api_key=…` does have /v1, and
+    // a query string would otherwise make every path pattern miss.
+    const withoutQueryOrFragment = (baseUrl.value.split('#')[0] ?? baseUrl.value).split('?')[0] ?? baseUrl.value;
+    const lower = withoutQueryOrFragment.trim().toLowerCase();
     if (/\/v1\/v1(\/|$)/.test(lower)) {
       findings.push({
         code: 'double-v1',
         severity: 'problem',
-        message: 'base_url repeats /v1 — the Codex CLI appends /responses to this path, so requests would go to …/v1/v1/responses',
+        message: `base_url repeats /v1 — the Codex CLI trims the trailing slash and appends /responses, so requests would go to ${composedUrl}`,
         line: baseUrl.line,
       });
     } else if (/\/responses(\/|$)/.test(lower)) {
       findings.push({
         code: 'duplicated-responses',
         severity: 'problem',
-        message: 'base_url already ends in /responses — the Codex CLI appends its own, so requests would go to …/responses/responses',
+        message: `base_url already ends in /responses — the Codex CLI appends its own, so requests would go to ${composedUrl}`,
         line: baseUrl.line,
       });
     } else if (!/\/v1(\/|$)/.test(lower)) {
       findings.push({
         code: 'missing-v1',
         severity: 'problem',
-        message: 'base_url carries no /v1 path segment — the CLI would post to <host>/responses (or <host>//responses after this tool normalizes it), which is not where OpenAI-compatible gateways serve',
+        message: `base_url carries no /v1 path segment — the Codex CLI appends /responses, so requests would go to ${composedUrl}; OpenAI-compatible gateways normally serve /v1/responses`,
         line: baseUrl.line,
       });
     }
@@ -283,13 +332,16 @@ export function buildDoctorReport(
       line: null,
     });
   } else if (envKey.value !== null) {
-    envKeySet = Object.prototype.hasOwnProperty.call(env, envKey.value) && env[envKey.value] !== undefined && env[envKey.value] !== '';
-    // The value itself is never read, printed, hashed or compared.
+    // "set" means set and non-empty: an empty key behaves like an unset one, so that is exactly
+    // what the report claims. Comparing against '' is not reading the value for any purpose
+    // beyond that — none of it is ever printed, stored, hashed or sent.
+    const rawValue = env[envKey.value];
+    envKeySet = Object.prototype.hasOwnProperty.call(env, envKey.value) && rawValue !== undefined && rawValue !== '';
     if (!envKeySet) {
       findings.push({
         code: 'env-key-absent',
         severity: 'problem',
-        message: `env_key = "${envKey.value}" but that variable is not set in this environment (its value is not read by this command)`,
+        message: `env_key = "${envKey.value}" but that variable is not set (or is empty) in this environment; its value is never printed, stored or sent by this command`,
         line: envKey.line,
       });
     }
@@ -305,7 +357,7 @@ export function buildDoctorReport(
     provider: {
       name: provider,
       nameLine: providerName.line,
-      baseUrl: baseUrl.value,
+      baseUrl: baseUrl.value === null ? null : redactUrl(baseUrl.value).display,
       baseUrlLine: baseUrl.line,
       wireApi: wireApi.value,
       wireApiLine: wireApi.line,
@@ -318,6 +370,59 @@ export function buildDoctorReport(
   };
 }
 
+/**
+ * How the Codex CLI composes a request URL: it trims trailing slashes off `base_url` and appends
+ * `/responses`. This is measured, not assumed — a `base_url` that already ended in `/responses`
+ * made the CLI post to `…/responses/responses` (this tool's own 0.1.2 regression, recorded in
+ * `docs/cases/l2-self-hosted-gateway.md`), and the real gateway run under
+ * `gui-acceptance/evidence/real-codex-cli/` posts to `<base_url>/responses`.
+ *
+ * `check` normalizes endpoints differently (it may add `/v1`). Reusing that rule here — as this
+ * command first did — printed a request URL that contradicted doctor's own findings, so doctor
+ * owns this rule and the findings quote the URL it produces.
+ */
+function composeCliRequestUrl(rawBaseUrl: string): { value: string | null; normalization: string | null; error: string | null } {
+  const trimmed = rawBaseUrl.trim();
+  if (trimmed === '') return { value: null, normalization: null, error: 'base_url is empty' };
+  const trimmedSlash = trimmed.replace(/\/+$/, '');
+  if (trimmedSlash === '') return { value: null, normalization: null, error: 'base_url is only slashes' };
+  const alreadyResponses = /\/responses$/i.test(trimmedSlash);
+  return {
+    value: `${trimmedSlash}/responses`,
+    normalization: alreadyResponses ? 'already-responses' : 'appended-responses',
+    error: null,
+  };
+}
+
+/**
+ * A `base_url` can carry credentials — `https://user:pass@host/v1`, `?api_key=…`, `#token` — and
+ * this command prints the base URL. Anything that could hold a secret is replaced before it
+ * reaches the terminal or the JSON, and the caller adds a `credentials-in-base-url` finding so
+ * the redaction is visible rather than silent.
+ */
+function redactUrl(raw: string): { display: string; redacted: boolean } {
+  const trimmed = raw.trim();
+  const withoutFragment = trimmed.split('#')[0] ?? trimmed;
+  const hasFragment = withoutFragment !== trimmed;
+  const [beforeQuery, ...rest] = withoutFragment.split('?');
+  const head = beforeQuery ?? withoutFragment;
+  const hasQuery = rest.length > 0;
+  let display = head;
+  let redacted = hasFragment || hasQuery;
+  const authority = /^([a-z][a-z0-9+.-]*:\/\/)([^/]*)([\s\S]*)$/i.exec(head);
+  if (authority !== null) {
+    const scheme = authority[1] ?? '';
+    const hostPart = authority[2] ?? '';
+    const restOfPath = authority[3] ?? '';
+    if (hostPart.includes('@')) {
+      redacted = true;
+      display = `${scheme}<credentials hidden>@${hostPart.split('@').pop() ?? ''}${restOfPath}`;
+    }
+  }
+  if (hasQuery) display = `${display}?<parameters hidden>`;
+  return { display, redacted };
+}
+
 function lineSuffix(line: number | null): string {
   return line === null ? '' : `  (line ${line})`;
 }
@@ -325,13 +430,13 @@ function lineSuffix(line: number | null): string {
 /** The human-readable form. Deliberately plain text: it is read in a terminal, in an issue. */
 export function formatDoctorReport(report: DoctorReport): string {
   const out: string[] = [];
-  out.push('codex-compat doctor — offline config check (reads no key value, sends no request, needs no network)');
+  out.push('codex-compat doctor — offline config check (reports whether env_key is set and non-empty; never prints, stores or sends its value; sends no request, needs no network)');
   out.push('');
   out.push(`config:   ${report.configPath}   (${report.pathSource === 'explicit' ? 'from --config' : report.pathSource === 'codex-home' ? 'from $CODEX_HOME' : 'default location'})`);
   if (!report.exists) {
     out.push('status:   no config file here');
   } else {
-    out.push(`parsed:   ${report.parse.ok ? 'ok' : `${report.parse.problems.length} problem(s)`} (${report.parse.keyCount} keys, ${report.parse.tableCount} tables)`);
+    out.push(`parsed:   ${report.parse.ok ? 'ok' : `${report.parse.problems.length} problem(s)`} (${report.parse.keyCount} ${report.parse.keyCount === 1 ? 'key' : 'keys'}, ${report.parse.tableCount} ${report.parse.tableCount === 1 ? 'table' : 'tables'})`);
   }
   const provider = report.provider;
   out.push('');
@@ -340,12 +445,18 @@ export function formatDoctorReport(report: DoctorReport): string {
   out.push(`wire_api: ${provider.wireApi ?? '(not set)'}${lineSuffix(provider.wireApiLine)}`);
   out.push(
     `env_key:  ${provider.envKey ?? '(not set)'}${
-      provider.envKeySet === null ? '' : provider.envKeySet ? '   variable is set (value not read)' : '   variable is NOT set (value not read)'
+      provider.envKeySet === null
+        ? ''
+        : provider.envKeySet
+          ? '   variable is set and non-empty (its value is never printed, stored or sent)'
+          : '   variable is NOT set (or empty) — its value is never printed, stored or sent'
     }${lineSuffix(provider.envKeyLine)}`,
   );
   out.push('');
   out.push('request URL the Codex CLI composes from this base_url:');
-  out.push(`  ${report.requestUrl.value ?? `(none — ${report.requestUrl.error ?? 'no base_url'})`}${report.requestUrl.normalization === null ? '' : `   [${report.requestUrl.normalization}]`}`);
+  out.push(
+    `  ${report.requestUrl.value ?? `(none — ${report.requestUrl.error ?? 'no base_url'})`}${report.requestUrl.normalization === null ? '' : `   [${report.requestUrl.normalization}]`}${report.requestUrl.redacted ? '   [redacted]' : ''}`,
+  );
   out.push('');
   const problems = report.findings.filter((finding) => finding.severity === 'problem');
   const notes = report.findings.filter((finding) => finding.severity === 'note');

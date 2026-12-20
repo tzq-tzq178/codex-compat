@@ -189,17 +189,17 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 ## 离线自检：`doctor`
 
 `check` 需要一个端点；`doctor` 什么都不需要。它读你已有的 Codex CLI 配置——`~/.codex/config.toml`、设置了该变量时的
-`$CODEX_HOME/config.toml`、或 `--config` 指定的任意文件——然后报告 CLI 拿它去做什么：`base_url`、CLI 由该 base URL
-拼出的最终 URL、`wire_api`，以及 `env_key` 指名的变量是否存在。
+`$CODEX_HOME/config.toml`、或 `--config` 指定的任意文件——然后报告 CLI 拿它去做什么：`base_url`（若其中带凭据则先遮蔽）、
+CLI 由该 base URL 拼出的最终 URL、`wire_api`，以及 `env_key` 指名的变量是否**已设置且非空**（从不显示其值）。
 
-它**不读任何密钥值**、**不发任何请求**、**不需要网络**。它点名的错误模式正是那些"看起来没问题"的配置：`/v1` 重复
+它**不打印任何密钥值**（带凭据的 `base_url` 会先被遮蔽）、**不发任何请求**、**不需要网络**。它点名的错误模式正是那些"看起来没问题"的配置：`/v1` 重复
 （`…/v1/v1`）或缺失、`base_url` 已经以 `/responses` 结尾（CLI 自己还会再拼一次，于是变成 `/responses/responses`）、
 对非本机主机使用明文 `http`、以及 `wire_api` 不是 `responses`。
 
 ```bash
 codex-compat doctor                            # 默认位置
 codex-compat doctor --config ./config.toml     # 指定任意文件
-# -> provider、base_url、wire_api、env_key（已设置 / 未设置）、拼出的请求 URL，然后列出 problems 与 notes
+# -> provider、base_url、wire_api、env_key（已设置且非空 / 未设置）、拼出的请求 URL，然后列出 problems 与 notes
 ```
 
 退出码：`0` 无配置问题，`1` 发现配置问题，`2` 文件缺失或无法解析。`doctor` 从不判定端点：配置可以完全正确，而网关照样
@@ -251,7 +251,7 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。
 
-在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**。该任务覆盖**读文件、改代码与执行测试**。
+在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**（该 PASS 来自本仓库之外的独立端到端验收记录，**不是** `check` 的端点判定）。该任务覆盖**读文件、改代码与执行测试**。
 
 这证明了「该网关 + 该配置」下存在一条可用的集成路径。它不构成对供应商广泛兼容性、多网关覆盖、或跨模型与跨配置的通用兼容性的任何结论。
 
