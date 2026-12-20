@@ -39,3 +39,19 @@ The re-acceptance report (`docs/gui-acceptance.md`, commit `27922b8`, built on `
 | A7 | A real failure still showed `lastError: null` on a run that exited 1; the page said "see the log" | `absorbReport` distils the failure from the run report (level, incompleteness, failed scenarios, reasons) and the exit handler fills `lastError` from it; the D02 page gained a 失败原因 panel and an exit-code note that separates a low verdict from a failed run | `tests/gui-run.test.ts`: a real transport failure asserts `执行未通过` in `lastError`, that it is not a `note:`, and the panel text |
 
 One measurement correction: PDF and ZIP embed generation timestamps, so their bytes are not reproducible — only their sizes are stable. The page and its fixture now say so.
+
+## 9. Third round: the A5 dossier closure
+
+The re-acceptance of `44736ec` (`docs/gui-acceptance.md`, commit `86a1cea`) closed A1, A2, A3, A4, A6 and A7 and returned A5 alone: the dossier still described work that had already been run as "not run", and the status file said `COMPLETE`. Documentation only — no code changed, and `npm run verify` still exits 0 (45 files / 427 tests).
+
+| File | What was wrong | What it says now |
+|---|---|---|
+| `99-final/RESUME.md` | `:9` claimed `COMPLETE`; `:25` still listed the three supplementary tests as remaining | status is `二轮返工完成，等待豆包复验` (never `COMPLETE`); the remaining list is empty and points at `06-Windows/ACCEPTANCE.md` and the A4 evidence |
+| `99-final/SUMMARY.md` | `:26` recorded R-A08 and the failure paths as "not run this round, the page says 未提供" | the first round is labelled history; the second round is recorded as run, with the evidence path |
+| `99-final/OPEN-ISSUES.md` | item 1 contradicted item 5 about R-A08 | both say the A4 run happened; 12 items, not 11 |
+| `99-final/P0-CHECKLIST.md` | P0-X2 and the P0-07 note still said R-A08 was not run | both point at `05-R06/evidence/a4-failures/` |
+| `99-final/DELIVERY.md` | the header still carried the first round's `60bbbfb` / `1d58b3a` without saying so | the first round is marked history and the current tip is named |
+| `05-R06/evidence/A4-EXPORT-VERIFICATION.md` | §6 said the failure paths had not been re-run and were still `未提供` | marked as first-round history, with the second-round run appended |
+| `05-R06/evidence/A4-FAILURE-PATHS.md` | the three supplementary tests lacked an explicit expected result | each now records scope, steps, expected result, actual result and the evidence path |
+
+The three supplementary tests, with their expectations: the four formats each answer 200 and write `sop.<ext>` while the source SOP stays at 22 files / 788,090 bytes (md and html hash-reproducible, pdf and zip size-stable); R-A08 fails visibly with `EPERM` when the export root is not writable and returns 200 with the previous hash once the permission is back; a submission without the confirmation box answers 400 `没有勾选确认：未执行导出。` and touches neither directory.
