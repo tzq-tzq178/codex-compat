@@ -71,6 +71,11 @@ function scenarioBlock(envelope: ReportEnvelope, scenario: ScenarioResult): stri
     for (const assertion of failing) {
       const evidence = assertion.evidence.trim() === '' ? '(no evidence captured)' : assertion.evidence;
       lines.push(`- \`${cell(assertion.id)}\` — ${cell(evidence)}`);
+      // §2.5: one redacted line of the body itself, so the reason a gateway gave is in the
+      // report by default rather than only behind --include-raw-snippets.
+      if (assertion.responseBodySummary !== undefined) {
+        lines.push(`  - body (redacted): ${cell(assertion.responseBodySummary)}`);
+      }
     }
     lines.push('');
   }

@@ -56,7 +56,7 @@ function assertionRows(assertions: AssertionResult[]): string {
         <td>${esc(assertion.level)}</td>
         <td>${pill(assertion.status)}</td>
         <td>${esc(assertion.expected)}</td>
-        <td>${esc(assertion.actual)}${assertion.evidence.trim() !== '' && assertion.status !== 'pass' ? `<div class="evidence">${esc(assertion.evidence)}</div>` : ''}</td>
+        <td>${esc(assertion.actual)}${assertion.evidence.trim() !== '' && assertion.status !== 'pass' ? `<div class="evidence">${esc(assertion.evidence)}</div>` : ''}${assertion.responseBodySummary === undefined ? '' : `<div class="evidence body">${esc(assertion.responseBodySummary)}</div>`}</td>
       </tr>`,
     )
     .join('\n');

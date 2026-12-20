@@ -148,6 +148,8 @@ function assertionLines(
       ['expected', assertion.expected],
       ['actual  ', assertion.actual],
       ['evidence', assertion.evidence],
+      // §2.5: one redacted line of the body itself; skipped when the body had no text.
+      ['body    ', assertion.responseBodySummary ?? ''],
     ] as Array<[string, string]>) {
       const [label, value] = column;
       if (value.trim() === '' || (label.trim() === 'evidence' && assertion.status === 'pass')) continue;

@@ -30,8 +30,26 @@ export interface RunRequest {
   snippetBytes: number;
 }
 
-export class RunnerError extends Error {
-  constructor(
+/** How wide one summary line of a response body may be. */
+const BODY_SUMMARY_LIMIT = 200;
+
+/**
+ * The first non-empty line of an already-redacted body, or undefined when the body carried no
+ * text at all.
+ *
+ * §2.5 of the second segment: this line is kept on every capture, so a report can say what the
+ * gateway answered without the reader opting into `--include-raw-snippets`.
+ */
+function bodySummaryLine(redacted: string): string | undefined {
+  const line = redacted
+    .split(/\r?\n/)
+    .find((part) => part.trim() !== '')
+    ?.trim();
+  if (line === undefined || line === '') return undefined;
+  return line.length > BODY_SUMMARY_LIMIT ? `${line.slice(0, BODY_SUMMARY_LIMIT - 1)}…` : line;
+}
+
+export class RunnerError extends Error {  constructor(
     message: string,
     readonly kind: 'budget' | 'transport' | 'timeout' | 'too-large' | 'redirect' | 'unsupported',
     readonly capture?: HttpCapture,
@@ -288,6 +306,13 @@ export class Runner {
             capture,
           );
         }
+
+        /*
+         * §2.5: one redacted line of the body is kept for every capture — the report summarises
+         * what the gateway said by default, while `--include-raw-snippets` stays the opt-in
+         * extra it always was.
+         */
+        capture.bodySummary = bodySummaryLine(this.redactor.text(body.text));
 
         if (request.includeRawSnippets) {
           capture.rawResponseSnippet = this.snippet(this.redactor.text(body.text), request.snippetBytes);

@@ -1,0 +1,154 @@
+/**
+ * The result page owes a reader one sentence they can act on: can I use this, can I not, or
+ * did the run simply not find out. It also owes them the difference between "the gateway is
+ * having an operational problem" (no balance, no quota, upstream down, model unknown) and
+ * "this endpoint does not speak the dialect" — two different facts that used to arrive as the
+ * same NOT-READY, and a warning that must stay visible when a passing run carries one.
+ *
+ * Every case below runs a committed report or a mutation of one, so the wording is pinned to
+ * reports that exist rather than to invented fixtures.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import { buildD03View, type D03View } from '../src/gui/d03-view.js';
+import { renderD03Page } from '../src/gui/d03/render.js';
+
+const sample = (name: string): string => readFileSync(new URL(`../gui/d03/samples/${name}`, import.meta.url), 'utf8');
+const PASS = 'example-pass.report.json';
+const FAIL_NO_TOOLS = 'example-fail-no-tools.report.json';
+
+type Report = Record<string, unknown>;
+
+function parse(raw: string): Report {
+  return JSON.parse(raw) as Report;
+}
+
+/** The first failing assertion row, which is what a numbered case mutates. */
+function firstFailure(report: Report): Record<string, unknown> {
+  const rows = (report.assertions ?? []) as Array<Record<string, unknown>>;
+  const row = rows.find((entry) => entry.status === 'fail');
+  expect(row).toBeDefined();
+  return row as Record<string, unknown>;
+}
+
+function verdict(report: Report): Record<string, unknown> {
+  return report.verdict as Record<string, unknown>;
+}
+
+function conclude(report: Report): D03View['conclusion'] {
+  return buildD03View(JSON.stringify(report)).conclusion;
+}
+
+describe('the three-class conclusion', () => {
+  it('reads a complete passing run as usable, and keeps the warnings visible', () => {
+    const c = conclude(parse(sample(PASS)));
+    expect(c.kind).toBe('usable');
+    expect(c.headline).toContain('能用');
+    expect(c.headline).toContain('RESPONSES-COMPATIBLE');
+    // The bundled sample is the fake endpoint, so the sentence must not read as a real finding.
+    expect(c.demo).toBe(true);
+    expect(c.headline).toContain('模拟');
+    expect(c.warning).not.toBeNull();
+    expect(c.warning).toContain('4');
+  });
+
+  it('reads a complete failing run as unusable, without blaming the report', () => {
+    const c = conclude(parse(sample(FAIL_NO_TOOLS)));
+    expect(c.kind).toBe('unusable');
+    expect(c.headline).toContain('不能用');
+    expect(c.headline).toContain('NOT-READY');
+    expect([...c.operational, ...c.protocol].length).toBeGreaterThan(0);
+  });
+
+  it('separates an operational refusal from a protocol incompatibility', () => {
+    const operational = parse(sample(FAIL_NO_TOOLS));
+    firstFailure(operational).httpStatus = '402';
+    const c = conclude(operational);
+    expect(c.operational.join(' ')).toContain('余额');
+    expect(c.protocol.join(' ')).not.toContain(firstFailure(operational).id as string);
+
+    const protocol = parse(sample(FAIL_NO_TOOLS));
+    firstFailure(protocol).httpStatus = '200';
+    const p = conclude(protocol);
+    expect(p.protocol.join(' ')).toContain('协议');
+    expect(p.operational.join(' ')).not.toContain(firstFailure(protocol).id as string);
+  });
+
+  it('leads with the model advice when the endpoint reports an unknown model', () => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    const row = firstFailure(report);
+    row.httpStatus = '404';
+    row.fixId = 'F-MODEL-ROUTING';
+    const c = conclude(report);
+    expect(c.operational.join(' ')).toContain('换模型');
+    expect(c.operational.join(' ')).toContain('/v1/models');
+    expect(c.next).toContain('换模型');
+    expect(c.next).not.toContain('base URL');
+  });
+
+  it('says the run did not find out when it was incomplete, and names what was not measured', () => {
+    const report = parse(sample(PASS));
+    verdict(report).incomplete = true;
+    const c = conclude(report);
+    expect(c.kind).toBe('not-measured');
+    expect(c.headline).toContain('没测完');
+    expect(c.notMeasured.length).toBeGreaterThan(0);
+  });
+
+  it('says there is no conclusion at all when the report carries no level', () => {
+    const report = parse(sample(PASS));
+    delete verdict(report).level;
+    const c = conclude(report);
+    expect(c.kind).toBe('not-measured');
+    expect(c.headline).toContain('没有判定');
+  });
+
+  it('keeps a connection-layer failure out of the protocol list', () => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    verdict(report).failureLayer = 'connection';
+    const c = conclude(report);
+    expect(c.operational.join(' ')).toContain('连接层');
+    expect(c.protocol.join(' ')).not.toContain('协议');
+  });
+});
+
+describe('how the page presents it', () => {
+  const page = (raw: string): string => renderD03Page(buildD03View(raw));
+
+  it('puts the conclusion above every other panel, with the class in words', () => {
+    const html = page(sample(PASS));
+    expect(html).toContain('class="panel conclusion usable"');
+    expect(html).toContain('能用');
+    const conclusion = html.indexOf('class="panel conclusion');
+    expect(conclusion).toBeGreaterThan(html.indexOf('class="banner'));
+    expect(conclusion).toBeLessThan(html.indexOf('失败与注意事项'));
+    expect(conclusion).toBeLessThan(html.indexOf('阅读这份报告时要注意的事'));
+  });
+
+  it('keeps operational and protocol causes in separate groups', () => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    firstFailure(report).httpStatus = '402';
+    const html = page(JSON.stringify(report));
+    expect(html).toContain('运营性问题（端点和账号的状态，不是协议不兼容）');
+    expect(html).toContain('402 端点报告余额不足');
+    expect(html).not.toContain('协议层不兼容');
+  });
+
+  it('shows a failure as three parts and folds the evidence away', () => {
+    const html = page(sample(FAIL_NO_TOOLS));
+    expect(html).toContain('发生了什么');
+    expect(html).toContain('为什么');
+    expect(html).toContain('下一步做什么');
+    expect(html).toMatch(/<details class="evidence">\s*<summary>查看证据<\/summary>/);
+    expect(html).not.toMatch(/<details class="evidence" open/);
+  });
+
+  it('marks an unfinished run as not measured on the page', () => {
+    const report = parse(sample(PASS));
+    verdict(report).incomplete = true;
+    const html = page(JSON.stringify(report));
+    expect(html).toContain('class="panel conclusion not-measured"');
+    expect(html).toContain('没测到的部分');
+  });
+});

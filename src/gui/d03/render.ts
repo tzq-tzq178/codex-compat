@@ -13,6 +13,7 @@
 
 import { esc, scalar, statusDisplay, yesNo, MISSING_TEXT } from '../shared/view-helpers.js';
 import type { D03Failure, D03View } from '../d03-view.js';
+import type { CodexConfigSnippet } from '../../codex-config/index.js';
 
 const QUESTION_INDEX = ['①', '②', '③', '④'];
 
@@ -194,23 +195,113 @@ ${rows
 </section>`;
 }
 
+/**
+ * §2 of the segment order: the panel a reader who reads nothing else should still get.
+ * 能用 / 不能用 / 没测出来 is decided in the view model; this only lays it out, keeps the
+ * operational and protocol causes visually apart, and never hides a warning or the part a
+ * stopped run did not measure.
+ */
+function conclusionBlock(view: D03View): string {
+  if (view.error !== null) return '';
+  const c = view.conclusion;
+  const group = (tone: 'operational' | 'protocol', title: string, items: string[]): string =>
+    items.length === 0
+      ? ''
+      : `  <div class="conclusion-group ${tone}">
+    <h4>${esc(title)}</h4>
+    <ul>
+${items.map((item) => `      <li>${esc(item)}</li>`).join('\n')}
+    </ul>
+  </div>`;
+  const warning = c.warning === null ? '' : `  <p class="warning-line">⚠ ${esc(c.warning)}</p>\n`;
+  const notMeasured =
+    c.notMeasured.length === 0
+      ? ''
+      : `  <details class="not-measured">
+    <summary>没测到的部分（${c.notMeasured.length} 项）</summary>
+    <ul>
+${c.notMeasured.map((item) => `      <li>${esc(item)}</li>`).join('\n')}
+    </ul>
+  </details>
+`;
+  return `<section class="panel conclusion ${c.kind}">
+  <h2 class="conclusion-headline">${esc(c.headline)}</h2>
+  <p class="note">${esc(c.why)}</p>
+  <p class="note">${esc(c.next)}</p>
+${warning}${group('operational', '运营性问题（端点和账号的状态，不是协议不兼容）', c.operational)}${group(
+    'protocol',
+    '协议层不兼容',
+    c.protocol,
+  )}${notMeasured}</section>`;
+}
+
+/**
+ * §3: the configuration a usable run can hand over, and the honest answer when it cannot.
+ *
+ * Three cases, in this order: an offline demo has no endpoint to write into a config file, an
+ * unusable or unmeasured run has nothing to hand over (its repair path is the failure list), and
+ * a usable run gets the snippet. The recommendation placeholder is deliberate: this round has no
+ * recommendation system, and saying so once is better than an empty panel.
+ */
+function codexConfigBlock(view: D03View, snippet: CodexConfigSnippet | null): string {
+  if (view.mock) {
+    return `<section class="panel config-handover demo">
+  <h3>Codex 配置</h3>
+  <p class="note">这次是离线演示（DEMO）：端点是一个本地桩，没有可以写进 Codex 配置的真实地址。</p>
+</section>`;
+  }
+  if (view.conclusion.kind !== 'usable') {
+    return `<section class="panel config-handover blocked">
+  <h3>Codex 配置</h3>
+  <p class="note">这次运行没有到「能用」，所以没有配置可以交给 Codex：先按上面的失败项把端点修好，再跑一次。</p>
+  <p class="note">换站推荐：本版不提供（推荐系统不在本段范围内）。</p>
+</section>`;
+  }
+  if (snippet === null) {
+    return `<section class="panel config-handover blocked">
+  <h3>Codex 配置</h3>
+  <p class="note">这次运行的地址无法解析成 base_url，所以没有生成配置；确认地址后重跑一次即可。</p>
+  <p class="note">换站推荐：本版不提供（推荐系统不在本段范围内）。</p>
+</section>`;
+  }
+  return `<section class="panel config-handover">
+  <h3>Codex 配置</h3>
+  <p class="note">把下面这段粘进 Codex 的配置文件。片段里没有 Key 本身，只有一个环境变量名。</p>
+  <div class="snippet">
+    <pre id="codex-config">${esc(snippet.toml)}</pre>
+    <button type="button" class="copy" onclick="navigator.clipboard.writeText(document.getElementById('codex-config').textContent)">复制配置</button>
+  </div>
+  <ol class="placement">
+${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join('\n')}
+  </ol>
+  <p class="note assumption">${esc(snippet.assumption)}</p>
+</section>`;
+}
+
 function failureBlock(failure: D03Failure): string {
   const status = statusDisplay(failure.status);
-  const part = (label: string, value: string, unknown: boolean): string =>
-    `      <div class="part${unknown ? ' unknown' : ''}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
+  const unknown = (value: string, prefix: string): boolean => value.startsWith(prefix);
+  const part = (label: string, value: string, unknownFlag: boolean): string =>
+    `      <div class="part${unknownFlag ? ' unknown' : ''}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
+  // §2.2: three parts a reader can act on, with the technical detail folded behind 查看证据.
+  const happened = `预期 ${failure.expected}；实际 ${failure.actual}`;
+  const happenedUnknown = unknown(failure.expected, MISSING_TEXT) && unknown(failure.actual, MISSING_TEXT);
   return `  <article class="failure ${status.tone}">
     <div class="head">
       <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
       <strong>${esc(failure.scenario)} / ${esc(failure.id)}</strong>
-      <span class="badge">${esc(failure.level)}</span>
     </div>
     <div class="parts">
-${part('预期', failure.expected, failure.expected === MISSING_TEXT)}
-${part('实际', failure.actual, failure.actual === MISSING_TEXT)}
-${part('原因', failure.cause, failure.cause.startsWith('原因未确定'))}
-${part('影响', failure.impact, failure.impact.startsWith('影响未提供'))}
-${part('复现建议', failure.remediation, failure.remediation.startsWith('复现建议未提供'))}
+${part('发生了什么', happened, happenedUnknown)}
+${part('为什么', failure.cause, unknown(failure.cause, '原因未确定'))}
+${part('下一步做什么', failure.remediation, unknown(failure.remediation, '复现建议未提供'))}
     </div>
+    <details class="evidence">
+      <summary>查看证据</summary>
+      <div class="part"><span class="k">等级</span>${esc(failure.level)}</div>
+      <div class="part"><span class="k">处置条目</span>${esc(failure.impact)}</div>
+      <div class="part"><span class="k">检查项</span>${esc(failure.id)}</div>
+    </details>
   </article>`;
 }
 
@@ -315,7 +406,15 @@ ${view.warnings.map((warning) => `    <li>${esc(warning)}</li>`).join('\n')}
  * Render the whole page body. `manifest` carries the sample's provenance (path and
  * SHA-256 recorded by the build script) so the footer can name the exact bytes.
  */
-export function renderD03Page(view: D03View, manifest?: { samples?: Record<string, { path: string; sha256: string }>; active?: string }): string {
+export function renderD03Page(
+  view: D03View,
+  manifest?: {
+    samples?: Record<string, { path: string; sha256: string }>;
+    active?: string;
+    /** §3: the config a caller with live run data can hand over; absent means none was built. */
+    codexConfig?: CodexConfigSnippet | null;
+  },
+): string {
   const entry = manifest?.samples?.[manifest.active ?? ''] ?? null;
   const provenance =
     entry === null
@@ -325,6 +424,8 @@ export function renderD03Page(view: D03View, manifest?: { samples?: Record<strin
         )}</code></p>`;
   return `${headerBlock(view, manifest?.samples !== undefined)}
 ${bannerFor(view)}
+${conclusionBlock(view)}
+${codexConfigBlock(view, manifest?.codexConfig ?? null)}
 ${verdictTitle(view)}
 ${questionsBlock(view)}
 ${ceilingsBlock(view)}

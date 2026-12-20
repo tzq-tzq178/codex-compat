@@ -110,6 +110,47 @@ export interface D03Scenario {
   rows: D03DetailRow[];
 }
 
+/**
+ * The one sentence the result page exists to deliver. Three classes, never merged:
+ * `usable` (the run finished and the level is RESPONSES-COMPATIBLE or above),
+ * `unusable` (the run finished and the level is below that), and `not-measured`
+ * (the run carried no level at all, or it was stopped before it finished).
+ *
+ * WHY the split is here and not in the page: "the gateway has no balance" and "this
+ * endpoint does not speak the dialect" reach a reader as two different facts, and a
+ * run that stopped early reaches them as a third. Deriving that from the report's own
+ * fields — `verdict.level`, `verdict.incomplete`, `scope`, each failing row's
+ * `httpStatus`, and the fix layer the ground round added — keeps the page a shell.
+ */
+export type D03ConclusionKind = 'usable' | 'unusable' | 'not-measured';
+
+export interface D03Conclusion {
+  kind: D03ConclusionKind;
+  /** 能用 / 不能用 / 没测出来, with the report's own level when it carries one. */
+  headline: string;
+  /** Why, in the report's own terms. */
+  why: string;
+  /** What the reader should do next. */
+  next: string;
+  /** Operational causes: the account or the gateway, not the dialect. */
+  operational: string[];
+  /** Dialect-level incompatibilities. */
+  protocol: string[];
+  /** A passing run that still carries warn-level failures; never silent. */
+  warning: string | null;
+  /** What an unfinished run did not measure. */
+  notMeasured: string[];
+  /** True when the conclusion is about the bundled fake endpoint, not a gateway. */
+  demo: boolean;
+}
+
+/** What one failing row contributes to the operational / protocol split. */
+interface FailureFact {
+  id: string;
+  httpStatus: string | null;
+  layer: string | null;
+}
+
 export interface D03View {
   ok: boolean;
   error: { kind: 'empty' | 'unreadable-json' | 'not-a-report'; message: string; detail: string | null } | null;
@@ -137,6 +178,8 @@ export interface D03View {
     cliVerified: Field<boolean>;
     cliLevel: Field<string>;
   };
+  /** The three-class conclusion, shown above every other panel. */
+  conclusion: D03Conclusion;
   ceilings: {
     protocol: Field<string>;
     evidence: Field<string>;
@@ -168,7 +211,15 @@ export interface D03View {
   };
   failures: D03Failure[];
   scenarios: D03Scenario[];
-  fixes: { id: string; title: string; action: string; confidence: string; triggeredBy: string[]; appliesTo: string[] }[];
+  fixes: {
+    id: string;
+    title: string;
+    action: string;
+    confidence: string;
+    triggeredBy: string[];
+    appliesTo: string[];
+    layer: string | null;
+  }[];
   counters: {
     requests: Field<number>;
     maxRequests: Field<number>;
@@ -343,15 +394,23 @@ export function buildD03ViewFromReport(input: unknown): D03View {
       confidence: text(fx.confidence),
       triggeredBy: asArray(fx.triggeredBy).map((item) => text(item)),
       appliesTo: asArray(fx.appliesTo).map((item) => text(item)),
+      /** `connection` / `protocol`, or null when the report predates the field. */
+      layer: asString(fx.layer),
     };
   });
   const fixById = new Map(fixes.map((fx) => [fx.id, fx]));
 
+  const failureFacts: FailureFact[] = [];
   const failures: D03Failure[] = sortRows(rows.filter((row) => row.status === 'fail' || row.status === 'warn')).map(
     (row) => {
       const detail = toDetailRow(row, duplicateIds);
       const fixId = asString(row.fixId);
       const fix = fixId === null ? undefined : fixById.get(fixId);
+      // Collected for the three-class conclusion: the fix layer is evidence-backed when
+      // the report carries it, and the row's own status code is the fallback.
+      if (detail.status === 'fail') {
+        failureFacts.push({ id: detail.id, httpStatus: asString(row.httpStatus), layer: fix?.layer ?? null });
+      }
       return {
         scenario: detail.scenario,
         id: detail.id,
@@ -436,6 +495,21 @@ export function buildD03ViewFromReport(input: unknown): D03View {
   if (schemaVersion === null) warningsExtra.push('schemaVersion 缺失：无法核对报告字段口径。');
   if (asString(report.generatedAt) === null) warningsExtra.push('generatedAt 缺失。');
 
+  const conclusion = buildConclusion({
+    level: verdictLevel,
+    levelText,
+    incomplete,
+    scope: scopeRaw,
+    failureLayer: asString(v.failureLayer),
+    mock,
+    warned: warned ?? 0,
+    warnIds: failures.filter((failure) => failure.status === 'warn').map((failure) => failure.id),
+    failureFacts,
+    fixes,
+    notTested,
+    completenessNote,
+  });
+
   return {
     ok: true,
     error: null,
@@ -462,6 +536,8 @@ export function buildD03ViewFromReport(input: unknown): D03View {
       cliVerified: field(cliVerified, 'verdict.cliVerified'),
       cliLevel: field(cliLevel, 'verdict.cliLevel'),
     },
+    /** §2 of the segment order: the three-class conclusion, above every other panel. */
+    conclusion,
     ceilings,
     counts: {
       passed,
@@ -497,6 +573,134 @@ export function buildD03ViewFromReport(input: unknown): D03View {
       skippedScenarios: field(asNumber(countersBlock.skippedScenarios), 'counters.skippedScenarios'),
     },
   };
+}
+
+interface ConclusionInput {
+  level: string | null;
+  levelText: string;
+  incomplete: boolean | null;
+  scope: string | null;
+  failureLayer: string | null;
+  mock: boolean;
+  warned: number;
+  warnIds: string[];
+  failureFacts: FailureFact[];
+  fixes: D03View['fixes'];
+  notTested: string[];
+  completenessNote: string | null;
+}
+
+/**
+ * Status codes that say something about the account or the gateway rather than about the
+ * dialect. Everything else — including a 200-shaped response that does not parse — lands in
+ * the protocol list, because that is the only claim the row's own evidence supports.
+ */
+const OPERATIONAL_BY_STATUS: Record<string, string> = {
+  '401': '端点拒绝了这份凭据',
+  '402': '端点报告余额不足',
+  '403': '端点报告没有额度或权限',
+  '404': '端点没有这个模型或路径',
+  '429': '端点限流',
+};
+
+function operationalReason(status: string): string | null {
+  const named = OPERATIONAL_BY_STATUS[status];
+  if (named !== undefined) return named;
+  const code = Number(status);
+  if (Number.isFinite(code) && code >= 500) return '端点或它的上游故障';
+  return null;
+}
+
+/** The three-class conclusion, derived only from fields the report actually carries. */
+function buildConclusion(input: ConclusionInput): D03Conclusion {
+  const rank = ladderIndex(input.level);
+  const scopeUnfinished = input.scope !== null && input.scope !== 'complete';
+  const unfinished = input.incomplete === true || scopeUnfinished;
+  const kind: D03ConclusionKind =
+    rank === null ? 'not-measured' : unfinished ? 'not-measured' : rank >= 1 ? 'usable' : 'unusable';
+
+  const operational: string[] = [];
+  const protocol: string[] = [];
+  const connectionRun = input.failureLayer === 'connection';
+  for (const fact of input.failureFacts) {
+    if (connectionRun || fact.layer === 'connection') {
+      operational.push(`连接层（${fact.id}）：请求没有到达端点，这一行不是协议兼容性结论。`);
+      continue;
+    }
+    const reason = fact.httpStatus === null ? null : operationalReason(fact.httpStatus);
+    if (reason !== null) {
+      const advice =
+        fact.httpStatus === '404'
+          ? '先换模型并查一次 /v1/models，再考虑地址'
+          : '这是端点或账号的状态，不是协议不兼容';
+      operational.push(`${fact.httpStatus} ${reason}（${fact.id}）：${advice}。`);
+      continue;
+    }
+    protocol.push(
+      `协议层（${fact.id}）：${
+        fact.httpStatus === null ? '端点没有给出可用的 HTTP 状态' : `HTTP ${fact.httpStatus}`
+      }，响应不符合 Responses 协议的形状。`,
+    );
+  }
+
+  const modelRow = input.failureFacts.find((fact) => fact.httpStatus === '404');
+  let next: string;
+  if (kind === 'usable') {
+    next = input.mock
+      ? '下一步：这只是一次演示运行；接入真实端点才能得到真实判定。'
+      : '下一步：用这个端点跑一次真实 Codex CLI 会话，才有可能到 CODEX-SMOKE-TESTED 及以上。';
+  } else if (kind === 'unusable') {
+    const firstFix = input.fixes[0];
+    if (modelRow !== undefined) next = `下一步：先换模型，并查一次 /v1/models 再决定地址（${modelRow.id}）。`;
+    else if (firstFix === undefined) next = '下一步：报告没有给出处置条目；按上面第一条失败的证据自查。';
+    else next = `下一步：${firstFix.action}`;
+  } else {
+    next = '下一步：先把这次没测完的部分跑完，再下结论。';
+  }
+
+  let why: string;
+  if (kind === 'not-measured') {
+    why =
+      rank === null
+        ? '报告里没有 verdict.level：这次运行没有得出判定。'
+        : `这次运行没跑完（${input.completenessNote ?? '报告没有给出完整性说明'}），${
+            input.levelText
+          } 只覆盖已经跑到的那部分。`;
+  } else if (kind === 'usable') {
+    why = `协议方言在这次运行里保持一致：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上（等级只看报告自带的 verdict.level，本页不重算）。`;
+  } else {
+    why = `判定是 ${input.levelText}：依据全部来自报告自己记录的失败行，不是本页的推测。`;
+  }
+
+  let headline: string;
+  const demoTag = input.mock ? '（模拟）' : '';
+  if (kind === 'usable') {
+    headline = `能用${demoTag}：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上，而且这次运行是完整的。`;
+  } else if (kind === 'unusable') {
+    headline = `不能用${demoTag}：判定是 ${input.levelText}，下面是报告记录的原因。`;
+  } else {
+    headline =
+      rank === null
+        ? `没测出来${demoTag}：报告里没有判定。`
+        : `没测出来（没测完）${demoTag}：${input.levelText} 只是已经跑到的那部分。`;
+  }
+
+  const warning =
+    kind !== 'unusable' && input.warned > 0
+      ? `顶层结论之外还有 ${input.warned} 条警告级断言没有通过（${input.warnIds.slice(0, 3).join('、')}${
+          input.warnIds.length > 3 ? ' 等' : ''
+        }）：只看顶层结论不等于全绿。`
+      : null;
+
+  let notMeasured: string[] = [];
+  if (unfinished) {
+    notMeasured =
+      input.notTested.length > 0
+        ? input.notTested
+        : ['报告没有给出未测试清单（scope.notTested 为空或缺失）。'];
+  }
+
+  return { kind, headline, why, next, operational, protocol, warning, notMeasured, demo: input.mock };
 }
 
 function countStatus(rows: Record<string, unknown>[], status: string): number | null {

@@ -130,6 +130,9 @@ function ordered(envelope: ReportEnvelope): unknown {
        */
       ...(assertion.responseBodyBytes === undefined ? {} : { responseBodyBytes: assertion.responseBodyBytes }),
       ...(assertion.responseBodyIncomplete === undefined ? {} : { responseBodyIncomplete: assertion.responseBodyIncomplete }),
+      // §2.5: one redacted line of the body, so a reader can see what came back without
+      // opting into `--include-raw-snippets`.
+      ...(assertion.responseBodySummary === undefined ? {} : { responseBodySummary: assertion.responseBodySummary }),
       // A skip is either "this check had no occasion to run" or "this check
       // should have run and could not"; a consumer that only sees `skip` cannot
       // tell the two apart, and the second kind is a hole in coverage.

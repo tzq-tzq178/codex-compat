@@ -178,11 +178,19 @@ export class AssertionCollector {
    * and a row that had no capture answers neither question.
    */
   tagResponseBody(from: number, capture: HttpCapture): void {
+    const summary = bodySummaryOf(capture);
     for (let index = from; index < this.results.length; index++) {
       const result = this.results[index];
       if (result === undefined || result.responseBodyBytes !== undefined) continue;
       result.responseBodyBytes = capture.responseBodyBytes;
       result.responseBodyIncomplete = capture.responseBodyIncomplete === true;
+      /*
+       * §2.5: the report carries one redacted line of the body by default. The line was
+       * redacted and width-capped inside the runner as the body was read, so nothing reaches
+       * a report that the redactor had not already seen — and a body with no readable line
+       * contributes nothing rather than an empty claim.
+       */
+      if (summary !== undefined) result.responseBodySummary = summary;
     }
   }
 
@@ -191,8 +199,17 @@ export class AssertionCollector {
   }
 }
 
-/** Test-suite helper: makes sure the registry and its users stay in sync. */
-export function checkRegistryIntegrity(usedIds: string[]): { unknown: string[]; unused: string[] } {
+/**
+ * The redacted one-line body summary the runner kept for this capture, when it kept one.
+ *
+ * The line is already redacted and already width-capped in `src/runner.ts` (`bodySummaryLine`),
+ * so this is a hand-off rather than a second transformation.
+ */
+function bodySummaryOf(capture: HttpCapture): string | undefined {
+  return capture.bodySummary;
+}
+
+/** Test-suite helper: makes sure the registry and its users stay in sync. */export function checkRegistryIntegrity(usedIds: string[]): { unknown: string[]; unused: string[] } {
   const declared = new Set(Object.keys(CHECK_REGISTRY));
   const used = new Set(usedIds);
   const unknown = [...used].filter((id) => !declared.has(id));

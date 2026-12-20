@@ -31,6 +31,7 @@ import { buildD02View } from '../src/gui/d02-view.js';
 import { renderD02Page } from '../src/gui/d02/render.js';
 import { buildD03ViewFromReport } from '../src/gui/d03-view.js';
 import { renderD03Page } from '../src/gui/d03/render.js';
+import { buildCodexConfig } from '../src/codex-config/index.js';
 import { buildR01View } from '../src/gui/r01-view.js';
 import { renderR01Page } from '../src/gui/r01/render.js';
 import { R04Document } from '../src/gui/r04-view.js';
@@ -160,6 +161,22 @@ function textOr(value) {
   if (value === null || value === undefined) return null;
   const trimmed = String(value).trim();
   return trimmed === '' ? null : trimmed;
+}
+
+/*
+ * §3: the snippet is built from the run's own configuration — the address the operator typed —
+ * rather than from the report, whose endpoint fields are redacted on purpose. Nothing is handed
+ * over for a demo run, and nothing for a run that did not reach 「能用」.
+ */
+function codexConfigFor(view, record) {
+  if (view.mock || view.conclusion.kind !== 'usable') return null;
+  const config = record?.config ?? {};
+  const baseUrl = textOr(config.baseUrl);
+  if (baseUrl === null) return null;
+  const model = textOr(config.model);
+  const keyEnv = textOr(config.apiKeyEnv) ?? GUI_KEY_ENV;
+  const level = view.verdict.level.value ?? '兼容性判定';
+  return buildCodexConfig({ baseUrl, model, keyEnv, verdictLevel: level });
 }
 
 /** One parse of a submitted form, used for both the preview and the run. */
@@ -1107,7 +1124,7 @@ const server = createServer(async (request, response) => {
       // A1: `renderD03Page` returns a fragment because the built page carries its own shell,
       // so serving it bare produced an unstyled document. The dynamic route wraps it in the
       // same shell (and the same CSS) the static page uses.
-      const fragment = renderD03Page(view, {});
+      const fragment = renderD03Page(view, { codexConfig: codexConfigFor(view, record) });
       const relativeReportPath = String(record.reportPath).replace(REPO, '.').replace(/\\/g, '/');
       const document = `<!DOCTYPE html>
 <html lang="zh-CN">

@@ -209,6 +209,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "fixId": "F-V1-RESPONSES-ROUTE"
     },
     {
@@ -223,6 +224,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "fixId": "F-CHAT-COMPLETIONS-ONLY"
     },
     {
@@ -236,7 +238,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 471,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…"
     },
     {
       "id": "A-OUTPUT-ITEM-TYPE",
@@ -250,6 +253,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "fixId": "F-ITEM-TYPES-REWRITTEN"
     },
     {
@@ -264,6 +268,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "skipKind": "not-applicable"
     },
     {
@@ -278,6 +283,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "fixId": "F-ITEM-TYPES-REWRITTEN"
     },
     {
@@ -291,7 +297,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 471,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…"
     },
     {
       "id": "A-TEXT-NONTRAILING-WHITESPACE-OK",
@@ -304,7 +311,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 471,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…"
     },
     {
       "id": "A-USAGE-PRESENT",
@@ -318,6 +326,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 471,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…",
       "fixId": "F-USAGE-MISSING"
     },
     {
@@ -331,7 +340,8 @@
       "evidence": "items=1",
       "httpStatus": 200,
       "responseBodyBytes": 471,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "{\"id\":\"resp_fixture_0001\",\"object\":\"response\",\"created_at\":1700000000,\"status\":\"completed\",\"model\":\"gpt-5-codex\",\"output\":[{\"id\":\"msg_fixture_0001\",\"type\":\"message\",\"status\":\"completed\",\"role\":\"assis…"
     },
     {
       "id": "B-HTTP-STATUS",
@@ -345,6 +355,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -359,6 +370,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -373,6 +385,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
@@ -387,6 +400,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-CHAT-COMPLETIONS-ONLY"
     },
     {
@@ -401,6 +415,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -415,6 +430,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-OUTPUT-ITEM-DROPPED"
     },
     {
@@ -429,6 +445,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
@@ -443,6 +460,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -457,6 +475,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -470,7 +489,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-DONE-SENTINEL",
@@ -483,7 +503,8 @@
       "evidence": "the Responses API does not require it; Chat-Completions-style relays add one",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-UNKNOWN-EVENT-TOLERATED",
@@ -496,7 +517,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-DUPLICATE-EVENTS",
@@ -509,7 +531,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-OUTPUT-ITEM-DONE",
@@ -523,6 +546,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-OUTPUT-ITEM-DROPPED"
     },
     {
@@ -537,6 +561,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -550,7 +575,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-SEQ-INDEX-MONOTONIC",
@@ -563,7 +589,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-MULTILINE-DATA",
@@ -576,7 +603,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 4149,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "B-EVENT-NAME-FIELD",
@@ -590,6 +618,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -604,6 +633,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -619,6 +649,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -634,6 +665,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -649,6 +681,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 4149,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
@@ -674,6 +707,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -688,6 +722,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
@@ -702,6 +737,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
@@ -716,6 +752,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
@@ -731,6 +768,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-CALL-ID-LOST"
     },
     {
@@ -745,6 +783,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-CALL-ID-LOST"
     },
@@ -760,6 +799,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -774,6 +814,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "skipKind": "not-applicable",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
@@ -789,6 +830,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -803,6 +845,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -817,6 +860,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 2216,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -852,6 +896,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1463,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -866,6 +911,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1683,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -880,6 +926,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1683,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
     },
     {
@@ -893,7 +940,8 @@
       "evidence": "",
       "httpStatus": 200,
       "responseBodyBytes": 1683,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created"
     },
     {
       "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
@@ -907,6 +955,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1683,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
     {
@@ -921,6 +970,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1683,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -935,6 +985,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1640,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -949,6 +1000,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1640,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
     {
@@ -963,6 +1015,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1640,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-CALL-ID-LOST"
     },
     {
@@ -977,6 +1030,7 @@
       "httpStatus": 200,
       "responseBodyBytes": 1640,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "event: response.created",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -1011,6 +1065,7 @@
       "httpStatus": 400,
       "responseBodyBytes": 2,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{}",
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -1025,6 +1080,7 @@
       "httpStatus": 400,
       "responseBodyBytes": 2,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{}",
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -1039,6 +1095,7 @@
       "httpStatus": 400,
       "responseBodyBytes": 2,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{}",
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -1052,7 +1109,8 @@
       "evidence": "top-level keys: (none)",
       "httpStatus": 400,
       "responseBodyBytes": 2,
-      "responseBodyIncomplete": false
+      "responseBodyIncomplete": false,
+      "responseBodySummary": "{}"
     },
     {
       "id": "E-MODEL-NOT-FOUND-ERROR-CLASS",
@@ -1066,6 +1124,7 @@
       "httpStatus": 400,
       "responseBodyBytes": 2,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{}",
       "skipKind": "not-applicable",
       "fixId": "F-MODEL-ROUTING"
     },
@@ -1081,6 +1140,7 @@
       "httpStatus": 400,
       "responseBodyBytes": 2,
       "responseBodyIncomplete": false,
+      "responseBodySummary": "{}",
       "fixId": "F-ERROR-LEAKS-KEY"
     },
     {

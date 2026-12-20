@@ -193,6 +193,14 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     expect(config.apiKeyEnv).toBe('CODEX_COMPAT_API_KEY');
     expect(JSON.stringify(record)).not.toContain(TYPED_KEY);
     expect(runArtifactText(runId)).not.toContain(TYPED_KEY);
+
+    // §3: the result page is the other place a hand-over could leak, because it is the page that
+    // offers a configuration to copy. Fetch it and look for the password there too.
+    const resultPage = await fetch(`${base}/report/${runId}`);
+    expect(resultPage.status).toBe(200);
+    const resultHtml = await resultPage.text();
+    expect(resultHtml).toContain('Codex 配置');
+    expect(resultHtml).not.toContain(TYPED_KEY);
   });
 
   it('asks the endpoint for its model list, and refuses to ask without a key or consent', async () => {

@@ -137,6 +137,12 @@ export interface HttpCapture {
   parseIssues?: SseParseIssue[];
   rawRequestSnippet?: RawSnippet;
   rawResponseSnippet?: RawSnippet;
+  /**
+   * One redacted line of the response body, kept whether or not the report carries a full
+   * excerpt. §2.5 of the second segment: a reader needs to see what the gateway said by
+   * default, and the excerpt flag stays what it always was (an opt-in extra).
+   */
+  bodySummary?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -247,6 +253,17 @@ export interface AssertionResult {
    */
   responseBodyBytes?: number;
   responseBodyIncomplete?: boolean;
+  /**
+   * One redacted line of the response body itself, for the channels that render
+   * a reader's report (§2.5).
+   *
+   * The byte pair above answers "how much arrived"; this answers "what did the
+   * gateway say", which is the sentence a reader needs when a 500 carries its
+   * reason in the body. It is cut from the same redacted read the runner already
+   * performed, so it carries no more than the snippet mode would, and it is
+   * absent when the body carried no readable line at all.
+   */
+  responseBodySummary?: string;
   /**
    * Which kind of skip this is, present only when `status` is `skip`.
    *

@@ -179,6 +179,7 @@ Coverage: 2 pass · 1 warn · 1 fail · 9 skip · 1 request(s).
 Evidence for failures:
 
 - `C-FUNCTION-CALL-ITEM` — no function_call items \| events=[response.created, response.output_item.added, response.output_text.delta, response.completed], item.added=1
+  - body (redacted): event: response.created
 
 ### d — Tool round trip (PASS)
 
