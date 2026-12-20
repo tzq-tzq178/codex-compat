@@ -9,6 +9,7 @@
  */
 
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
+import { fixLayer } from '../fixes.js';
 import { computeCoverage } from '../verdict.js';
 import {
   assertionsFor,
@@ -258,6 +259,14 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
         ` · scope ${envelope.verdict.scope}` +
         (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
     );
+    /*
+     * 0.2 (DB-005): where the run stopped, said out loud. `NOT-READY` is printed
+     * for a wrong address and for a wrong payload alike, and the advice that fits
+     * depends on which of the two this was.
+     */
+    if (envelope.verdict.failureLayer === 'connection') {
+      verdictLines.push('failure layer connection: nothing in this run reached HTTP, so this is a reachability result rather than a protocol result');
+    }
   }
   // The two halves of the claim, on two lines: a reader should not have to read a long mixed
   // sentence to learn that the wire format held while no CLI session was ever driven.
@@ -331,7 +340,17 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   }
 
   if (envelope.fixes.length > 0) {
-    lines.push(`${palette.bold}Suggested fixes${palette.reset}`);
+    /*
+     * 0.2: the layer is printed with every hint, and a run whose hints are all
+     * connection-layer hints says so once, at the heading — a reader who was
+     * handed "check your base URL" for a wrong port has to be able to see that
+     * this is reachability advice and not a finding about the wire format.
+     */
+    const connectionOnly = envelope.fixes.every((fix) => fixLayer(fix) === 'connection');
+    lines.push(
+      `${palette.bold}Suggested fixes${palette.reset}` +
+        (connectionOnly ? `${palette.dim} — connection layer: how to reach the endpoint, not what it speaks${palette.reset}` : ''),
+    );
     for (const fix of envelope.fixes) {
       const headline = `${fix.id} ${fix.title} [${fix.confidence}]`;
       const wrappedHeadline = wrap(headline, width - GUTTER.length, 0);
@@ -343,7 +362,8 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
         for (const piece of wrappedHeadline) lines.push(`${GUTTER}${palette.bold}${piece}${palette.reset}`);
       }
       for (const piece of wrap(fix.action, width - GUTTER.length - 2, 0)) lines.push(`${GUTTER}  ${piece}`);
-      const provenance = `applies to: ${fix.appliesTo.join(', ') || 'unknown'} · triggered by: ${fix.triggeredBy.join(', ') || '—'}`;
+      const provenance =
+        `layer: ${fixLayer(fix)} · applies to: ${fix.appliesTo.join(', ') || 'unknown'} · triggered by: ${fix.triggeredBy.join(', ') || '—'}`;
       for (const piece of wrap(provenance, width - GUTTER.length - 2, 0)) {
         lines.push(`${GUTTER}  ${palette.dim}${piece}${palette.reset}`);
       }

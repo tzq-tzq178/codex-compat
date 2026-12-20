@@ -13,6 +13,40 @@
 它是诊断工具，不是评测工具：判的是协议一致性、流帧结构、状态衔接，**不评判模型回答质量**。它从不接受命令行里的密钥，
 未经 `--allow-remote` 也绝不访问公网端点。
 
+## 快速开始
+
+```bash
+# 零配置：跑内置假端点，全程不联网
+npx codex-compat-cli
+
+# 实测自己的网关：粘贴地址，密钥只从环境变量来，绝不走 argv
+CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
+  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
+
+# 从源码跑：
+npm ci && npm run build && node dist/cli.js check --mock pass
+```
+
+第二条命令就是全部产品：一个地址、一个密钥、一行判定、一份报告。
+
+**你会看到什么** —— stderr 上一行，加一份可归档的报告：
+
+```text
+codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests) · PARTIAL
+```
+
+这一行要分三句读。`RESPONSES-COMPATIBLE` 是本次运行的证据支撑到的档位（阶梯共四级，报告永远写明为什么停在这一级，见下文「四级判定」）；
+`51/67` 说的是本次运行覆盖了多少被断言的表面，不是分数；`7/8 requests` 的分母是本次运行的**请求预算**（`--max-requests`，默认 8）——
+分母是「这次允许发多少」，所以分子小了只说明它更早停下，报告会写明原因。`PARTIAL` 标记「没测全」：`--only`、某个场景没跑、
+本该判定的关键断言没判成；部分运行照样回答某个具体问题，只是永远不当成完整通过来呈现。
+
+**缺 Key 或 Key 为空是拒跑，不是警告**：exit `2`、一个请求都不发、不打判定——回环目标也不例外，因为没有凭据的运行只能
+测出网关怎么拒绝一个空 Key。只有 `--mock` 和 `doctor` 两个例外（见下文「退出码」）。
+
+`--base-url` 只在实测时需要：工具刻意不做任何"默认厂商地址"的回退，`--mock` 才是默认目标，而且它不是桩——
+走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
+横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
+
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
@@ -30,25 +64,9 @@
 `fail-no-tools`。同一构建产出的两张静图：[终端报告](docs/assets/terminal-report.png) 和
 [渲染后的 HTML 报告](docs/assets/html-report.png)（红绿表格在这张里）。*
 
+*GUI 首次流程与它的截图是下一次发布的工作；在那些图真正录出来之前，这里保留 `0.1.0` 的 GIF，不用一张"没人跑过的界面"效果图顶替。*
+
 英文主文档见 [README.md](README.md)。
-
-## 快速开始
-
-```bash
-# 零配置：跑内置假端点，全程不联网
-npx codex-compat-cli
-
-# 实测自己的网关；密钥只从环境变量来，绝不走 argv
-CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
-  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
-
-# 从源码跑：
-npm ci && npm run build && node dist/cli.js check --mock pass
-```
-
-`--base-url` 只在实测时需要：工具刻意不做任何"默认厂商地址"的回退，`--mock` 才是默认目标，而且它不是桩——
-走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
-横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
 
 CI 是四个 job 实例（verify×2、acceptance、release-gate）：`verify`（typecheck、lint、带覆盖率阈值的单测、构建）、`acceptance`（冻结的 mock 验收路径与
 退出码契约）、以及 `release-gate`（占位符闸门 `npm run check:placeholders` + `npm run check:pack`，后者检查
@@ -140,6 +158,9 @@ source map —— 故意保留：一个诊断工具的结论本该可审计）�
 --allow-private            允许私网（非 loopback）端点
 --allow-remote             允许公网端点
 --min-level <level>        判定低于该档位时退出码 1（默认 RESPONSES-COMPATIBLE）
+--only <a|b|c|d|e>         只跑一个场景，不接受列表：`--only a,b` 会被判为未知值；写两次 `--only` 是后者覆盖前者，
+                           即 `--only a --only b` 实际只测 b。受限运行按设计退 2（见「退出码」）
+--allow-partial-exit-0     部分运行达到 `--min-level` 时允许退 0；汇总行与每一种格式仍带 PARTIAL 标记
 --baseline <file>          与更早的一份 JSON 报告对比，本次变差则退出码 1
 --format <formats>         terminal（默认）、md、html、json；可重复或用逗号分隔
 --out <dir> --out-base <name>   把非终端格式写进目录（不给 --out 时终端格式与机读格式都打到 stdout）
@@ -180,14 +201,16 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 | `1` | 已得出低于 `--min-level` 的判定（含已确立 critical 失败） |
 | `2` | 未形成完整判定：配置（含凭据缺失或被拒）、拒绝执行、模式名不可用、受限或部分运行，或预算耗尽且此前什么都没确立 |
 
-`1` 优先于 `2`。一旦确立了 critical 失败，端点就已经被判定过；哪怕之后预算耗尽也仍然退 `1`——报告里会标 `verdict.incomplete: true`，原因写在 `verdict.completenessNote` 里，读者据此知道这次是"跑了一半"。受限（`--only`）或其它部分运行默认退 `2`：它的档位只是下界，一次干净的小范围运行是排查证据，不是通过。分开是有意的：在流水线里，"端点不兼容"是结论，"工具跑不起来"是基础设施问题。
+`1` 优先于 `2`。一旦确立了 critical 失败，端点就已经被判定过；哪怕之后预算耗尽也仍然退 `1`——报告里会标 `verdict.incomplete: true`，原因写在 `verdict.completenessNote` 里，读者据此知道这次是"跑了一半"。受限（`--only`）或其它部分运行默认退 `2`：它的档位只是下界，一次干净的小范围运行是排查证据，不是通过。`--quiet` 的汇总行会在同一行标 `· PARTIAL`，四种格式都标出受限范围，免得只 grep 一行的流水线把部分运行读成通过；如果这次小范围运行是有意的、退出码又必须表示"这道闸过了"，用 `--allow-partial-exit-0` 退出这个 `2`——此时按 `--min-level` 退，但 PARTIAL 标记仍留在每一份输出里。分开是有意的：在流水线里，"端点不兼容"是结论，"工具跑不起来"是基础设施问题。
 
 有两类运行在能说出任何结论之前就停下，都退 `2`：
 
-- **没有可用凭据。** `--api-key-env` 指向的变量缺失或为空、或根本找不到 key：带着确切原因停下、**一个请求都不发**——没有凭据的运行只能测出网关对空 key 的拒绝，并且**不打印任何判定行**。例外是 `--dry-run`：它按定义不发请求，所以不需要 key，并会打印它将调用的 URL。
+- **没有可用凭据。** `--api-key-env` 指向的变量缺失或为空、或根本找不到 key（回环目标也不例外）：带着确切原因停下、**一个请求都不发**——没有凭据的运行只能测出网关对空 key 的拒绝，并且**不打印任何判定行**。例外是 `--dry-run`：它按定义不发请求，所以不需要 key，并会打印它将调用的 URL。
 - **凭据被拒。** 运行中收到 401 或 403：报告写明"凭据被拒"，退出码仍为 `2`（即使有 critical 断言失败）——鉴权被拒是配置问题，不是对端点的 `NOT-READY` 判定。并且**完全不报等级**：终端显示 `NO VERDICT`，JSON 与 Markdown/HTML 报告里 `level`、两个 ceiling 与建议清单一并省略，任何渠道都不会被读成兼容性结论。断言明细行保留——那是这次运行真正看到的东西。
 
 5xx 按其本来面目分类：端点或其上游的运行层失败。失败文案会写明这一点，脱敏后的上游响应体随它一起呈现，而"路由 / 基址"两类建议会被撤下——返回 500 的服务器不是关于 Responses 协议的证据。
+
+**建议带着自己的层，层在做建议之前就定了。** 每份报告都会写明这次失败发生在哪一层：`connection`（这次运行什么都没到 HTTP：连接被拒、名字解析不了、带着连接的超时到期、服务器收了请求却一直不回），`protocol`（HTTP 响应回来了，是响应的形状成了结论），`none`（没有失败）。连接层的运行只会拿到连接层的建议（`F-CONNECTION-*`：地址通不通、端口开不开、代理与 TLS 链有没有挡着），不会拿到路由 / 基址类建议，而且建议标题会写明这一点——因为"查一下 base path"不是"连接被拒"的答案。JSON 里这一层是 `verdict.failureLayer`，以及 `fixes` 里每条的 `layer` 字段；其余三种格式会把它印在每条建议旁，并在整次运行落在连接层时明说一次。
 
 `--baseline <file>` 可以拿归档的 JSON 报告当基线：报告里会多出 `baseline` 字段，四种格式都会打印变化的断言清单与方向（`regressed` / `improved` / `unchanged` / `mixed`）。"两条修好、三条坏了"会如实写成 `mixed`，不会四舍五入成"没变化"。它只会把退出码往上顶，而且必须是能承载结论的对比：两次运行同档位、本次覆盖完整面、且确实有东西变差，才按已判定的结论退 `1`；拿 `--codex-smoke` 的基线去比纯协议运行会被标成 *不可比*，退出码不受影响。基线缺失、不是 JSON、不是本工具的报告、或 schema 版本不同，都会以退出码 `2` 中止并说明是哪一种。
 

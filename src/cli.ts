@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_MODEL, REPORT_SCHEMA_VERSION, SCENARIOS, TOOL_NAME, VERSION, type ScenarioId } from './constants.js';
 import { ConfigError, MOCK_SCENARIOS, assertNoPlaintextKey, buildConfig, type MockScenarioName } from './config.js';
 import { FixtureError, FixtureStore } from './fixtures.js';
-import { allFixes, fixesForFailures } from './fixes.js';
+import { allFixes, connectionAdvice, connectionFixIndex, fixesForFailures } from './fixes.js';
 import { MockEndpoint, buildQueues } from './mock/server.js';
 import { BaselineError, compareToBaseline, readBaseline, redactEnvelope, renderReport, reportFileName } from './report/index.js';
 import { Runner } from './runner.js';
@@ -166,6 +166,7 @@ interface CheckOptions {
   dryRun?: boolean;
   verbose?: boolean;
   quiet?: boolean;
+  allowPartialExit0?: boolean;
 }
 
 /**
@@ -212,6 +213,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     allowPrivate: options.allowPrivate,
     dryRun: options.dryRun,
     quiet: options.quiet,
+    allowPartialExit0: options.allowPartialExit0,
     env: process.env,
   });
 
@@ -471,9 +473,15 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    * that was never reached must not be told to fix its Responses route.
    */
   const unreachedFactKinds = new Set<HttpFactKind>(['no-response', 'timeout', 'transport', 'redirect', 'unsupported', 'too-large', 'budget-stopped']);
+  /*
+   * 0.2: the facts are read once and reused. Suppression (below) and the
+   * connection-layer advice (at the envelope) are two answers to two questions
+   * about the same facts, and re-deriving them in two places is how they drift
+   * apart.
+   */
+  const facts = httpFacts(assertions);
   const suppressedFixIds: string[] =
-    verdict.finalState === 'refused' ||
-    httpFacts(assertions).some((fact) => fact.kind === 'server-error' || unreachedFactKinds.has(fact.kind))
+    verdict.finalState === 'refused' || facts.some((fact) => fact.kind === 'server-error' || unreachedFactKinds.has(fact.kind))
       ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE-INCONSISTENT']
       : [];
   const withoutSuppressedFixId = (row: AssertionResult): AssertionResult => {
@@ -551,10 +559,18 @@ async function commandCheck(options: CheckOptions): Promise<number> {
      * is not a protocol finding either, so the same hints are withheld. The list itself is built
      * once, above, from the structured facts.
      */
+    /*
+     * 0.2 (DB-005): the connection-layer advice is listed first, because when
+     * every recorded failure happened below HTTP it is the only advice that fits
+     * — and the protocol hints an unreached fact withdraws must not reappear
+     * beside it. The two lists cannot overlap: the connection entries are
+     * reachable through their facts alone, and nothing in CHECK_REGISTRY points
+     * at them.
+     */
     fixes:
       verdict.finalState === 'refused'
         ? []
-        : fixesForFailures(failedIds, [], suppressedFixIds),
+        : [...connectionAdvice(facts), ...fixesForFailures(failedIds, [], suppressedFixIds)],
     scope,
     counters: {
       requests: runner.stats.requests,
@@ -602,13 +618,21 @@ async function commandCheck(options: CheckOptions): Promise<number> {
 
   if (config.quiet) {
     const passed = assertions.filter((assertion) => assertion.status === 'pass').length;
+    /*
+     * DB-003: a restricted or partial run's level is a lower bound, and under `--quiet` this one
+     * line is the whole report a CI reads. It used to print `codex-compat: RESPONSES-COMPATIBLE (…)`
+     * with no marker at all — the same sentence a complete pass prints. The token and the condition
+     * match the terminal rendering (`report/terminal.ts`), so one word greps the same in every
+     * channel.
+     */
+    const partial = verdict.finalState !== 'refused' && verdict.incomplete ? ' · PARTIAL' : '';
     // In JSON mode this line is a diagnostic, not the result: it goes to stderr so that stdout stays
     // parseable as one document. CI reads the exit code, not this sentence.
     const sink = jsonOnly ? process.stderr : process.stdout;
     sink.write(
       `${TOOL_NAME}: ${verdict.level} (${passed}/${assertions.length} assertions, ` +
         `${runner.stats.requests}/${config.limits.maxRequests} requests${wrote > 0 ? `, ${wrote} report file(s)` : ''}` +
-        `${baselineComparison ? `, baseline: ${baselineComparison.direction}` : ''})\n`,
+        `${baselineComparison ? `, baseline: ${baselineComparison.direction}` : ''})${partial}\n`,
     );
   }
 
@@ -672,9 +696,18 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   if (verdict.incomplete) {
     fail(
       `this run is partial (${verdict.completenessNote ?? 'no verdict was claimed for the whole surface'}), so no pass is ` +
-        'reported: a restricted or partial run is triage evidence, and the ladder speaks about complete runs.',
+        'reported: a restricted or partial run is triage evidence, and the ladder speaks about complete runs.' +
+        (config.allowPartialExit0
+          ? " --allow-partial-exit-0 was given, so the exit code follows this run's own level instead of 2; the report still says PARTIAL."
+          : ''),
     );
-    return EXIT_UNUSABLE;
+    /*
+     * DB-003: the escape hatch a CI that runs part of the surface on purpose can ask for. It moves
+     * the code only — the sentence above still says PARTIAL, and a level below the floor still exits
+     * 1, so the hatch cannot turn a failing partial run into a pass.
+     */
+    if (!config.allowPartialExit0) return EXIT_UNUSABLE;
+    return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
   }
 
   return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;
@@ -1070,6 +1103,20 @@ function commandFixes(): number {
         `  applies to: ${fix.appliesTo.join(', ') || '—'}\n  triggered by: ${fix.triggeredBy.join(', ') || '—'}\n\n`,
     );
   }
+  /*
+   * The connection-layer entries are listed here rather than added to `allFixes()`: the registry contract
+   * (`tests/registry.test.ts`) requires every entry of that list to be reachable from a check, and
+   * `docs/fixes.md` documents exactly those 18 (`tests/docs.test.ts`). These three advise about reaching the
+   * endpoint instead of about what it speaks, and they are picked by the failure layer, not by a check id —
+   * so they are printed with the fact ids that trigger them and with their layer made explicit.
+   */
+  process.stdout.write('— advice about the connection layer, not about the protocol —\n\n');
+  for (const fix of connectionFixIndex()) {
+    process.stdout.write(
+      `${fix.id}\n  ${fix.title}\n  confidence: ${fix.confidence} · layer: ${fix.layer}\n` +
+        `  applies to: ${fix.appliesTo.join(', ') || '—'}\n  triggered by: ${fix.triggeredByFacts.join(', ') || '—'}\n\n`,
+    );
+  }
   return EXIT_OK;
 }
 
@@ -1158,6 +1205,10 @@ Examples:
     .option('--keep-logs', "keep a smoke run's throwaway CODEX_HOME for inspection instead of deleting it")
     .option('--dry-run', 'print what would be sent, then stop')
     .option('--verbose', 'print every assertion, not just failures and warnings')
+    .option(
+      '--allow-partial-exit-0',
+      'exit 0 for a restricted (--only) or otherwise partial run that passed, for a CI that runs part of the surface on purpose; the report still says PARTIAL, and a level below the floor still exits 1',
+    )
     .option('--quiet', 'print one summary line instead of the full report')
     .action(async (options: CheckOptions) => {
       process.exitCode = await commandCheck(options);

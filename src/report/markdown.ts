@@ -8,6 +8,7 @@
  */
 
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
+import { fixLayer } from '../fixes.js';
 import { computeCoverage } from '../verdict.js';
 import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 import { NO_VERDICT_LABEL, isRefused } from './refusal.js';
@@ -121,6 +122,14 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
         : '') +
       (envelope.verdict.criticalUnrecorded > 0
         ? ` · \`${envelope.verdict.criticalUnrecorded}\` critical check(s) left no record at all`
+        : '') +
+      /*
+       * 0.2 (DB-005): where the run stopped. `NOT-READY` covers a wrong address
+       * and a wrong payload alike, and the recommendations below depend on which
+       * one this was.
+       */
+      (envelope.verdict.failureLayer === 'connection'
+        ? ' · Failure layer: `connection` (nothing in this run reached HTTP, so this is a reachability result rather than a protocol result)'
         : ''),
   );
   lines.push('');
@@ -225,8 +234,18 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     lines.push('');
   }
 
+  /*
+   * 0.2 (DB-005): a run whose hints are all connection-layer hints says so once,
+   * so a reader handed "check your base URL" for a wrong port can see that this
+   * is reachability advice rather than a wire-format finding.
+   */
+  const connectionOnly = envelope.fixes.length > 0 && envelope.fixes.every((fix) => fixLayer(fix) === 'connection');
   lines.push(isRefused(envelope.verdict) ? '## Recommendations' : '## Suggested fixes');
   lines.push('');
+  if (connectionOnly) {
+    lines.push('_These hints are on the connection layer: how to reach the endpoint, not what it speaks._');
+    lines.push('');
+  }
   if (envelope.fixes.length === 0) {
     lines.push(
       isRefused(envelope.verdict)
@@ -241,7 +260,7 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
       lines.push(`${cell(fix.action)}`);
       lines.push('');
       lines.push(
-        `Confidence: ${fix.confidence} · Applies to: ${fix.appliesTo.length > 0 ? fix.appliesTo.join(', ') : 'unknown'} · ` +
+        `Layer: ${fixLayer(fix)} · Confidence: ${fix.confidence} · Applies to: ${fix.appliesTo.length > 0 ? fix.appliesTo.join(', ') : 'unknown'} · ` +
           `Triggered by: ${fix.triggeredBy.map((id) => `\`${cell(id)}\``).join(', ') || '—'}`,
       );
       lines.push('');

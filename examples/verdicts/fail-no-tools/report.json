@@ -24,6 +24,7 @@
     "refusal": null,
     "scope": "partial",
     "budgetExhausted": false,
+    "failureLayer": "protocol",
     "realCliTested": false,
     "source": "mock",
     "cliVerified": false,
@@ -1135,7 +1136,8 @@
         "C-FUNCTION-CALL-ITEM",
         "C-TOOL-NAME",
         "C-MISSING-TOOL-NAME"
-      ]
+      ],
+      "layer": "protocol"
     }
   ],
   "scope": {

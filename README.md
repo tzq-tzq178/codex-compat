@@ -17,6 +17,45 @@ It is a diagnostic, not a benchmark: it grades protocol conformance, stream fram
 nothing at all about model quality.
 It never sends your key as an argument, and it refuses a public endpoint unless you pass `--allow-remote`.
 
+## Quick start
+
+```bash
+# Zero configuration. Runs against the bundled fake endpoint and never touches the network.
+npx codex-compat-cli
+
+# Your own gateway: paste the address, put the key in the environment (never in argv).
+CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
+  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
+
+# From a checkout instead:
+npm ci && npm run build && node dist/cli.js check --mock pass
+```
+
+The second command is the whole product: one address, one key, one verdict line, one report.
+
+**What you get back** — one line on `stderr`, and a report you can archive:
+
+```text
+codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests) · PARTIAL
+```
+
+Read it as three separate statements. `RESPONSES-COMPATIBLE` is the rung the evidence in this run supports — the
+ladder has four rungs and the report always says why it stopped where it stopped ([below](#the-verdict)). `51/67`
+is how much of the graded surface the run spoke about, not a grade. `7/8 requests` is the run's **request budget**
+(`--max-requests`, default 8): the denominator is what the run was allowed to send, so a smaller numerator means
+it stopped earlier and the report says why. `PARTIAL` marks a run that did not measure the whole surface —
+`--only`, a scenario that did not run, a critical check it was meant to grade and could not; a partial run still
+answers a question, it is just never presented as a complete pass.
+
+A **missing or empty key is a refusal, not a warning**: the run exits `2`, sends no request and prints no verdict —
+loopback included, because a run without a credential would only measure the gateway's rejection of an empty one.
+`--mock` and `doctor` are the two exceptions, documented in [exit codes](#report-formats-and-exit-codes).
+
+`--base-url` is required for a live run; there is deliberately no implicit fallback to a vendor URL. `--mock`
+is the default target, and it is a real mode, not a stub: the same pipeline, the same assertions, the same report.
+A mock run also says so out loud — every format opens with an `OFFLINE DEMO` banner, because
+`RESPONSES-COMPATIBLE` against the fixture is not a statement about anyone's gateway.
+
 > **Third-party tool. Not affiliated with OpenAI.** It reimplements the documented shape of a public protocol
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
@@ -41,24 +80,8 @@ compatibility certification.
 stills from the same build: [the terminal report](docs/assets/terminal-report.png) and [the rendered HTML
 report](docs/assets/html-report.png), which is the one that shows the red and green table.*
 
-## Quick start
-
-```bash
-# Zero configuration. Runs against the bundled fake endpoint and never touches the network.
-npx codex-compat-cli
-
-# Your own gateway, key supplied through the environment (never through argv).
-CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
-  --base-url http://127.0.0.1:8080/v1 --model gpt-5-codex --allow-private
-
-# From a checkout instead:
-npm ci && npm run build && node dist/cli.js check --mock pass
-```
-
-`--base-url` is required for a live run; there is deliberately no implicit fallback to a vendor URL. `--mock`
-is the default target, and it is a real mode, not a stub: the same pipeline, the same assertions, the same report.
-A mock run also says so out loud — every format opens with an `OFFLINE DEMO` banner, because
-`RESPONSES-COMPATIBLE` against the fixture is not a statement about anyone's gateway.
+*The GUI walkthrough and its screenshots are the next publish's work; this GIF stays at `0.1.0` until they
+exist, rather than being replaced by a mock-up of a screen nobody has run yet.*
 
 ## The verdict
 
@@ -197,7 +220,10 @@ is documented in [docs/how-it-works.md](docs/how-it-works.md).
 --out <dir>               write the non-terminal formats into this directory
 --out-base <name>         base file name for written reports
 --fixtures <dir>          directory holding the fixture files
---only <scenario>         run a single scenario: a, b, c, d or e
+--only <scenario>         run exactly one scenario: a, b, c, d or e. It takes a single value, never a list:
+                          `--only a,b` is rejected as unknown, and a second `--only` replaces the first rather
+                          than adding to it — so `--only a --only b` measures b alone. A restricted run exits 2
+                          by design (see exit codes).
 --api-key-env <name>      environment variable holding the key (a key is never passed as an argument)
 --max-requests <n>        request budget for this run, up to the hard ceiling of 64 (default 8)
 --timeout <ms>            overall deadline for one exchange, headers and body included (default 30000, ceiling 300000)
@@ -207,6 +233,8 @@ is documented in [docs/how-it-works.md](docs/how-it-works.md).
 --allow-private           allow a private-network (non-loopback) endpoint
 --allow-remote            allow a public endpoint
 --min-level <level>       exit 1 when the verdict is below this level (default RESPONSES-COMPATIBLE)
+--allow-partial-exit-0    let a partial run exit 0 once it meets --min-level; the summary and every format
+                          still carry the PARTIAL marker, so a pipeline that takes this must print it
 --baseline <file>         compare this run against an earlier JSON report and exit 1 on a regression
 --codex-smoke             also drive one real Codex CLI session and fold it into the verdict (cannot be
                           combined with --mock)
@@ -262,8 +290,11 @@ be re-rendered later without rerunning anything.
 runs out still reports `1` — the report marks itself `verdict.incomplete: true` and gives the reason in
 `verdict.completenessNote`, which is what tells a reader the run was partial. A restricted (`--only`) or otherwise
 partial run reports `2` by default: its level is a lower bound, so a clean narrow run is triage evidence rather
-than a pass. The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a problem with the run
-itself.
+than a pass. The `--quiet` summary says so on the same line — `· PARTIAL` — and every format marks the restricted
+scope, because a pipeline that greps one line must not be able to read a partial run as a pass. When a narrow run
+is deliberate and its exit code has to mean "this gate passed", `--allow-partial-exit-0` opts out of the `2`: the
+run then exits by `--min-level` like a complete one, while the PARTIAL marker stays in every output. The split
+matters in a pipeline: `1` is a finding about the endpoint, `2` is a problem with the run itself.
 
 Two kinds of run stop before they can say anything about the endpoint, and both exit `2`:
 
@@ -281,6 +312,16 @@ Two kinds of run stop before they can say anything about the endpoint, and both 
 A 5xx is classified as what it is: an operational failure of the endpoint or the upstream behind it. The failure
 text says so, the redacted upstream body travels with it, and the route / base-URL advice is withheld — a server
 that returned 500 is not evidence about the Responses protocol.
+
+**Advice carries its layer, and the layer is decided before the advice is written.** Every report says which layer
+the run failed at: `connection` when nothing in the run reached HTTP (a refused connection, a name that would not
+resolve, a deadline that expired with the socket open, a server that accepted the request and never answered),
+`protocol` when an HTTP response arrived and the shape of what came back is the finding, and `none` when nothing
+failed. A connection-layer run gets connection-layer advice (`F-CONNECTION-*`: is the address reachable, the port
+open, the proxy or the TLS chain in the way) and no route or base-path advice — and its fix heading says so, because
+"check your base path" is a wrong answer to "the connection was refused". In the JSON the layer travels as
+`verdict.failureLayer`, and as `layer` on every entry of `fixes`; in the other three formats it is printed next to
+each fix and named once when a whole run sits on the connection layer.
 
 ### Comparing two runs
 

@@ -40,6 +40,7 @@ import type {
   CapabilityTier,
   EvidenceSource,
   ExecutionFailureKind,
+  FailureLayer,
   ScenarioResult,
   Status,
   TierResult,
@@ -192,6 +193,39 @@ export function httpFacts(assertions: AssertionResult[]): HttpFact[] {
     else facts.push({ kind: 'unexpected-status', status, id: result.id });
   }
   return facts;
+}
+
+/**
+ * The fact kinds that describe a run which never reached a graded response (0.2).
+ *
+ * `transport` never completed a connection, `timeout` completed one and got no
+ * answer inside the deadline, `no-response` has no status and no stated failure
+ * kind — three different sentences, all of them about a layer below HTTP. They
+ * are grouped because their *advice* is the same kind of advice: an address, a
+ * port, a proxy, a certificate, a deadline. Nothing here justifies a routing,
+ * payload or stream recommendation, and that is the rule `failureLayer` and the
+ * connection-layer advice in `fixes.ts` are built on.
+ */
+export const CONNECTION_FACT_KINDS: ReadonlySet<HttpFactKind> = new Set<HttpFactKind>([
+  'transport',
+  'timeout',
+  'no-response',
+]);
+
+/**
+ * Which layer blocked the run, read from the facts (0.2).
+ *
+ * `connection` means every recorded failure happened below HTTP, so the report
+ * must speak about reachability and deadlines rather than about routes or
+ * payloads. A run with a mixed record reached HTTP somewhere, so it is graded
+ * `protocol`: the protocol findings are the ones a reader can act on, and hiding
+ * them because one exchange never connected would be the worse mistake. No
+ * failure at all is `none`, not `connection` — an offline pass is not a network
+ * finding.
+ */
+export function failureLayer(facts: HttpFact[]): FailureLayer {
+  if (facts.length === 0) return 'none';
+  return facts.every((fact) => CONNECTION_FACT_KINDS.has(fact.kind)) ? 'connection' : 'protocol';
 }
 
 /** Failure ids that mean this tool malfunctioned rather than the endpoint. */
@@ -832,6 +866,10 @@ export function computeVerdict(input: VerdictInput): Verdict {
     reasons,
     scope,
     evidenceCeiling,
+    // Read from the facts, not from the level: NOT-READY is reached by a refused
+    // credential and by a wrong address alike, and those two need different
+    // advice (0.2).
+    failureLayer: failureLayer(facts),
     // Ids, not a count: the count is `criticalFailures.length`, and a consumer
     // that only wants to know *which* checks failed should not have to re-walk
     // the assertion list. The readable detail stays in the assertions.

@@ -10,6 +10,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+### The three new-user frictions found against `0.1.6`, addressed in this tree (unreleased)
+
+- **A run without a credential sends nothing, loopback included** (DB-002). It exits `2`, prints no verdict
+  line and puts zero requests on the wire, for a loopback target, a remote one and an `--api-key-env` variable
+  that does not exist; `--mock` and `doctor` stay the two documented exceptions. The behaviour is pinned by
+  `tests/no-key-contract.test.ts`, which counts the requests with its own stub, and the pre-change behaviour is
+  reproduced by disabling the guard: a keyless loopback run then posted five `/v1/responses` requests and
+  exited `1` after warning that it would not.
+- **A restricted run says so wherever a single line is read** (DB-003). `--only` runs exit `2` with `· PARTIAL`
+  in the `--quiet` summary and the restricted scope marked in all four formats; `--allow-partial-exit-0` is the
+  documented opt-out for a deliberate narrow gate, and the marker stays on every output. The default was
+  already `2`; what was missing was the marker a pipeline greps (`tests/partial-run-marker.test.ts`).
+- **Advice carries the layer it belongs to** (DB-005). A failure that never reached HTTP (`connection`: refused,
+  unresolved, deadline with the socket open, accepted and never answered) now yields connection-layer advice
+  and no route or base-path advice, with the heading saying so. The layer travels as `verdict.failureLayer` and
+  as `layer` on each `fixes` entry; the other three formats print it next to each fix and name it once when the
+  whole run sits there (`tests/failure-layer.test.ts`).
+- **Three `F-CONNECTION-*` entries were added to the advice library**, deliberately outside `fixes` /
+  `allFixes()`: `tests/registry.test.ts` and the 18-entry documentation gate in `docs/fixes.md` govern that
+  list, so connection advice travels in its own list together with its layer.
+- **The README leads with the two commands and how to read the one-line verdict** — what the level, the
+  `n/67` coverage counter and the `n/8` request-budget denominator each mean, and that a missing key is a
+  refusal rather than a warning. The `--only` syntax is documented as measured (a single value, no list, a
+  repeat replaces the earlier one) and the GUI screenshots are marked as next publish's work rather than
+  replaced by a mock-up.
+
 ### Stage 1 of the local GUI in the tree after `0.1.6` (unreleased)
 
 - **`gui/d03/` renders a committed verdict report as a page a reviewer can read.** It is a view over the

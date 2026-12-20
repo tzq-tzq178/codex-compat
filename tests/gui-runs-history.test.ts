@@ -8,12 +8,20 @@
  * cannot be polled or stopped.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const REPO = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-const REPORT_ROOT = join(REPO, 'gui-reports');
+/*
+ * A6, the other half: this suite seeds run records that the server lists, and it used to seed them
+ * into the workspace's own `gui-reports/`. The server takes its history root from `GUI_REPORT_ROOT`
+ * (`scripts/gui-run.mjs`), so the seeds go into a temporary directory of this suite's own and the
+ * real `gui-reports/` is left alone — otherwise `gui-run.test.ts`, which asserts that the workspace
+ * history gained nothing, sees these three ids appear while both files run in parallel.
+ */
+const REPORT_ROOT = mkdtempSync(join(tmpdir(), 'gui-history-'));
 const PORT = 60711;
 const FRESH = 'aa11freshrun';
 const OLD = 'bb22oldrun';
@@ -82,6 +90,7 @@ beforeAll(async () => {
   child = spawn(process.execPath, ['--import', 'tsx', 'scripts/gui-run.mjs', '--port', String(PORT)], {
     cwd: REPO,
     stdio: 'ignore',
+    env: { ...process.env, GUI_REPORT_ROOT: REPORT_ROOT },
   });
   child.unref();
   const up = await waitForServer();
@@ -93,6 +102,7 @@ afterAll(() => {
   for (const id of [FRESH, OLD, BROKEN]) {
     rmSync(join(REPORT_ROOT, id), { recursive: true, force: true });
   }
+  rmSync(REPORT_ROOT, { recursive: true, force: true });
 });
 
 describe('the workspace list read from disk', () => {

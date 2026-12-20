@@ -277,6 +277,21 @@ export interface ScenarioModeResult {
   assertionIds: string[];
 }
 
+/**
+ * Which layer of the exchange a finding belongs to (0.2).
+ *
+ * `connection` is everything below HTTP: an address, a port, a proxy, TLS, a
+ * deadline that expired before anything answered. `protocol` is everything a run
+ * can only say after an HTTP response arrived. A fix that describes a routing,
+ * payload or stream change is a protocol fix, and offering it for a failure that
+ * never reached HTTP is a wrong answer delivered confidently — naming the layer
+ * is what makes that rule checkable instead of a matter of wording.
+ */
+export type FixLayer = 'connection' | 'protocol';
+
+/** Which layer blocked a run; `none` when neither layer blocked it (0.2). */
+export type FailureLayer = FixLayer | 'none';
+
 export interface FixRecommendation {
   id: string;
   title: string;
@@ -285,6 +300,20 @@ export interface FixRecommendation {
   confidence: Confidence;
   appliesTo: AppliesTo[];
   triggeredBy: string[];
+  /**
+   * Which layer this recommendation speaks about (0.2). Read through `fixLayer()`
+   * in `fixes.ts`: absent means `protocol` — everything written before this field
+   * existed describes something the run saw on the wire after a response arrived.
+   */
+  layer?: FixLayer;
+  /**
+   * The facts that make this recommendation worth printing (0.2).
+   *
+   * Declared as plain strings so `types.ts` stays free of an import cycle with
+   * `verdict.ts`; the values are `HttpFactKind`s, and they are type-checked where
+   * the entries are written.
+   */
+  triggeredByFacts?: readonly string[];
 }
 
 export interface VerdictRefusal {
@@ -328,6 +357,17 @@ export interface Verdict {
    * clamped to this value.
    */
   evidenceCeiling: VerdictLevel;
+  /**
+   * Which layer blocked this run (0.2): `connection` when no failure reached a
+   * graded response, `protocol` when at least one fact was read from a response,
+   * `none` when no failure was recorded at all.
+   *
+   * Published as a field so a reader — or a consuming pipeline — can tell
+   * "the address is wrong" apart from "the payload is wrong" without parsing
+   * prose, and so a connection-layer fix can never be printed for a run that
+   * never reached HTTP.
+   */
+  failureLayer?: FailureLayer;
   /**
    * How much of the surface this verdict actually speaks about:
    * `complete` (every scenario ran and every declared check left a record),

@@ -24,6 +24,7 @@
     "refusal": null,
     "scope": "complete",
     "budgetExhausted": false,
+    "failureLayer": "none",
     "realCliTested": false,
     "source": "mock",
     "cliVerified": false,

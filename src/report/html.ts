@@ -9,6 +9,7 @@
  */
 
 import type { AssertionResult, ReportEnvelope, Status } from '../types.js';
+import { fixLayer } from '../fixes.js';
 import { computeCoverage } from '../verdict.js';
 import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
 import { NO_VERDICT_LABEL, isRefused } from './refusal.js';
@@ -164,7 +165,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
       <div class="fix">
         <div class="id">${esc(fix.id)} · ${esc(fix.title)}</div>
         <div>${esc(fix.action)}</div>
-        <div class="meta">confidence: ${esc(fix.confidence)} · applies to: ${esc(fix.appliesTo.join(', ') || 'unknown')} · triggered by: ${esc(fix.triggeredBy.join(', ') || '—')}</div>
+        <div class="meta">layer: ${esc(fixLayer(fix))} · confidence: ${esc(fix.confidence)} · applies to: ${esc(fix.appliesTo.join(', ') || 'unknown')} · triggered by: ${esc(fix.triggeredBy.join(', ') || '—')}</div>
       </div>`,
     )
     .join('\n');
@@ -216,7 +217,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
     <ul class="reasons">${reasons}</ul>
   </div>
   ${!isRefused(envelope.verdict) && envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}
-  <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span> · Scope: <span class="mono">${esc(envelope.verdict.scope)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}${envelope.verdict.criticalNotApplicable > 0 ? ` · <span class="mono">${envelope.verdict.criticalNotApplicable}</span> critical check(s) not applicable here (unverified)` : ''}${envelope.verdict.criticalUnrecorded > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnrecorded}</span> critical check(s) left no record at all` : ''}</div>
+  <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span> · Scope: <span class="mono">${esc(envelope.verdict.scope)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}${envelope.verdict.criticalNotApplicable > 0 ? ` · <span class="mono">${envelope.verdict.criticalNotApplicable}</span> critical check(s) not applicable here (unverified)` : ''}${envelope.verdict.criticalUnrecorded > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnrecorded}</span> critical check(s) left no record at all` : ''}${envelope.verdict.failureLayer === 'connection' ? ' · <span class="mono">connection</span> failure layer — nothing in this run reached HTTP, so this is a reachability result' : ''}</div>
   <table>
     <thead><tr><th>Capability</th><th>Status</th><th>Scenarios</th><th>What it means</th></tr></thead>
     <tbody>${envelope.verdict.tiers

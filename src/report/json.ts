@@ -8,6 +8,7 @@
  */
 
 import type { ReportEnvelope } from '../types.js';
+import { fixLayer } from '../fixes.js';
 import { isRefused } from './refusal.js';
 
 /** Rebuild the envelope with a fixed key order at every level. */
@@ -56,6 +57,14 @@ function ordered(envelope: ReportEnvelope): unknown {
       // live only inside `reasons` prose, so a consumer had to parse sentences to
       // learn that the run stopped itself rather than the endpoint failing.
       budgetExhausted: verdict.budgetExhausted,
+      /*
+       * 0.2 (DB-005): which layer blocked the run. A consumer needs this to tell
+       * "the address is wrong" from "the payload is wrong" without parsing
+       * `reasons`, and the hints that travel with the report are layered the same
+       * way — a connection-layer hint next to a `connection` failure, a protocol
+       * hint next to a `protocol` one.
+       */
+      failureLayer: verdict.failureLayer ?? 'none',
       realCliTested: verdict.realCliTested,
       // The CLI claim travels apart from the protocol claim, and the evidence
       // source travels with both: a mock run answers about the checker's own
@@ -134,6 +143,10 @@ function ordered(envelope: ReportEnvelope): unknown {
       confidence: fix.confidence,
       appliesTo: fix.appliesTo,
       triggeredBy: fix.triggeredBy,
+      // 0.2: which layer this hint speaks about, so a pipeline can route a
+      // connection-layer hint to "check the address" and a protocol hint to
+      // "check the payload" without reading the prose.
+      layer: fixLayer(fix),
     })),
     scope: {
       endpointType: envelope.scope.endpointType,

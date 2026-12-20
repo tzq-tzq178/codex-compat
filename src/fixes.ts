@@ -1,4 +1,6 @@
-import type { AppliesTo, Confidence, FixRecommendation } from './types.js';
+import type { AppliesTo, Confidence, FixLayer, FixRecommendation } from './types.js';
+import { CONNECTION_FACT_KINDS } from './verdict.js';
+import type { HttpFact, HttpFactKind } from './verdict.js';
 
 /**
  * The remediation library.
@@ -272,4 +274,115 @@ export function fixIndex(): Array<{ id: string; title: string; confidence: Confi
     appliesTo: fix.appliesTo,
     triggeredBy: fix.triggeredBy,
   }));
+}
+
+/** Which layer a recommendation speaks about; absent means `protocol` (0.2). */
+export function fixLayer(fix: FixRecommendation): FixLayer {
+  return fix.layer ?? 'protocol';
+}
+
+interface ConnectionFix extends FixRecommendation {
+  layer: 'connection';
+  triggeredByFacts: readonly HttpFactKind[];
+}
+
+/**
+ * The connection-layer library (0.2).
+ *
+ * Same contract as `FIXES`, one layer down. A run whose failures all happened
+ * below HTTP has established nothing about routes, payloads or streams, and the
+ * report must not hand a reader routing advice for a wrong port — that is a
+ * confident answer to a question the run never asked (DB-005). These entries are
+ * therefore triggered by *facts* (`HttpFact` in `verdict.ts`) rather than by
+ * assertion ids, and they are deliberately kept out of `FIXES`/`allFixes()`:
+ * nothing in `CHECK_REGISTRY` can point at them, and the id-triggered library
+ * promises that every entry there is reachable from a registry id
+ * (tests/registry.test.ts). `connectionAdvice()` is the only way they reach a
+ * report.
+ *
+ * Confidence calibration follows the entries above: `verified` means the symptom
+ * is reproducible (here: against refusing, stalling and silent stubs in
+ * tests/), and the causes are named as possibilities rather than as findings
+ * about someone else's platform.
+ */
+const CONNECTION_FIXES: ConnectionFix[] = [
+  {
+    id: 'F-CONNECTION-REFUSED',
+    title: 'The connection never reached HTTP',
+    action:
+      'No HTTP response arrived for any exchange: the connection, or the TLS handshake, did not complete. Check the host and port in the base URL, whether the ' +
+      'gateway process is listening on that port, whether a firewall or the container network blocks this client, and whether a proxy is terminating TLS in ' +
+      'between. A base URL naming a host that is not the gateway looks exactly like this. Because nothing answered, no routing or payload advice is offered: ' +
+      'reachability is not a compatibility finding.',
+    confidence: 'verified',
+    appliesTo: ['any Responses-compatible server', 'self-hosted gateway'],
+    triggeredBy: [],
+    layer: 'connection',
+    triggeredByFacts: ['transport'],
+  },
+  {
+    id: 'F-CONNECTION-NO-ANSWER',
+    title: 'The connection opened but nothing came back',
+    action:
+      'The request was sent and no HTTP response arrived at all, which is not the same as a refusal or a timeout: the usual causes are a proxy that accepts the ' +
+      'connection and then drops the request, a gateway that closes before it writes headers, a scheme that does not match the port (http against a TLS ' +
+      'listener, or the reverse), or a load balancer with no listener behind it. Compare this base URL with the address the gateway itself logs requests for, ' +
+      'and re-run with a larger --timeout to tell silence apart from slowness.',
+    confidence: 'verified',
+    appliesTo: ['any Responses-compatible server', 'self-hosted gateway'],
+    triggeredBy: [],
+    layer: 'connection',
+    triggeredByFacts: ['no-response'],
+  },
+  {
+    id: 'F-CONNECTION-DEADLINE',
+    title: 'The deadline expired before the endpoint answered',
+    action:
+      'The exchange ran out of time: --timeout bounds the whole run and --idle-timeout bounds a gap between stream frames. A gateway waiting on its upstream ' +
+      'model, a proxy buffering a body before it flushes, and a network hop slower than the deadline all look like this, so the first move is to raise the ' +
+      'deadline and re-run. Running one scenario at a time (--only) shows whether the time is spent in one scenario or spread across all of them.',
+    confidence: 'verified',
+    appliesTo: ['any Responses-compatible server', 'self-hosted gateway'],
+    triggeredBy: [],
+    layer: 'connection',
+    triggeredByFacts: ['timeout'],
+  },
+];
+
+/**
+ * The connection-layer advice a set of facts justifies (0.2).
+ *
+ * Filtered by fact, never by wording, and returned in a stable order so two runs
+ * of the same failure produce byte-identical reports. Nothing is returned when
+ * nothing on the connection layer failed — the caller decides how to say that,
+ * because "no connection-layer advice" is only meaningful next to the protocol
+ * findings it is standing in for.
+ */
+export function connectionAdvice(facts: HttpFact[]): FixRecommendation[] {
+  const kinds = new Set(facts.map((fact) => fact.kind));
+  return [...CONNECTION_FIXES].filter((fix) => fix.triggeredByFacts.some((kind) => kinds.has(kind))).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The connection-layer entries, for docs, tests and `codex-compat fixes`. */
+export function connectionFixIndex(): Array<{
+  id: string;
+  title: string;
+  confidence: Confidence;
+  appliesTo: AppliesTo[];
+  layer: 'connection';
+  triggeredByFacts: readonly HttpFactKind[];
+}> {
+  return CONNECTION_FIXES.map((fix) => ({
+    id: fix.id,
+    title: fix.title,
+    confidence: fix.confidence,
+    appliesTo: fix.appliesTo,
+    layer: fix.layer,
+    triggeredByFacts: fix.triggeredByFacts,
+  }));
+}
+
+/** Whether a fact kind belongs to the connection layer (0.2). */
+export function isConnectionFact(kind: HttpFactKind): boolean {
+  return CONNECTION_FACT_KINDS.has(kind);
 }

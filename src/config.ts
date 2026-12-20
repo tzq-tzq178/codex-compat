@@ -37,6 +37,16 @@ export interface Config {
   allowPrivate: boolean;
   dryRun: boolean;
   quiet: boolean;
+  /**
+   * `--allow-partial-exit-0`: a restricted (`--only`) or otherwise partial run that passed exits 0
+   * by request instead of 2.
+   *
+   * Off by default and deliberately opt-in: a partial run's level is a lower bound, so exit 2
+   * ("this run does not answer the question") is the honest code, and a CI that runs part of the
+   * surface on purpose has to ask for the other reading. The report says `PARTIAL` either way —
+   * the escape hatch moves the exit code, never the wording.
+   */
+  allowPartialExit0: boolean;
   /** Warnings collected while building the config, shown in the report. */
   configWarnings: string[];
 }
@@ -160,6 +170,7 @@ export interface BuildConfigInput {
   allowPrivate?: boolean;
   dryRun?: boolean;
   quiet?: boolean;
+  allowPartialExit0?: boolean;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -289,6 +300,7 @@ export function buildConfig(input: BuildConfigInput): Config {
     allowPrivate: Boolean(input.allowPrivate),
     dryRun: Boolean(input.dryRun),
     quiet: Boolean(input.quiet),
+    allowPartialExit0: Boolean(input.allowPartialExit0),
     configWarnings: warnings,
   };
 }
