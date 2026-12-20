@@ -49,8 +49,8 @@ interface CliResult {
   stderr: string;
 }
 
-function runCli(args: string[]): Promise<CliResult> {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+function runCli(args: string[], extraEnv: NodeJS.ProcessEnv = {}): Promise<CliResult> {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv };
   // The suite starts from "this machine has no credential", whatever the developer's shell has.
   delete env.CODEX_COMPAT_API_KEY;
   delete env.OPENAI_API_KEY;
@@ -72,6 +72,8 @@ function runCli(args: string[]): Promise<CliResult> {
 }
 
 const NOTHING_SENT = 'Nothing was sent: a run without a credential would only measure the gateway';
+/** The doctor suite's sentinel: the fixture's env_key has to be set for the config to read clean. */
+const SENTINEL_KEY = 'sk-doctor-sentinel-value-must-not-appear';
 
 describe('DB-002: without a credential the run stops before the network', () => {
   it('sends nothing to a loopback gateway and exits 2', async () => {
@@ -122,10 +124,17 @@ describe('DB-002: the two documented exceptions stay exceptions', () => {
 
   it('lets doctor run without a credential, because it never calls a gateway', async () => {
     // doctor takes no --quiet flag: it is silent about values and prints its findings by design.
-    const run = await runCli(['doctor']);
+    // Both host dependencies are pinned instead of left to the machine running the suite: the
+    // config path (without --config, doctor's exit code reports whether *this machine* had a
+    // config to read — 0 clean, 1 problems, 2 unreadable) and the fixture's env_key variable
+    // (unset, a clean config reads as a problem). CI on a runner with neither caught exactly that.
+    const run = await runCli(['doctor', '--config', 'tests/fixtures/doctor/ok.toml'], { CODEX_DOCTOR_OK_KEY: SENTINEL_KEY });
     expect(run.code).toBe(0);
     // The refusal sentence is what the guard prints; doctor must never be routed through it.
     expect(run.stderr).not.toContain('no API key was found');
     expect(run.stdout).not.toContain(NOTHING_SENT);
+    // doctor reports whether the variable is set; it never prints the value it read.
+    expect(run.stdout).not.toContain(SENTINEL_KEY);
+    expect(run.stderr).not.toContain(SENTINEL_KEY);
   });
 });
