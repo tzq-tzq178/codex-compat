@@ -1,0 +1,237 @@
+/**
+ * The first flow, end to end, on a real HTTP port.
+ *
+ * It holds the promises §1 owes a visitor who has never seen this tool:
+ *  1. the page a browser actually renders is enough to start a run — the form carries the run
+ *     id, so a click does not land on the "no precheck recorded" refusal that only the tests
+ *     were able to avoid;
+ *  2. a key typed into the page reaches the child process, and appears in no command line,
+ *     no run record and no report;
+ *  3. nothing that cannot be run is run: no key, a bad address and an unconfirmed private
+ *     target each send zero requests;
+ *  4. the model list comes from the endpoint when it can, and says why when it cannot.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer as createHttpServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+const HISTORY = mkdtempSync(join(tmpdir(), 'gui-first-flow-'));
+/** A key-shaped sentinel. It is not a credential, and every assertion below looks for its absence. */
+const TYPED_KEY = 'sk-first-flow-sentinel-not-a-real-key';
+
+let gui: ChildProcess;
+let base = '';
+let stub: Server;
+let stubPort = 0;
+const seen: Array<{ method: string; url: string; authorization: string | null }> = [];
+/** What the stub answers for anything that is not the model list. */
+const stubStatus = 401;
+
+function stubUrl(path = '/v1'): string {
+  return `http://127.0.0.1:${stubPort}${path}`;
+}
+
+async function post(path: string, form: Record<string, string>): Promise<Response> {
+  return fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(form).toString(),
+    redirect: 'manual',
+  });
+}
+
+async function snapshot(runId: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`${base}/api/run/${runId}`);
+  expect(response.status).toBe(200);
+  return (await response.json()) as Record<string, unknown>;
+}
+
+async function waitForTerminal(runId: string, timeoutMs = 90_000): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + timeoutMs;
+  let last: Record<string, unknown> = {};
+  while (Date.now() < deadline) {
+    last = await snapshot(runId);
+    if (['completed', 'stopped', 'failed'].includes(String(last.state))) return last;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error(`run ${runId} did not finish: ${JSON.stringify(last)}`);
+}
+
+/**
+ * What a browser would submit from the rendered page: every input inside the first-flow form,
+ * with the password box left out — a browser never fills it for the operator, the operator does.
+ */
+function firstFlowFields(html: string): Record<string, string> {
+  const form = /<form method="post" action="\/run" id="firstFlow">([\s\S]*?)<\/form>/.exec(html);
+  expect(form).not.toBeNull();
+  const fields: Record<string, string> = {};
+  for (const tag of (form?.[1] ?? '').matchAll(/<input[^>]*>/g)) {
+    const name = /name="([^"]+)"/.exec(tag[0])?.[1];
+    if (name === undefined || name === 'apiKey') continue;
+    fields[name] = /value="([^"]*)"/.exec(tag[0])?.[1] ?? '';
+  }
+  return fields;
+}
+
+/** Everything the execution side wrote for this run except the rendered page, as one string. */
+function runArtifactText(runId: string): string {
+  const dir = join(HISTORY, runId);
+  if (!existsSync(dir)) return '';
+  return readdirSync(dir)
+    .map((name) => join(dir, name))
+    .filter((file) => !file.endsWith('.html'))
+    .map((file) => {
+      try {
+        return readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    })
+    .join('\n');
+}
+
+beforeAll(async () => {
+  stub = createHttpServer((request, response) => {
+    const url = request.url ?? '/';
+    seen.push({ method: request.method ?? '', url, authorization: request.headers.authorization ?? null });
+    if (url.endsWith('/models')) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"data":[{"id":"m-one"},{"id":"m-two"}]}');
+      return;
+    }
+    response.writeHead(stubStatus, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: 'stub refusal', type: 'invalid_request_error' } }));
+  });
+  await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', () => resolve()));
+  stubPort = (stub.address() as AddressInfo).port;
+
+  gui = spawn(process.execPath, ['--import', 'tsx', join(REPO, 'scripts/gui-run.mjs'), '--port', '0'], {
+    cwd: REPO,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GUI_REPORT_ROOT: HISTORY },
+  });
+  const port = await new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('gui-run never printed GUI_PORT')), 90_000);
+    gui.stdout?.on('data', (chunk: Buffer) => {
+      const match = /GUI_PORT=(\d+)/.exec(String(chunk));
+      if (match) {
+        clearTimeout(timer);
+        resolve(Number(match[1]));
+      }
+    });
+    gui.on('exit', (code) => reject(new Error(`gui-run exited early: ${String(code)}`)));
+  });
+  base = `http://127.0.0.1:${port}`;
+}, 120_000);
+
+afterAll(() => {
+  gui?.kill();
+  stub?.close();
+  rmSync(HISTORY, { recursive: true, force: true });
+});
+
+describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
+  it('starts a run from the rendered page, with the run id the page itself carries', async () => {
+    const page = await fetch(`${base}/`);
+    const html = await page.text();
+    const fields = firstFlowFields(html);
+    expect(fields.runId ?? '').not.toBe('');
+    expect(fields.mode).toBe('real');
+    // The click itself is under test, not the endpoint: run it offline.
+    const started = await post('/run', { ...fields, mode: 'mock', mockScenario: 'pass', model: 'stub-model' });
+    expect(started.status).toBe(303);
+    const location = started.headers.get('location') ?? '';
+    expect(location.startsWith('/run/')).toBe(true);
+    const record = await waitForTerminal(location.replace('/run/', ''));
+    expect(record.state).toBe('completed');
+  });
+
+  it('hands a typed key to the child process and keeps it out of every record', async () => {
+    const before = seen.length;
+    // The preview the page shows is the argv that runs, so the promise starts here.
+    const preview = await post('/?format=json', {
+      runId: 'ff02',
+      mode: 'real',
+      baseUrl: stubUrl(),
+      apiKey: TYPED_KEY,
+      model: 'stub-model',
+      allowPrivate: '1',
+    });
+    const previewed = (await preview.json()) as { args?: string[]; ready?: boolean };
+    expect(previewed.ready).toBe(true);
+    const argv = (previewed.args ?? []).join(' ');
+    // A typed key is handed over in the child's own environment under the CLI's first
+    // candidate name, so the password appears in no argument — not even as a variable name —
+    // and the hand-off itself is proven below by the stub seeing it.
+    expect(argv).not.toContain(TYPED_KEY);
+    expect(argv).not.toContain('--api-key');
+    expect(argv).toContain('stub-model');
+
+    const started = await post('/run', { runId: 'ff02' });
+    expect(started.status).toBe(303);
+    const runId = (started.headers.get('location') ?? '').replace('/run/', '');
+    expect(runId).toBe('ff02');
+    await waitForTerminal(runId);
+
+    // The value reached the child: the stub saw it in an Authorization header.
+    const requests = seen.slice(before);
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.some((entry) => entry.authorization === `Bearer ${TYPED_KEY}`)).toBe(true);
+
+    // And it is nowhere else: not in the record, not in the config the record keeps, not in
+    // any artifact the run wrote.
+    const record = await snapshot(runId);
+    const config = (record as { config?: Record<string, unknown> }).config ?? {};
+    expect(config.keySource).toBe('value');
+    expect(config.keyProvided).toBe(true);
+    expect(config.apiKeyEnv).toBe('CODEX_COMPAT_API_KEY');
+    expect(JSON.stringify(record)).not.toContain(TYPED_KEY);
+    expect(runArtifactText(runId)).not.toContain(TYPED_KEY);
+  });
+
+  it('asks the endpoint for its model list, and refuses to ask without a key or consent', async () => {
+    const before = seen.length;
+    // A private-network address without the operator's confirmation: the same rule a run
+    // follows, so the endpoint is never contacted. (Loopback is its own class and needs no
+    // confirmation — that is why the private address, not the stub's, is used here.)
+    const refusedPolicy = await post('/api/models', { baseUrl: 'http://10.0.0.1:8000/v1', apiKey: TYPED_KEY });
+    const policyBody = (await refusedPolicy.json()) as { state: string; reasonClass: string };
+    expect(policyBody.state).toBe('failed');
+    expect(policyBody.reasonClass).toBe('url-policy');
+    expect(seen.length).toBe(before);
+
+    const refusedKey = await post('/api/models', { baseUrl: stubUrl(), allowPrivate: '1' });
+    const keyBody = (await refusedKey.json()) as { state: string; reasonClass: string };
+    expect(keyBody.state).toBe('failed');
+    expect(keyBody.reasonClass).toBe('no-key');
+    expect(seen.length).toBe(before);
+
+    const answered = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, allowPrivate: '1' });
+    const listed = (await answered.json()) as { state: string; models?: string[] };
+    expect(listed.state).toBe('ok');
+    expect(listed.models).toEqual(['m-one', 'm-two']);
+    expect(seen.length).toBe(before + 1);
+    expect(seen[before]?.url).toBe('/v1/models');
+  });
+
+  it('sends nothing when the form cannot be run', async () => {
+    const before = seen.length;
+    const noKey = await post('/run', { runId: 'ff03', mode: 'real', baseUrl: stubUrl(), model: 'stub-model', allowPrivate: '1' });
+    expect(noKey.status).toBe(400);
+    expect(await noKey.text()).toContain('尚不能启动');
+
+    const badAddress = await post('/run', { runId: 'ff04', mode: 'real', baseUrl: 'not-a-url', apiKey: TYPED_KEY, model: 'stub-model' });
+    expect(badAddress.status).toBe(400);
+
+    const unconfirmed = await post('/run', { runId: 'ff05', mode: 'real', baseUrl: 'http://10.0.0.1:8000/v1', apiKey: TYPED_KEY, model: 'stub-model' });
+    expect(unconfirmed.status).toBe(400);
+
+    expect(seen.length).toBe(before);
+  });
+});

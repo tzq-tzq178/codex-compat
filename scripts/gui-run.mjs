@@ -4,9 +4,16 @@
  *
  * It binds 127.0.0.1 only, and it is deliberately the only thing that ever runs
  * `codex-compat`: the pages post a form, this process parses it, previews it and
- * spawns the CLI with exactly the argv it previewed. The API key is never a form
- * value — the form carries a variable name, the child process reads the value
- * from its own environment.
+ * spawns the CLI with exactly the argv it previewed.
+ *
+ * A key can arrive two ways, and neither one puts the value in a command line:
+ *  - typed into the page → this process keeps it in memory for that run and hands
+ *    it to the child as CODEX_COMPAT_API_KEY in the child's own environment. The
+ *    value appears in no argv, no run record, no snapshot and no report.
+ *  - named as a variable → the form carries the *name*, and the child resolves the
+ *    value from its own environment, exactly as the CLI's --api-key-env does.
+ * Either way the value is in memory only while the child lives, and it is dropped
+ * when the child exits.
  *
  *   npx tsx scripts/gui-run.mjs [--port 0] [--repo <dir>] [--cli <path>]
  *
@@ -40,6 +47,14 @@ import {
 import { renderR02Page, renderR03Page } from '../src/gui/r02r03/render.js';
 import { buildD04View, configSnapshotFrom, reportFactsFrom, selectedEntry } from '../src/gui/d04-view.js';
 import { renderD04Page } from '../src/gui/d04/render.js';
+import { endpointTypeLabel, evaluateUrlPolicy } from '../src/security/url-policy.js';
+
+/**
+ * The variable this process hands a typed-in key through. It is the CLI's own first
+ * candidate, so the child resolves it with no flag on the command line — and the argv
+ * the page previewed stays exactly the argv that runs.
+ */
+const GUI_KEY_ENV = 'CODEX_COMPAT_API_KEY';
 
 /**
  * A4: the export execution side is opt-in. When it is not configured the page says so and
@@ -124,6 +139,12 @@ function cliInvocation(args) {
 const runs = new Map();
 /** Parsed forms awaiting a start button press, keyed by the run id in the hidden field. */
 const prechecks = new Map();
+/**
+ * Key values typed into the page, keyed by run id. In memory only, never serialised, never
+ * written to a report and deleted as soon as the child process exits — the run record, the
+ * command snapshot and every export carry the variable *name*, never the value.
+ */
+const secrets = new Map();
 
 function now() {
   return new Date().toISOString();
@@ -144,13 +165,20 @@ function textOr(value) {
 /** One parse of a submitted form, used for both the preview and the run. */
 function parseForm(body) {
   const params = new URLSearchParams(body);
+  const typedKey = textOr(params.get('apiKey'));
+  const namedEnv = textOr(params.get('apiKeyEnv'));
   return {
     runId: textOr(params.get('runId')) ?? randomUUID().slice(0, 8),
     mode: textOr(params.get('mode')),
     baseUrl: textOr(params.get('baseUrl')),
     model: textOr(params.get('model')),
-    apiKeyEnv: textOr(params.get('apiKeyEnv')),
+    // A key typed into the page is handed to the child through this process's own
+    // variable, so `apiKeyEnv` is a name in both routes and a value in neither.
+    apiKeyEnv: typedKey !== null ? GUI_KEY_ENV : namedEnv,
     apiKeyPresent: null,
+    keySource: typedKey !== null ? 'value' : namedEnv !== null ? 'name' : null,
+    /** Transient: cleared by `inputFor`, never serialised, dropped when the child exits. */
+    keyValue: typedKey,
     scenarios: params.getAll('scenarios').filter((id) => id !== ''),
     mockScenario: textOr(params.get('mockScenario')) ?? 'pass',
     maxRequests: numberOr(params.get('maxRequests')),
@@ -168,12 +196,16 @@ function runDirFor(runId) {
 }
 
 function inputFor(config) {
-  return {
+  const input = {
     ...config,
     // Forward slashes on purpose: the preview must read the same on every platform,
     // and the CLI accepts this form on Windows too.
     outDir: reportPathArg(config.runId),
   };
+  // One place, deliberately: from here on nothing downstream — view model, snapshot, report —
+  // can carry the typed value even by accident.
+  delete input.keyValue;
+  return input;
 }
 
 function defaults() {
@@ -184,6 +216,8 @@ function defaults() {
     model: null,
     apiKeyEnv: null,
     apiKeyPresent: null,
+    keySource: null,
+    keyValue: null,
     scenarios: [],
     mockScenario: 'pass',
     maxRequests: null,
@@ -197,13 +231,15 @@ function defaults() {
 }
 
 function renderD01(config, options = {}) {
-  const view = buildD01View(inputFor(config));
+  const view = buildD01View({ ...inputFor(config), modelLookup: options.modelLookup ?? null });
   const page = renderD01Page(view, {
     css: CSS,
     precheckAction: '/',
     runAction: '/run',
+    modelsAction: '/api/models',
     runId: config.runId,
     serveNote: `本地执行侧 · ${REPO}`,
+    keyProvided: config.keySource === 'value',
     values: {
       mode: config.mode ?? '',
       baseUrl: config.baseUrl ?? '',
@@ -324,6 +360,10 @@ function d01ConfigSnapshot(config) {
     baseUrl: config.baseUrl ?? null,
     model: config.model ?? null,
     apiKeyEnv: config.apiKeyEnv ?? null,
+    // Where the key came from and whether there was one — never the value. A record that
+    // could reconstruct a credential would be a credential store with no key on it.
+    keySource: config.keySource === 'value' || config.keySource === 'name' ? config.keySource : 'none',
+    keyProvided: config.keySource === 'value',
     scenarios: Array.isArray(config.scenarios) ? config.scenarios : [],
     mockScenario: config.mockScenario ?? null,
     limits: {
@@ -641,9 +681,14 @@ function spawnRun(run) {
   note(run, `报告目录：gui-reports/${run.id}/`);
   for (const id of run.selection) run.scenarioStatus[id] = 'running';
 
+  // The typed key travels this way and only this way: one entry in this child's environment,
+  // read here once, absent from the argv printed above and from every record written below.
+  const childEnv = { ...process.env };
+  const keyValue = secrets.get(run.id);
+  if (typeof keyValue === 'string') childEnv[GUI_KEY_ENV] = keyValue;
   const child = spawn(invocation.command, invocation.args, {
     cwd: REPO,
-    env: process.env,
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   run.pid = child.pid ?? null;
@@ -668,6 +713,9 @@ function spawnRun(run) {
   });
 
   child.on('error', (error) => {
+    // The value is done with the moment the child is: nothing here keeps a credential
+    // for a run that never started.
+    secrets.delete(run.id);
     run.state = 'failed';
     run.endedAt = now();
     run.lastError = error instanceof Error ? error.message : String(error);
@@ -676,6 +724,7 @@ function spawnRun(run) {
 
   child.on('exit', (code) => {
     run.child = null;
+    secrets.delete(run.id);
     run.cliExitCode = typeof code === 'number' ? code : null;
     run.endedAt = now();
     // A run that exited 0 has no error, whatever the CLI printed on the way out.
@@ -775,6 +824,126 @@ function redirect(response, location) {
   response.end('');
 }
 
+/**
+ * The first flow submits its three fields with every start, while the advanced settings were
+ * stored by the earlier precheck. Only fields the submitted form actually carried are taken
+ * from the new parse, so a field the operator never touched keeps the value they set before —
+ * and a field they did touch can never be run as the older value.
+ */
+function mergeMainFields(stored, parsed, body) {
+  // The stored round may already be holding a typed key; only a submitted key field replaces it.
+  const merged = { ...stored, runId: stored.runId };
+  const carried = (key) => body.has(key);
+  if (carried('mode')) merged.mode = parsed.mode;
+  if (carried('baseUrl')) merged.baseUrl = parsed.baseUrl;
+  if (carried('model')) merged.model = parsed.model;
+  if (carried('apiKey') || carried('apiKeyEnv')) {
+    merged.apiKeyEnv = parsed.apiKeyEnv;
+    merged.keySource = parsed.keySource;
+    merged.keyValue = parsed.keyValue;
+  }
+  // An unticked consent checkbox sends nothing, and its absence is not a consent: the stored
+  // value stands, and a run that still needs confirmation stays blocked by the view.
+  if (carried('allowPrivate')) merged.allowPrivate = parsed.allowPrivate;
+  if (carried('allowRemote')) merged.allowRemote = parsed.allowRemote;
+  return merged;
+}
+
+/**
+ * The `/v1/models` probe behind the model field.
+ *
+ * It is not part of the verdict chain: it exists so the operator can pick a model instead of
+ * typing one, and it is built to behave like a probe rather than a check.
+ *  - the URL policy is applied first, so a private or third-party endpoint without the
+ *    operator's confirmation sends nothing — the same rule a run follows;
+ *  - no key means nothing is sent, for the same reason;
+ *  - at most two requests, no retries, and a failure is reported as a *class* (with the
+ *    execution side's own reading of it) so the page can say what happened instead of
+ *    guessing or dressing it up as "the endpoint offers no models".
+ * The key value is used for this one request: not stored, not logged, not echoed back.
+ */
+const MODEL_LOOKUP_TIMEOUT_MS = 10_000;
+
+/** `data[].id` (OpenAI) or `models[]`, tolerating plain strings. Null = not a model list. */
+function modelIds(payload) {
+  const candidates = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : null;
+  if (candidates === null) return null;
+  const ids = candidates
+    .map((entry) => (typeof entry === 'string' ? entry : typeof entry?.id === 'string' ? entry.id : null))
+    .filter((id) => id !== null && id.trim() !== '')
+    .map((id) => id.trim());
+  return ids.length === 0 ? null : ids;
+}
+
+async function lookupModels({ baseUrl, apiKey, allowPrivate, allowRemote }) {
+  const address = textOr(baseUrl);
+  if (address === null) {
+    return { state: 'failed', reasonClass: 'url-policy', reasonText: '还没有填写 API 地址' };
+  }
+  let decision;
+  try {
+    decision = evaluateUrlPolicy(address, { allowPrivate: allowPrivate === true, allowRemote: allowRemote === true });
+  } catch (error) {
+    return {
+      state: 'failed',
+      reasonClass: 'url-policy',
+      reasonText: `地址无法分类：${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  if (decision.requiresConfirmation) {
+    return {
+      state: 'failed',
+      reasonClass: 'url-policy',
+      reasonText: `${endpointTypeLabel(decision.class)}：勾选确认之后才会发出请求`,
+    };
+  }
+  const key = textOr(apiKey);
+  if (key === null) {
+    return { state: 'failed', reasonClass: 'no-key', reasonText: '还没有填写 Key' };
+  }
+  // The address the operator pasted is tried first, then the conventional `/v1/models` form
+  // when the address does not already end in /v1. Two attempts at most — no guessing beyond it.
+  const trimmed = address.replace(/\/+$/, '');
+  const attempts = trimmed.endsWith('/v1') ? [`${trimmed}/models`] : [`${trimmed}/models`, `${trimmed}/v1/models`];
+  let lastStatus = null;
+  for (const url of attempts) {
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+        signal: globalThis.AbortSignal.timeout(MODEL_LOOKUP_TIMEOUT_MS),
+        // A lookup that followed a redirect would carry the key to wherever it pointed; the
+        // run does not do that either, so neither does this.
+        redirect: 'error',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const timedOut = error?.name === 'TimeoutError' || /timed out|timeout/i.test(message);
+      return { state: 'failed', reasonClass: timedOut ? 'timeout' : 'unreachable', reasonText: message };
+    }
+    if (!response.ok) {
+      lastStatus = `${response.status}${response.statusText === '' ? '' : ` ${response.statusText}`}`;
+      continue;
+    }
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      return { state: 'failed', reasonClass: 'bad-shape', reasonText: '响应不是 JSON' };
+    }
+    const ids = modelIds(payload);
+    if (ids === null) {
+      return {
+        state: 'failed',
+        reasonClass: 'bad-shape',
+        reasonText: '响应里没有模型列表（期望 data[].id 或 models[]）',
+      };
+    }
+    return { state: 'ok', models: ids.slice(0, 200), reasonClass: null, reasonText: null };
+  }
+  return { state: 'failed', reasonClass: 'http-status', reasonText: `端点返回 ${lastStatus ?? '未知状态'}` };
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   const path = url.pathname;
@@ -819,15 +988,43 @@ const server = createServer(async (request, response) => {
       );
     }
 
+    if (request.method === 'POST' && path === '/api/models') {
+      const body = new URLSearchParams(await readBody(request));
+      const lookup = await lookupModels({
+        baseUrl: body.get('baseUrl'),
+        apiKey: body.get('apiKey'),
+        allowPrivate: body.get('allowPrivate') === 'on' || body.get('allowPrivate') === '1',
+        allowRemote: body.get('allowRemote') === 'on' || body.get('allowRemote') === '1',
+      });
+      // The page turns one class into one human line; the JSON carries the class, never the key.
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(lookup, null, 2));
+    }
+
     if (request.method === 'POST' && path === '/run') {
       const body = new URLSearchParams(await readBody(request));
       const runId = textOr(body.get('runId'));
-      const config = runId === null ? undefined : prechecks.get(runId);
-      if (config === undefined) {
+      const stored = runId === null ? undefined : prechecks.get(runId);
+      const parsed = parseForm(body);
+      const carriesFields = ['baseUrl', 'apiKey', 'model', 'mode'].some((key) => body.has(key));
+      if (stored === undefined && !carriesFields) {
         return send(response, 409, 'text/plain; charset=utf-8', '没有对应的预检记录：请先回到 D01 重新预检。\n');
+      }
+      const config = stored === undefined ? parsed : mergeMainFields(stored, parsed, body);
+      if (typeof config.keyValue === 'string') secrets.set(config.runId, config.keyValue);
+      else secrets.delete(config.runId);
+      const existing = runs.get(config.runId);
+      if (existing !== undefined && (existing.child !== null || existing.state === 'pending')) {
+        return send(response, 409, 'text/plain; charset=utf-8', '这次预检已经启动过，而且还在运行：请回到 D01 重新预检后再跑一次。\n');
       }
       const { view } = renderD01(config);
       if (!view.ready) {
+        // The one-click route reaches here with a form that is not runnable yet: the page comes
+        // back with the concrete blockers, which is the "human prompt plus remedy" the first
+        // flow owes — and, crucially, nothing was sent anywhere.
+        if (carriesFields && body.get('wantHtml') !== '0') {
+          const { page } = renderD01(config);
+          return send(response, 400, 'text/html; charset=utf-8', page);
+        }
         return send(response, 400, 'text/plain; charset=utf-8', `尚不能启动：${view.blockers.join('；')}\n`);
       }
       const run = {

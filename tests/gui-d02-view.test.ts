@@ -36,10 +36,20 @@ describe('D02 state wording', () => {
     expect(stopping.stopNote).toContain('尚未生效');
 
     const stopped = buildD02View(snapshot({ state: 'stopped', stopRequestedAt: '2026-12-20T04:00:05.000Z' }));
-    expect(stopped.stateLabel).toBe('已停止');
+    expect(stopped.stateLabel).toBe('已取消');
     expect(stopped.stateNote).toContain('不计入通过');
     expect(stopped.stopEffective).toBe(true);
     expect(stopped.stopNote).toContain('停止已生效');
+    // Cancelled before any report existed: the page says so instead of leaving a half result.
+    expect(stopped.cancelNote).toContain('无判定');
+  });
+
+  it('does not read a cancelled run with a partial report as a verdict', () => {
+    const partial = buildD02View(
+      snapshot({ state: 'stopped', reportPath: '/tmp/run01/codex-compat-report.json', stopRequestedAt: '2026-12-20T04:00:05.000Z' }),
+    );
+    expect(partial.cancelNote).toContain('只覆盖取消前已经跑到的部分');
+    expect(partial.cancelNote).not.toContain('无判定');
   });
 
   it('never lets "completed" read as "passed"', () => {

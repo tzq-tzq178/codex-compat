@@ -15,6 +15,21 @@
 
 export const MISSING_TEXT = '未提供';
 
+/**
+ * What each scenario actually measures, in the operator's words.
+ *
+ * One map, shared: the D01 form offers these as choices, the D02 progress list says what is
+ * being tested right now, and a reader who moves between the two pages must not have to
+ * learn a second vocabulary for the same letters.
+ */
+export const SCENARIO_DESCRIPTIONS = {
+  a: '基线响应与流式解析',
+  b: '事件完整性与终态',
+  c: '工具调用',
+  d: '会话续接（流式）',
+  e: '传输与超时',
+} as const;
+
 export type Tone = 'pass' | 'warn' | 'fail' | 'skip' | 'not-tested' | 'unknown';
 
 /** HTML-escape a value for text and attribute contexts. */

@@ -11,7 +11,7 @@ import { DEFAULT_MODEL, SCENARIOS, type ScenarioId } from '../constants.js';
 import { MOCK_SCENARIOS, type MockScenarioName } from '../config.js';
 import { ABSOLUTE_LIMITS, DEFAULT_LIMITS } from '../security/limits.js';
 import { endpointTypeLabel, evaluateUrlPolicy } from '../security/url-policy.js';
-import { MISSING_TEXT } from './shared/view-helpers.js';
+import { MISSING_TEXT, SCENARIO_DESCRIPTIONS } from './shared/view-helpers.js';
 
 export type D01Mode = 'mock' | 'real';
 
@@ -25,6 +25,27 @@ export interface D01Row {
   note: string;
 }
 
+/**
+ * Where the key comes from. `value` = the operator typed it into the page's password box and the
+ * page hands it to the child process's environment; `name` = they named an environment variable
+ * and the CLI resolves it; `none` = nothing was given. The value itself never reaches this view
+ * model — only this fact about it does, so no command preview or test can carry it by accident.
+ */
+export type D01KeySource = 'value' | 'name' | 'none';
+
+/** What the execution side's `/v1/models` probe did, when it ran. */
+export interface D01ModelLookup {
+  state: 'ok' | 'failed';
+  /**
+   * Why it failed, as a class rather than a sentence: the page prints a human line for each,
+   * and the class is what the tests assert on so wording can change without moving the meaning.
+   */
+  reasonClass?: string | null;
+  /** The execution side's own reading of the failure (status code, address class, …). */
+  reasonText?: string | null;
+  models?: readonly string[] | null;
+}
+
 export interface D01ConfigInput {
   mode?: string | null;
   baseUrl?: string | null;
@@ -32,6 +53,8 @@ export interface D01ConfigInput {
   apiKeyEnv?: string | null;
   /** The execution side reports whether the named variable exists; null = unknown. */
   apiKeyPresent?: boolean | null;
+  keySource?: D01KeySource | string | null;
+  modelLookup?: D01ModelLookup | null;
   scenarios?: readonly string[] | null;
   mockScenario?: string | null;
   maxRequests?: number | null;
@@ -60,6 +83,17 @@ export interface D01View {
   modeLabel: string;
   /** The button text carries the mode: a real run sends requests, a mock run does not. */
   startLabel: string;
+  /** True for the offline demo: the page labels it as one, and its result is never a real finding. */
+  isDemo: boolean;
+  /** Where the key would come from — the command line only ever carries the variable name. */
+  keySource: D01KeySource;
+  /** The model the form would submit, whether it came from the list or from typing. */
+  modelValue: string;
+  /** The ids the `/v1/models` probe returned; empty when the probe did not run or failed. */
+  modelOptions: string[];
+  modelLookupState: 'ok' | 'failed' | 'not-run';
+  /** A human line when the list could not be fetched; null when there is nothing to explain. */
+  modelLookupNote: string | null;
   rows: D01Row[];
   /** What the execution side would run, verbatim. Empty while the form is not ready. */
   args: string[];
@@ -81,11 +115,11 @@ export interface D01View {
 const MOCK_CHOICES: MockScenarioName[] = MOCK_SCENARIOS.filter((name) => name !== 'off');
 
 const SCENARIO_LABELS: Record<ScenarioId, string> = {
-  a: 'a · 基线响应与流式解析',
-  b: 'b · 事件完整性与终态',
-  c: 'c · 工具调用',
-  d: 'd · 会话续接（流式）',
-  e: 'e · 传输与超时',
+  a: `a · ${SCENARIO_DESCRIPTIONS.a}`,
+  b: `b · ${SCENARIO_DESCRIPTIONS.b}`,
+  c: `c · ${SCENARIO_DESCRIPTIONS.c}`,
+  d: `d · ${SCENARIO_DESCRIPTIONS.d}`,
+  e: `e · ${SCENARIO_DESCRIPTIONS.e}`,
 };
 
 function text(value: unknown): string | null {
@@ -98,6 +132,29 @@ function text(value: unknown): string | null {
 
 function isEnvVarName(value: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
+}
+
+/**
+ * The classes the `/v1/models` probe can fail with. The page prints one human line per class
+ * so a failure is never silent, and never dressed up as "no models offered".
+ */
+const MODEL_LOOKUP_REASONS: Record<string, string> = {
+  'url-policy': '该地址需要先显式确认（私网或第三方端点），未确认前不发出任何请求',
+  'no-key': '没有可用的 Key',
+  unreachable: '地址不可达（DNS、连接、代理或 TLS 失败）',
+  'http-status': '端点没有返回可用的模型列表',
+  'bad-shape': '返回的 JSON 不是 OpenAI 兼容的模型列表',
+  timeout: '请求超时',
+};
+
+function modelLookupReason(lookup: D01ModelLookup | null | undefined): string {
+  const shown =
+    typeof lookup?.reasonText === 'string' && lookup.reasonText.trim() !== '' ? lookup.reasonText.trim() : null;
+  const byClass = MODEL_LOOKUP_REASONS[lookup?.reasonClass ?? ''];
+  if (shown !== null) {
+    return byClass === undefined ? shown : `${byClass}（${shown}）`;
+  }
+  return byClass ?? '未给出原因';
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -229,27 +286,79 @@ export function buildD01View(input: D01ConfigInput): D01View {
       if (decision.requiresConfirmation) {
         blockers.push(`该端点需要显式确认：加上 ${decision.confirmFlag}`);
       }
+      if (!decision.classified) {
+        // A clicked start button is what the first flow offers, so an address that cannot be
+        // classified has to stop the page rather than turn into a usage error in a child
+        // process the visitor never sees. Nothing is sent either way; this way they are told.
+        blockers.push(`地址无法分类：${decision.note}`);
+      }
     }
   }
+
+  const modelOptions = [
+    ...new Set(
+      (input.modelLookup?.models ?? [])
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter((id) => id !== ''),
+    ),
+  ];
+  const modelLookupState: D01View['modelLookupState'] =
+    input.modelLookup?.state === 'ok' ? 'ok' : input.modelLookup?.state === 'failed' ? 'failed' : 'not-run';
+  const modelLookupNote =
+    modelLookupState === 'failed'
+      ? `未能自动获取模型列表：${modelLookupReason(input.modelLookup)}。可以手动填写模型名，检测照常进行。`
+      : null;
 
   rows.push({
     key: 'model',
     label: '模型',
     value: model,
     state: 'ok',
-    note: text(input.model) === null ? `未填写时用执行侧默认值 ${DEFAULT_MODEL}` : '来自本页输入',
+    note:
+      modelLookupState === 'ok'
+        ? `来自 ${baseUrl ?? '端点'}/v1/models 的 ${modelOptions.length} 个模型；也可以手动填写`
+        : text(input.model) === null
+          ? `未填写时用执行侧默认值 ${DEFAULT_MODEL}`
+          : '来自本页输入',
   });
   args.push('--model', model);
 
-  if (apiKeyEnv === null) {
+  // A caller that names a variable without saying where the key comes from means the old route:
+  // the name travels, the CLI resolves it. Only an explicit `value` switches to the env hand-off.
+  const keySource: D01KeySource =
+    input.keySource === 'value' || input.keySource === 'name'
+      ? input.keySource
+      : input.keySource === 'none'
+        ? 'none'
+        : apiKeyEnv === null
+          ? 'none'
+          : 'name';
+  const namedKey = keySource === 'name' ? apiKeyEnv : null;
+
+  if (keySource === 'value') {
     rows.push({
-      key: 'api-key-env',
-      label: '密钥引用（仅变量名）',
-      value: MISSING_TEXT,
-      state: mode === 'mock' ? 'ok' : 'warn',
-      note: mode === 'mock' ? '模拟模式不需要密钥' : '真实模式需要一个环境变量名；值由执行侧解析，前端不接触密钥原值',
+      key: 'api-key',
+      label: '密钥',
+      value: '已填入（值不进命令、日志或报告）',
+      state: 'ok',
+      note: '执行侧把值放进子进程的环境变量 CODEX_COMPAT_API_KEY：预览的命令、运行快照与报告里都不会出现它。',
     });
-  } else if (!isEnvVarName(apiKeyEnv)) {
+  } else if (namedKey === null) {
+    rows.push({
+      key: 'api-key',
+      label: '密钥',
+      value: MISSING_TEXT,
+      state: mode === 'mock' ? 'ok' : 'missing',
+      note:
+        mode === 'mock'
+          ? '模拟模式不需要密钥'
+          : '真实模式需要一个 Key：填入后由执行侧放进子进程环境变量，页面不记录它的值；只有变量名进命令。',
+    });
+    if (mode === 'real') {
+      blockers.push('真实模式需要一个 Key：填入 Key（值只经执行侧传给子进程，不进命令、日志或报告），或改用环境变量名');
+    }
+  } else if (!isEnvVarName(namedKey)) {
     rows.push({
       key: 'api-key-env',
       label: '密钥引用（仅变量名）',
@@ -262,14 +371,17 @@ export function buildD01View(input: D01ConfigInput): D01View {
     rows.push({
       key: 'api-key-env',
       label: '密钥引用（仅变量名）',
-      value: apiKeyEnv,
+      value: namedKey,
       state: input.apiKeyPresent === false ? 'warn' : 'ok',
       note:
         input.apiKeyPresent === false
           ? '该变量在执行侧不存在：先设置它，或换一个已存在的变量名（页面不会显示变量内容）'
           : '执行侧按变量名解析；页面从不接收、回显或记录密钥原值',
     });
-    args.push('--api-key-env', apiKeyEnv);
+    args.push('--api-key-env', namedKey);
+    if (mode === 'real' && input.apiKeyPresent === false) {
+      blockers.push(`真实模式需要一个存在的密钥变量：${namedKey} 在执行侧不存在（页面不会显示变量内容）`);
+    }
   }
 
   const selection = (input.scenarios ?? []).filter((id): id is ScenarioId => (SCENARIOS as readonly string[]).includes(id));
@@ -335,6 +447,12 @@ export function buildD01View(input: D01ConfigInput): D01View {
     mode,
     modeLabel: mode === 'unset' ? MISSING_TEXT : mode === 'mock' ? '模拟' : '真实端点',
     startLabel,
+    isDemo: mode === 'mock',
+    keySource,
+    modelValue: model,
+    modelOptions,
+    modelLookupState,
+    modelLookupNote,
     rows,
     // A refused form shows no summary: nothing would be run.
     args: blockers.length === 0 ? args : [],

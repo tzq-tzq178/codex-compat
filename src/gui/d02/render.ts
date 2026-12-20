@@ -39,12 +39,12 @@ export function renderD02Page(view: D02View, options: D02RenderOptions): string 
   const pills = view.scenarioRows
     .map(
       (row) =>
-        `<span class="state-pill ${row.status}">场景 ${esc(row.id)} · ${esc(row.statusLabel)}</span>`,
+        `<span class="state-pill ${row.status}">${esc(row.label)} · ${esc(row.statusLabel)}</span>`,
     )
     .join('\n      ');
 
   const scenarioNotes = view.scenarioRows
-    .map((row) => `<li><strong>场景 ${esc(row.id)}（${esc(row.statusLabel)}）</strong>：${esc(row.note)}</li>`)
+    .map((row) => `<li><strong>${esc(row.label)}（${esc(row.statusLabel)}）</strong>：${esc(row.note)}</li>`)
     .join('\n      ');
 
   const counts = view.counts
@@ -118,6 +118,7 @@ ${disconnected}
 <section class="panel">
   <h3>停止与恢复</h3>
   <p class="note">${esc(view.stopNote)}</p>
+  <p class="note">${esc(view.cancelNote)}</p>
   <p class="note">${esc(view.resumeNote)}</p>
   <div class="action-bar">
     ${stopForm}

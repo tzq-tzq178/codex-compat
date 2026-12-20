@@ -98,8 +98,16 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     const page = await fetch(`${base}/`);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('新建检测（D01）');
+    expect(html).toContain('检测这个网关能不能跑 Codex');
     expect(html).toContain('尚未选择模式');
+    // The first flow owes a visitor three fields and one button; the rest is folded away.
+    expect(html).toContain('name="baseUrl"');
+    expect(html).toContain('name="apiKey"');
+    expect(html).toContain('name="model"');
+    expect(html).toContain('<details class="panel advanced">');
+    // The start button carries the run id, or a browser click reaches POST /run with nothing
+    // to look up and gets the 409 that only the tests used to see.
+    expect(html).toMatch(/name="runId" value="[^"]+"/);
 
     const check = await precheck({ mode: 'mock', mockScenario: 'pass', runId: 's2t01' });
     expect(check.ready).toBe(true);

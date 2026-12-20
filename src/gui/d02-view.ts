@@ -7,7 +7,7 @@
  * "completed" is stated as "the run ended", not as "the endpoint passed".
  */
 import { SCENARIOS, type ScenarioId } from '../constants.js';
-import { MISSING_TEXT } from './shared/view-helpers.js';
+import { MISSING_TEXT, SCENARIO_DESCRIPTIONS } from './shared/view-helpers.js';
 
 export type D02State = 'pending' | 'running' | 'stopping' | 'stopped' | 'completed' | 'failed';
 
@@ -69,6 +69,8 @@ export interface D02View {
   stopRequestedAt: string;
   stopEffective: boolean;
   stopNote: string;
+  /** What a cancelled run is worth: no verdict at all, or a result covering only what ran. */
+  cancelNote: string;
   resumeNote: string;
   recoveryOptions: Array<{ key: string; label: string; available: boolean; note: string }>;
   notes: D02Note[];
@@ -89,8 +91,8 @@ const STATE_WORD: Record<D02State, { label: string; note: string }> = {
     note: '已发出停止请求。不承诺在途请求已经取消——这一条不因按钮变灰而改变。',
   },
   stopped: {
-    label: '已停止',
-    note: '停止已生效。已取得的结果保留下来，尚未完成的项不计入通过。',
+    label: '已取消',
+    note: '已取消：停止已生效。已取得的结果保留下来，尚未完成的项不计入通过——取消本身不是结论。',
   },
   completed: {
     label: '已完成',
@@ -141,7 +143,15 @@ export function buildD02View(snapshot: D02RunSnapshot, options: { connected?: bo
 
   const scenarioRows: D02ScenarioRow[] = SCENARIOS.map((id) => {
     const status: D02ScenarioStatus = snapshot.scenarioStatus[id] ?? (selection.includes(id) ? 'pending' : 'not-selected');
-    return { id, status, statusLabel: SCENARIO_WORD[status], label: `场景 ${id}`, note: scenarioNote(status) };
+    return {
+      id,
+      status,
+      statusLabel: SCENARIO_WORD[status],
+      // The same words the D01 form offered as choices: during a run the page says what is
+      // being measured right now, not only which scenario is next.
+      label: `场景 ${id} · ${SCENARIO_DESCRIPTIONS[id]}`,
+      note: scenarioNote(status),
+    };
   });
 
   const denominatorNote =
@@ -168,6 +178,18 @@ export function buildD02View(snapshot: D02RunSnapshot, options: { connected?: bo
     snapshot.resumedFrom === null
       ? '本页显示的是本次运行。离开页面只影响查看，不影响执行侧的进程；重新打开能看到已有结果，但不承诺断点续跑。'
       : `本页显示的是上次运行 ${snapshot.resumedFrom} 的结果（恢复的是查看，不是执行）；执行侧不承诺从断点继续。`;
+
+  /**
+   * A cancelled run has to say what it is worth. Cancelling before a report existed leaves no
+   * verdict at all; cancelling after one leaves a result that covers only what had run, and
+   * neither may be read as "the endpoint is fine" or as "the endpoint failed".
+   */
+  const cancelNote =
+    snapshot.state !== 'stopped'
+      ? '本次没有取消。'
+      : snapshot.reportPath === null
+        ? '已取消，且没有产生判定（无判定）：本页的进度是执行进度，不是结论。'
+        : '已取消：这份结果只覆盖取消前已经跑到的部分，判定以结果页写明的范围为准，未跑到的场景不计入通过。';
 
   const recoveryOptions = [
     { key: 'view', label: '恢复查看', available: true, note: '打开已取得的结果，不重新发出请求。' },
@@ -200,6 +222,7 @@ export function buildD02View(snapshot: D02RunSnapshot, options: { connected?: bo
     stopRequestedAt: snapshot.stopRequestedAt ?? MISSING_TEXT,
     stopEffective,
     stopNote,
+    cancelNote,
     resumeNote,
     recoveryOptions,
     notes: snapshot.notes,
