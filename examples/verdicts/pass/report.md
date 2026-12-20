@@ -108,7 +108,7 @@ Coverage: 19 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | PASS | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-CREATED-EVENT-MISSING`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | WARN | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-CREATED-EVENT-MISSING`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -174,7 +174,7 @@ Coverage: 12 pass · 0 warn · 0 fail · 0 skip · 3 request(s).
 | --- | --- | --- | --- | --- |
 | `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/first-leg |
 | `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/streaming-stateful |
-| `D-STATEFUL-CONTINUE` | critical | PASS | 2xx on the streaming continuation leg, and a second assistant answer | HTTP 200 and a second answer of 31 chars |
+| `D-STATEFUL-CONTINUE` | warning | PASS | 2xx on the streaming continuation leg, and a second assistant answer | HTTP 200 and a second answer of 31 chars |
 | `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | PASS | previous_response_id reflected in the response | previous_response_id="resp_fixture_0001" is the response id this run sent |
 | `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | PASS | request echoes the tool output and the response answers it | the answer reflects the tool output for call_fixture_0001 |
 | `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |

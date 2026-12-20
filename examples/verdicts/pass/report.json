@@ -20,7 +20,10 @@
     "level": "RESPONSES-COMPATIBLE",
     "protocolCeiling": "RESPONSES-COMPATIBLE",
     "evidenceCeiling": "RESPONSES-COMPATIBLE",
+    "finalState": "adjudicated",
+    "refusal": null,
     "scope": "complete",
+    "budgetExhausted": false,
     "realCliTested": false,
     "source": "mock",
     "cliVerified": false,
@@ -99,7 +102,7 @@
         {
           "id": "b/full-events",
           "title": "Stream carrying the full event set (UTF-8 split across chunks)",
-          "status": "pass",
+          "status": "warn",
           "assertionIds": [
             "B-HTTP-STATUS",
             "B-CONTENT-TYPE",
@@ -203,6 +206,8 @@
       "actual": "HTTP 200 for scenario-a/a1-non-stream-text",
       "evidence": "HTTP 200 OK | content-type=application/json; charset=utf-8 | 471 bytes in 1ms",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "fixId": "F-V1-RESPONSES-ROUTE"
     },
     {
@@ -215,6 +220,8 @@
       "actual": "object=\"response\"",
       "evidence": "top-level keys: id, object, created_at, status, model, output, output_text, usage",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "fixId": "F-CHAT-COMPLETIONS-ONLY"
     },
     {
@@ -226,7 +233,9 @@
       "expected": "model and created_at present",
       "actual": "model=\"gpt-5-codex\", created_at=1700000000",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false
     },
     {
       "id": "A-OUTPUT-ITEM-TYPE",
@@ -238,6 +247,8 @@
       "actual": "output[0].type=\"message\"",
       "evidence": "items=1",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "fixId": "F-ITEM-TYPES-REWRITTEN"
     },
     {
@@ -250,6 +261,8 @@
       "actual": "not applicable",
       "evidence": "no refusal content in scenario-a/a1-non-stream-text",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable"
     },
     {
@@ -262,6 +275,8 @@
       "actual": "content[0].type=\"output_text\" with a string text",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "fixId": "F-ITEM-TYPES-REWRITTEN"
     },
     {
@@ -273,7 +288,9 @@
       "expected": "empty output produces a warning, not a critical failure",
       "actual": "text is 51 visible character(s)",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false
     },
     {
       "id": "A-TEXT-NONTRAILING-WHITESPACE-OK",
@@ -284,7 +301,9 @@
       "expected": "at least one non-whitespace character",
       "actual": "the assistant text is non-empty",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false
     },
     {
       "id": "A-USAGE-PRESENT",
@@ -296,6 +315,8 @@
       "actual": "input_tokens=21, output_tokens=12",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false,
       "fixId": "F-USAGE-MISSING"
     },
     {
@@ -307,7 +328,9 @@
       "expected": "item.id is a non-empty string",
       "actual": "every output item carries an id",
       "evidence": "items=1",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 471,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-HTTP-STATUS",
@@ -319,6 +342,8 @@
       "actual": "HTTP 200 for scenario-b/full-events",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 4149 bytes in 1ms",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -331,6 +356,8 @@
       "actual": "content-type: text/event-stream; charset=utf-8",
       "evidence": "status=200",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -343,6 +370,8 @@
       "actual": "18 frame(s) received",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
@@ -355,6 +384,8 @@
       "actual": "response.created arrived",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-CHAT-COMPLETIONS-ONLY"
     },
     {
@@ -367,6 +398,8 @@
       "actual": "the first event is response.created",
       "evidence": "frames=18",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -379,6 +412,8 @@
       "actual": "output_item.added x1",
       "evidence": "items=[message]",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-OUTPUT-ITEM-DROPPED"
     },
     {
@@ -391,6 +426,8 @@
       "actual": "response.completed",
       "evidence": "terminal=response.completed",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
     {
@@ -403,6 +440,8 @@
       "actual": "delta assembly equals the reported text (27 chars)",
       "evidence": "deltas=11, assembled=streaming answer: 网关兼容性检查通过",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -415,6 +454,8 @@
       "actual": "multi-byte text was reassembled with no replacement characters",
       "evidence": "assembled=streaming answer: 网关兼容性检查通过",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -426,7 +467,9 @@
       "expected": "at least one optional intermediate event",
       "actual": "response.content_part.added, response.output_text.done",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-DONE-SENTINEL",
@@ -437,7 +480,9 @@
       "expected": "sentinel recognised and not treated as an error",
       "actual": "no [DONE] sentinel",
       "evidence": "the Responses API does not require it; Chat-Completions-style relays add one",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-UNKNOWN-EVENT-TOLERATED",
@@ -448,7 +493,9 @@
       "expected": "unknown event types do not break the stream",
       "actual": "every event type was recognised",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-DUPLICATE-EVENTS",
@@ -459,7 +506,9 @@
       "expected": "duplicates counted and reported",
       "actual": "no repeated events",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-OUTPUT-ITEM-DONE",
@@ -471,6 +520,8 @@
       "actual": "1 item(s) opened and closed",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-OUTPUT-ITEM-DROPPED"
     },
     {
@@ -483,6 +534,8 @@
       "actual": "exactly one terminal event: response.completed",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -494,7 +547,9 @@
       "expected": "ordering anomaly reported",
       "actual": "event order is consistent",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-SEQ-INDEX-MONOTONIC",
@@ -505,7 +560,9 @@
       "expected": "monotonic sequence_number",
       "actual": "sequence_number is non-decreasing, or absent",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-MULTILINE-DATA",
@@ -516,7 +573,9 @@
       "expected": "data lines joined with \"\n\"",
       "actual": "no multi-line data frames in this transcript",
       "evidence": "",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false
     },
     {
       "id": "B-EVENT-NAME-FIELD",
@@ -528,6 +587,8 @@
       "actual": "every data frame carried an event: field",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "fixId": "F-SSE-BUFFERED"
     },
     {
@@ -540,6 +601,8 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry a response.failed event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -553,6 +616,8 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry a response.incomplete event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -566,6 +631,8 @@
       "actual": "not applicable",
       "evidence": "this stream did not carry an error event (trace b1-stream-text-full-events)",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
@@ -579,6 +646,8 @@
       "actual": "not applicable",
       "evidence": "the stream reached a terminal event, so truncation was not exercised",
       "httpStatus": 200,
+      "responseBodyBytes": 4149,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-TERMINAL-EVENT-MISSING"
     },
@@ -602,6 +671,8 @@
       "actual": "HTTP 200 for scenario-c/single",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 2216 bytes in 1ms",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -614,6 +685,8 @@
       "actual": "output item type=\"function_call\", name=\"get_weather\"",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
@@ -626,6 +699,8 @@
       "actual": "name=\"get_weather\"",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
     {
@@ -638,6 +713,8 @@
       "actual": "not applicable",
       "evidence": "the function_call carries a name in trace c1-single-tool-call",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-TOOL-PARSER-DISABLED"
     },
@@ -651,6 +728,8 @@
       "actual": "call_id=\"call_fixture_0001\"",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-CALL-ID-LOST"
     },
     {
@@ -663,6 +742,8 @@
       "actual": "not applicable",
       "evidence": "the function_call carries a call_id in trace c1-single-tool-call",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-CALL-ID-LOST"
     },
@@ -676,6 +757,8 @@
       "actual": "arguments parse as JSON (35 chars): {\"city\":\"Beijing\",\"unit\":\"celsius\"}",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -688,6 +771,8 @@
       "actual": "not applicable",
       "evidence": "the arguments in trace c1-single-tool-call are valid JSON",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
@@ -701,6 +786,8 @@
       "actual": "2 delta(s) concatenated to 35 chars",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -713,6 +800,8 @@
       "actual": "the annotated arguments match the 2 delta(s) (35 chars)",
       "evidence": "",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-ARGUMENTS-NOT-ASSEMBLED"
     },
     {
@@ -725,6 +814,8 @@
       "actual": "terminal=response.completed (status=completed)",
       "evidence": "events=[response.created, response.in_progress, response.output_item.added, response.function_call_arguments.delta, response.function_call_arguments.done, response.output_item.done, response.completed], item.added=1",
       "httpStatus": 200,
+      "responseBodyBytes": 2216,
+      "responseBodyIncomplete": false,
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -757,6 +848,9 @@
       "expected": "HTTP 200 for each leg",
       "actual": "HTTP 200 for scenario-d/first-leg",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1463 bytes in 1ms",
+      "httpStatus": 200,
+      "responseBodyBytes": 1463,
+      "responseBodyIncomplete": false,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -768,17 +862,23 @@
       "expected": "HTTP 200 for each leg",
       "actual": "HTTP 200 for scenario-d/streaming-stateful",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1683 bytes in 1ms",
+      "httpStatus": 200,
+      "responseBodyBytes": 1683,
+      "responseBodyIncomplete": false,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
       "id": "D-STATEFUL-CONTINUE",
       "scenario": "d",
       "name": "streaming previous_response_id continuation",
-      "level": "critical",
+      "level": "warning",
       "status": "pass",
       "expected": "2xx on the streaming continuation leg, and a second assistant answer",
       "actual": "HTTP 200 and a second answer of 31 chars",
       "evidence": "",
+      "httpStatus": 200,
+      "responseBodyBytes": 1683,
+      "responseBodyIncomplete": false,
       "fixId": "F-PREVIOUS-RESPONSE-ID-UNAVAILABLE"
     },
     {
@@ -789,7 +889,10 @@
       "status": "pass",
       "expected": "previous_response_id reflected in the response",
       "actual": "previous_response_id=\"resp_fixture_0001\" is the response id this run sent",
-      "evidence": ""
+      "evidence": "",
+      "httpStatus": 200,
+      "responseBodyBytes": 1683,
+      "responseBodyIncomplete": false
     },
     {
       "id": "D-STATEFUL-CONSUMES-TOOL-OUTPUT",
@@ -800,6 +903,9 @@
       "expected": "request echoes the tool output and the response answers it",
       "actual": "the answer reflects the tool output for call_fixture_0001",
       "evidence": "",
+      "httpStatus": 200,
+      "responseBodyBytes": 1683,
+      "responseBodyIncomplete": false,
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
     {
@@ -811,6 +917,9 @@
       "expected": "the stream ends in response.completed",
       "actual": "terminal=response.completed (status=completed)",
       "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "httpStatus": 200,
+      "responseBodyBytes": 1683,
+      "responseBodyIncomplete": false,
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -822,6 +931,9 @@
       "expected": "HTTP 200 for each leg",
       "actual": "HTTP 200 for scenario-d/stateless",
       "evidence": "HTTP 200 OK | content-type=text/event-stream; charset=utf-8 | 1640 bytes in 1ms",
+      "httpStatus": 200,
+      "responseBodyBytes": 1640,
+      "responseBodyIncomplete": false,
       "fixId": "F-ENDPOINT-BASE-URL"
     },
     {
@@ -833,6 +945,9 @@
       "expected": "2xx, a second assistant answer, and a successful terminal event",
       "actual": "HTTP 200 and a second answer of 31 chars",
       "evidence": "",
+      "httpStatus": 200,
+      "responseBodyBytes": 1640,
+      "responseBodyIncomplete": false,
       "fixId": "F-FUNCTION-CALL-OUTPUT-DROPPED"
     },
     {
@@ -844,6 +959,9 @@
       "expected": "call_id preserved end to end",
       "actual": "the replayed function_call_output was consumed for call_fixture_0001",
       "evidence": "",
+      "httpStatus": 200,
+      "responseBodyBytes": 1640,
+      "responseBodyIncomplete": false,
       "fixId": "F-CALL-ID-LOST"
     },
     {
@@ -855,6 +973,9 @@
       "expected": "the stream ends in response.completed",
       "actual": "terminal=response.completed (status=completed)",
       "evidence": "events=[response.created, response.output_item.added, response.output_text.delta, response.output_item.done, response.completed], item.added=1",
+      "httpStatus": 200,
+      "responseBodyBytes": 1640,
+      "responseBodyIncomplete": false,
       "fixId": "F-FAILED-TREATED-AS-SUCCESS"
     },
     {
@@ -887,6 +1008,8 @@
       "actual": "HTTP 400 (as this fixture expects)",
       "evidence": "HTTP 400 Bad Request | content-type=application/json; charset=utf-8 | 2 bytes in 1ms",
       "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -899,6 +1022,8 @@
       "actual": "content-type: application/json; charset=utf-8",
       "evidence": "",
       "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -911,6 +1036,8 @@
       "actual": "no nested error object; only a top-level message",
       "evidence": "top-level keys: (none)",
       "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false,
       "fixId": "F-ERROR-SHAPE-INCONSISTENT"
     },
     {
@@ -922,7 +1049,9 @@
       "expected": "non-empty error.message",
       "actual": "no human-readable error message",
       "evidence": "top-level keys: (none)",
-      "httpStatus": 400
+      "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false
     },
     {
       "id": "E-MODEL-NOT-FOUND-ERROR-CLASS",
@@ -934,6 +1063,8 @@
       "actual": "not applicable",
       "evidence": "no model-not-found response in scenario-e/e1-bad-request",
       "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false,
       "skipKind": "not-applicable",
       "fixId": "F-MODEL-ROUTING"
     },
@@ -947,6 +1078,8 @@
       "actual": "no credential material appeared in the error response",
       "evidence": "",
       "httpStatus": 400,
+      "responseBodyBytes": 2,
+      "responseBodyIncomplete": false,
       "fixId": "F-ERROR-LEAKS-KEY"
     },
     {
