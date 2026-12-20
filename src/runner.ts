@@ -157,6 +157,15 @@ export class Runner {
         const text = tripped ? deadlineText(tripped, this.limits) : described.text;
         capture.durationMs = Date.now() - started;
         capture.transportError = text;
+        /*
+         * P1: the exchange is over and no complete body was read. The zero-byte
+         * cut (a response that declares a length, delivers nothing, then drops
+         * the socket) ends here rather than in the reader, so the mark has to be
+         * set here too — otherwise that row showed the same `0 bytes` a legal
+         * empty body shows. `httpStatus` stays absent, which is what keeps "no
+         * response arrived" a separate fact from "a response arrived empty".
+         */
+        capture.responseBodyIncomplete = true;
         throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport', capture);
       }
 
@@ -252,10 +261,7 @@ export class Runner {
           }
         } catch (error) {
           capture.durationMs = Date.now() - started;
-          if (error instanceof RunnerError) {
-            throw error.capture === undefined ? new RunnerError(error.message, error.kind, capture) : error;
-          }
-          throw new RunnerError(`${request.label}: ${describeFetchError(error).text}`, 'transport', capture);
+          throw absorbFailedBodyRead(capture, error, request.label);
         } finally {
           deadline.disarm();
         }
@@ -303,35 +309,7 @@ export class Runner {
         // A failure raised while the body was being read has to carry the
         // capture, or the timeout/stall that caused it never reaches the report.
         capture.durationMs = Date.now() - started;
-        if (error instanceof RunnerError) {
-          if ((error.kind === 'transport' || error.kind === 'timeout') && capture.transportError === undefined) {
-            capture.transportError = stripLabel(error.message, request.label);
-          }
-          if (error.capture === undefined) {
-            /*
-             * B1: a read that failed after bytes had arrived reports those bytes and
-             * marks the count incomplete, so neither "0 bytes" nor the full length is
-             * claimed for a body that never finished arriving. A failure before the
-             * first byte marks it too, so an interrupted read is never mistaken for a
-             * complete empty body.
-             */
-            if (error.bodyBytesRead !== undefined) capture.responseBodyBytes = error.bodyBytesRead;
-            capture.responseBodyIncomplete = true;
-            throw new RunnerError(error.message, error.kind, capture, error.bodyBytesRead);
-          }
-          throw error;
-        }
-        /*
-         * P0-2: anything else raised while the body was being read is still an
-         * execution failure. Letting it escape bare cost the run its capture and
-         * turned a real timeout into "unexpected failure", which the verdict
-         * then had to guess about from text.
-         */
-        throw new RunnerError(
-          `${request.label}: ${error instanceof Error ? error.message : String(error)}`,
-          'transport',
-          capture,
-        );
+        throw absorbFailedBodyRead(capture, error, request.label);
       } finally {
         deadline.disarm();
       }
@@ -445,6 +423,45 @@ function safeOrigin(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * P2: what a body read leaves on the capture when it dies in the middle.
+ *
+ * Two readers reach this state — the graded body and the redirect drain — and
+ * both have to record the same things about a read that did not finish: the
+ * bytes that did arrive, that the read was short, the transport cause, and the
+ * count on the error itself. Written twice, the drain's copy drifted and lost
+ * the byte count, so a hop that answered 64 bytes and then dropped the
+ * connection reported `0 bytes` — the same reading a complete empty response
+ * produces. One function serves both now.
+ *
+ * A failure before the first byte marks the read short as well, so an
+ * interrupted read is never mistaken for a complete empty body, and `0 bytes`
+ * on a row always means one of the two rather than "nobody looked".
+ */
+function absorbFailedBodyRead(capture: HttpCapture, error: unknown, label: string): RunnerError {
+  if (error instanceof RunnerError) {
+    /*
+     * The cause that stopped the exchange travels with the capture; without it a
+     * stall reads as a plain failure and the verdict has to guess from wording.
+     */
+    if ((error.kind === 'transport' || error.kind === 'timeout') && capture.transportError === undefined) {
+      capture.transportError = stripLabel(error.message, label);
+    }
+    if (error.bodyBytesRead !== undefined) capture.responseBodyBytes = error.bodyBytesRead;
+    capture.responseBodyIncomplete = true;
+    return error.capture === undefined ? new RunnerError(error.message, error.kind, capture, error.bodyBytesRead) : error;
+  }
+  /*
+   * P0-2: anything else raised while the body was being read is still an
+   * execution failure. Letting it escape bare cost the run its capture and
+   * turned a real timeout into "unexpected failure", which the verdict then had
+   * to guess about from text.
+   */
+  capture.responseBodyIncomplete = true;
+  const described = describeFetchError(error);
+  return new RunnerError(`${label}: ${described.text}`, described.kind, capture);
 }
 
 function describeFetchError(error: unknown): { kind: 'timeout' | 'transport'; text: string } {

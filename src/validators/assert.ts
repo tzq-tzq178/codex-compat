@@ -1,5 +1,5 @@
 import { CHECK_REGISTRY, type CheckId } from './registry.js';
-import type { AssertionResult, Level, SkipKind, Status } from '../types.js';
+import type { AssertionResult, HttpCapture, Level, SkipKind, Status } from '../types.js';
 
 /**
  * The assertion collector: the only place where a scenario's observations become
@@ -151,13 +151,25 @@ export class AssertionCollector {
   }
 
   /**
-   * Records how the exchange behind a run of assertions failed.
+   * Records how far the response-body read got, and whether it finished (P1).
    *
    * The status variant above answers "what did the endpoint answer"; this one
-   * answers "why did the exchange stop" for a failure that never reached a
-   * graded response. Both are applied to every row the scenario produced from
-   * that exchange, so a leg that threw does not leave its rows fact-free.
+   * answers "how much of it actually arrived". Applied to every row a scenario
+   * produced from that exchange, so an interrupted read stays distinguishable
+   * from a body that legally arrived empty — in the document itself, not only
+   * in the wording of the evidence. Both fields are written together: the flag
+   * is emitted as an explicit `false` on a complete body rather than left out,
+   * and a row that had no capture answers neither question.
    */
+  tagResponseBody(from: number, capture: HttpCapture): void {
+    for (let index = from; index < this.results.length; index++) {
+      const result = this.results[index];
+      if (result === undefined || result.responseBodyBytes !== undefined) continue;
+      result.responseBodyBytes = capture.responseBodyBytes;
+      result.responseBodyIncomplete = capture.responseBodyIncomplete === true;
+    }
+  }
+
   criticalFailures(): AssertionResult[] {
     return this.results.filter((r) => r.status === 'fail' && r.level === 'critical');
   }

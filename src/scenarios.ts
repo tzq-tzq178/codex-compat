@@ -302,8 +302,18 @@ function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
     name: definition.name,
     expected: definition.expected,
     actual: `${error.kind}: ${error.message}`,
-    evidence: error.capture ? `${error.capture.url} (${error.capture.durationMs}ms)` : '',
+    evidence: error.capture ? `${error.capture.url} (${error.capture.durationMs}ms) | ${bodyBytesNote(error.capture)}` : '',
     fixId: definition.fixId,
+    /*
+     * P1: the bytes that arrived before the read died travel with the row too.
+     * This row is a failure, so there is no body to read — but "the read was cut
+     * after 64 bytes" is a fact, and the same `0 bytes` here that a legal empty
+     * response shows is what made the two indistinguishable. Absent when no
+     * capture arrived, because a row with no exchange has no byte count.
+     */
+    ...(error.capture
+      ? { responseBodyBytes: error.capture.responseBodyBytes, responseBodyIncomplete: error.capture.responseBodyIncomplete === true }
+      : {}),
     /*
      * P0-1.1 (root-cause order): the runner throws the capture away when a request
      * fails, so a gateway that answered 401 and then dropped the connection left
@@ -465,6 +475,7 @@ async function scenarioA(traces: FixtureScenario[], context: ScenarioContext, de
     const capture = await postJson(context, trace, `scenario-a/${trace.name}`);
     collectA(collector, trace, capture);
     collector.tagHttpStatus(before, capture.status);
+    collector.tagResponseBody(before, capture);
   }
   return finish('a', definition.title, collector, started, context);
 }
@@ -610,6 +621,7 @@ async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, de
     skipUnverified(collector, contentIdsOf('b'), 'scenario-b/full-events: the status precondition failed, so this stream was not graded');
   }
   collector.tagHttpStatus(beforeMain, mainCapture.status);
+  collector.tagResponseBody(beforeMain, mainCapture);
   const mainRun = slice(collector, beforeMain);
   modes.push({ id: 'b/full-events', title: 'Stream carrying the full event set (UTF-8 split across chunks)', status: modeStatus(mainRun), assertionIds: mainRun.ids });
 
@@ -622,6 +634,7 @@ async function scenarioB(traces: FixtureScenario[], context: ScenarioContext, de
       skipUnverified(collector, contentIdsOf('b'), 'scenario-b/minimal-events: the status precondition failed, so this stream was not graded');
     }
     collector.tagHttpStatus(beforeMinimal, minimalCapture.status);
+    collector.tagResponseBody(beforeMinimal, minimalCapture);
     const minimalRun = slice(collector, beforeMinimal);
     modes.push({ id: 'b/minimal-events', title: 'Stream with optional intermediate events omitted', status: modeStatus(minimalRun), assertionIds: minimalRun.ids });
   }
@@ -823,6 +836,7 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
     skipUnverified(collector, C_SINGLE_LEG_IDS, 'scenario-c/single: the status precondition failed, so this stream was not graded');
   }
   collector.tagHttpStatus(beforeSingle, singleCapture.status);
+  collector.tagResponseBody(beforeSingle, singleCapture);
   const singleRun = slice(collector, beforeSingle);
   modes.push({ id: 'c/single', title: 'Single forced tool call', status: modeStatus(singleRun), assertionIds: singleRun.ids });
 
@@ -836,6 +850,7 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
       skipUnverified(collector, C_PARALLEL_LEG_IDS, 'scenario-c/parallel: the status precondition failed, so this stream was not graded');
     }
     collector.tagHttpStatus(beforeParallel, parallelCapture.status);
+    collector.tagResponseBody(beforeParallel, parallelCapture);
     const parallelRun = slice(collector, beforeParallel);
     modes.push({ id: 'c/parallel', title: 'Two tool calls in one response', status: modeStatus(parallelRun), assertionIds: parallelRun.ids });
   } else {
@@ -1024,6 +1039,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   const beforeLeg1 = collector.all.length;
   const leg1 = await postStream(context, firstLeg, 'scenario-d/first-leg');
   collector.tagHttpStatus(beforeLeg1, leg1.status);
+  collector.tagResponseBody(beforeLeg1, leg1);
   if (!statusGate(collector, 'd', leg1, 'scenario-d/first-leg')) {
     /*
      * There is no body to link a continuation to. Sending the fixture's
@@ -1092,6 +1108,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     try {
       const capture = await postStream(context, streaming, 'scenario-d/streaming-stateful', { callId, itemId, previousResponseId: responseId });
       collector.tagHttpStatus(beforeStreaming, capture.status);
+      collector.tagResponseBody(beforeStreaming, capture);
       if (!statusGate(collector, 'd', capture, 'scenario-d/streaming-stateful')) {
         /*
          * This branch is only reached after a healthy first leg handed over a
@@ -1151,6 +1168,9 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason, {
         ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
         ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
+        ...(facts.capture
+          ? { responseBodyBytes: facts.capture.responseBodyBytes, responseBodyIncomplete: facts.capture.responseBodyIncomplete === true }
+          : {}),
       });
       collector.tagHttpStatus(beforeStreaming, facts.httpStatus ?? null);
     }
@@ -1163,6 +1183,7 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   try {
     const capture = await postStream(context, stateless, 'scenario-d/stateless', { callId, itemId });
     collector.tagHttpStatus(beforeStateless, capture.status);
+    collector.tagResponseBody(beforeStateless, capture);
     if (!statusGate(collector, 'd', capture, 'scenario-d/stateless')) {
       skipUnverified(collector, D_STATELESS_LEG_IDS, 'scenario-d/stateless: the status precondition failed, so this leg was not graded');
     } else {
@@ -1195,6 +1216,9 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
     collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason, {
       ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
       ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
+      ...(facts.capture
+        ? { responseBodyBytes: facts.capture.responseBodyBytes, responseBodyIncomplete: facts.capture.responseBodyIncomplete === true }
+        : {}),
     });
     collector.tagHttpStatus(beforeStateless, facts.httpStatus ?? null);
   }
@@ -1275,6 +1299,7 @@ async function scenarioE(traces: FixtureScenario[], context: ScenarioContext, de
     if (capture.status !== null) seen.push(capture.status);
     collectE(collector, trace, capture, context);
     collector.tagHttpStatus(before, capture.status);
+    collector.tagResponseBody(before, capture);
   }
   const observed = seen.length === 0 ? 'no status was returned' : `statuses seen: ${seen.join(', ')}`;
   // A self-contained run against an endpoint we do not control cannot produce a
@@ -1496,11 +1521,23 @@ function is2xx(capture: HttpCapture): boolean {
   return capture.status !== null && capture.status >= 200 && capture.status < 300;
 }
 
+/**
+ * How many response-body bytes arrived, and whether the read finished (P1).
+ *
+ * One wording for both paths that report bytes: the graded response and the
+ * request that died before it could be graded. `0 bytes` alone cannot tell a
+ * legal empty body from a read that never got its first byte, so the marker
+ * sits directly on the count it belongs to — `64 bytes (incomplete) in 48ms`.
+ */
+function bodyBytesNote(capture: HttpCapture): string {
+  return `${capture.responseBodyBytes} bytes${capture.responseBodyIncomplete === true ? ' (incomplete)' : ''}`;
+}
+
 function evidenceFor(capture: HttpCapture): string {
   const parts: string[] = [`HTTP ${capture.status ?? 'no response'}${capture.statusText ? ` ${capture.statusText}` : ''}`];
   if (capture.contentType) parts.push(`content-type=${capture.contentType}`);
   if (capture.transportError) parts.push(`transport=${capture.transportError}`);
-  parts.push(`${capture.responseBodyBytes} bytes in ${capture.durationMs}ms`);
+  parts.push(`${bodyBytesNote(capture)} in ${capture.durationMs}ms`);
   if (capture.redirects > 0) parts.push(`redirects=${capture.redirects}`);
   return parts.join(' | ');
 }

@@ -236,6 +236,18 @@ export interface AssertionResult {
    */
   failureKind?: ExecutionFailureKind;
   /**
+   * Response-body bytes that actually arrived, and whether that read was cut
+   * short (P1).
+   *
+   * Both are written together, and only on a row produced from an exchange that
+   * had a capture. An interrupted read and a body that legally arrived empty
+   * both report `0`, so the flag is what separates them — and it is written as
+   * an explicit `false` rather than omitted, because "the body was complete"
+   * and "nobody recorded the body" are different facts.
+   */
+  responseBodyBytes?: number;
+  responseBodyIncomplete?: boolean;
+  /**
    * Which kind of skip this is, present only when `status` is `skip`.
    *
    * Defaults to `not-applicable` at the collector, so a call site that says

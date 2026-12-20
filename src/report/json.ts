@@ -111,6 +111,16 @@ function ordered(envelope: ReportEnvelope): unknown {
       actual: assertion.actual,
       evidence: assertion.evidence,
       ...(assertion.httpStatus === undefined ? {} : { httpStatus: assertion.httpStatus }),
+      /*
+       * P1: the read facts travel to the report on the same rule as `httpStatus`
+       * — written together, written explicitly, and absent only on a row that had
+       * no exchange at all. JSON is the one channel that carries them as fields
+       * (the rendered channels spell them out inside `evidence` instead), so a
+       * consumer can tell an interrupted read from a body that arrived empty
+       * without parsing prose.
+       */
+      ...(assertion.responseBodyBytes === undefined ? {} : { responseBodyBytes: assertion.responseBodyBytes }),
+      ...(assertion.responseBodyIncomplete === undefined ? {} : { responseBodyIncomplete: assertion.responseBodyIncomplete }),
       // A skip is either "this check had no occasion to run" or "this check
       // should have run and could not"; a consumer that only sees `skip` cannot
       // tell the two apart, and the second kind is a hole in coverage.
