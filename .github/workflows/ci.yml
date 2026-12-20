@@ -138,14 +138,23 @@ jobs:
 
       # A socket that accepts and then says nothing is the hang this tool is
       # supposed to survive, so the acceptance job drives a real one.
+      #
+      # This step needs a credential to reach the socket at all: a run with no key
+      # is refused at the entry point (exit 2, "Nothing was sent"), so the stalling
+      # server would never be dialled and the timeout path would never be exercised.
+      # The value below is a dummy for CI acceptance only -- it never leaves this
+      # machine and no real gateway ever sees it. It has to arrive through the
+      # environment because `--api-key <literal>` is itself refused, precisely so a
+      # secret never lands on a command line that CI logs would keep.
       - name: a stalling endpoint times out instead of hanging
         run: |
           node scripts/stalling-server.mjs 8791 &
           server=$!
           sleep 1
           code=0
-          npx --no-install tsx src/cli.ts check --base-url http://127.0.0.1:8791 \
-            --model gpt-5-codex --timeout 1500 --quiet || code=$?
+          CODEX_COMPAT_API_KEY=sk-test-not-real \
+            npx --no-install tsx src/cli.ts check --base-url http://127.0.0.1:8791 \
+              --model gpt-5-codex --timeout 1500 --quiet || code=$?
           kill "$server" 2>/dev/null || true
           echo "stalling endpoint => exit $code"
           if [ "$code" -ne 1 ]; then
