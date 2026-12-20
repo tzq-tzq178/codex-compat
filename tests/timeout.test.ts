@@ -130,10 +130,13 @@ describe('check against a stalling endpoint', () => {
   it('ends in NOT-READY with timeout evidence instead of hanging', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'codex-compat-stall-'));
     try {
+      process.env.CODEX_COMPAT_LIVE_KEY = 'sentinel-not-a-real-key';
       const code = await runCli([
         'check',
         '--base-url',
         `http://127.0.0.1:${port}`,
+        '--api-key-env',
+        'CODEX_COMPAT_LIVE_KEY',
         '--timeout',
         '600',
         '--format',

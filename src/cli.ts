@@ -215,6 +215,23 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   });
 
   /*
+   * Scope-1 (P0): no usable credential is a configuration problem, not a judgement about the
+   * endpoint. The run stops here, before the first request, with exit 2 and no verdict — warning
+   * it and proceeding reported the gateway's rejection of an empty key as a NOT-READY finding.
+   */
+  if (config.mock === 'off' && config.keySource === 'none') {
+    const named =
+      options.apiKeyEnv === undefined
+        ? 'no API key was found'
+        : `--api-key-env ${options.apiKeyEnv} is set but that variable is empty or missing`;
+    fail(
+      `${named}; export it or name another variable with --api-key-env <NAME>. Nothing was sent: ` +
+        "a run without a credential would only measure the gateway's rejection of an empty one.",
+    );
+    return EXIT_UNUSABLE;
+  }
+
+  /*
    * 0.1.6, four-way audit (GPT audit + 6.3): `--mock` with `--codex-smoke` is
    * refused rather than silently producing CODEX-READY.
    *
@@ -366,6 +383,20 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     // say so rather than read as a complete pass (BUGHUNT B7 / 0.1.4 group 2).
     only: onlyId === null ? undefined : [onlyId],
   });
+  /*
+   * Scope-1 (P0), second half: a rejected credential is a configuration problem, not a
+   * compatibility result. The status comes from the rows themselves — the runner tags every
+   * response — so a 401 or 403 that arrived anywhere in the run is visible without asking the
+   * verdict to guess. The report carries the same sentence so the document and the exit code agree.
+   */
+  const authRejected =
+    assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)?.httpStatus ?? null;
+  if (authRejected !== null) {
+    warnings.push(
+      `the endpoint answered HTTP ${authRejected}: the credential was rejected, so this run established nothing about the ` +
+        'protocol. Fix the credential and run again; an auth rejection is not an incompatibility finding.',
+    );
+  }
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 
   /*
@@ -400,7 +431,16 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     verdict,
     scenarios: results,
     assertions,
-    fixes: fixesForFailures(failedIds),
+    /*
+     * Scope-2: a 5xx is an operational failure. Advice about mounting the Responses route or
+     * normalising the base URL points the operator at the wrong thing when the endpoint (or its
+     * upstream) simply failed, so those two hints are withheld whenever a 5xx came back.
+     */
+    fixes: fixesForFailures(
+      failedIds,
+      [],
+      assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500) ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL'] : [],
+    ),
     scope,
     counters: {
       requests: runner.stats.requests,
@@ -481,6 +521,13 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     fail('internal: this report carries assertion ids the registry does not declare, so no verdict is reported');
     return EXIT_UNUSABLE;
   }
+  if (authRejected !== null) {
+    fail(
+      `the endpoint answered HTTP ${authRejected}: the credential was rejected, so this run measured no protocol behaviour. ` +
+        'That is a configuration problem — fix the credential and run again — not a NOT-READY finding about the endpoint.',
+    );
+    return EXIT_UNUSABLE;
+  }
   if (verdict.criticalFailures.length > 0) return EXIT_BELOW_FLOOR;
   if (budgetExhausted) return EXIT_UNUSABLE;
 
@@ -499,6 +546,21 @@ async function commandCheck(options: CheckOptions): Promise<number> {
   if (baselineComparison && baselineRegressed) {
     fail(`compared to the baseline of ${baselineComparison.baselineGeneratedAt}: ${baselineComparison.summary}`);
     return EXIT_BELOW_FLOOR;
+  }
+
+  /*
+   * Scope-3: a restricted (`--only`) or otherwise partial run measured part of the surface on
+   * purpose. Its level is a lower bound, so by default it is not a decided pass — exit 2 says
+   * "this run does not answer the question" instead of "the endpoint passed". A run that
+   * established critical failures already returned 1 above, and a decided regression returned 1
+   * just before this.
+   */
+  if (verdict.incomplete) {
+    fail(
+      `this run is partial (${verdict.completenessNote ?? 'no verdict was claimed for the whole surface'}), so no pass is ` +
+        'reported: a restricted or partial run is triage evidence, and the ladder speaks about complete runs.',
+    );
+    return EXIT_UNUSABLE;
   }
 
   return verdictRank(verdict.level) >= verdictRank(floor) ? EXIT_OK : EXIT_BELOW_FLOOR;

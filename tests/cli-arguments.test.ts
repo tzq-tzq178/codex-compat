@@ -119,7 +119,12 @@ describe('warnings make ignored inputs explicit', () => {
   });
 
   it('says which scheme was assumed for a bare host', async () => {
-    const { code, stderr } = await run(['check', '--base-url', 'not-a-url']);
+    // Scope-1: a live run needs a usable credential before anything else is read, so this test
+    // names a set variable — it is about the URL warning, not about credential handling.
+    process.env.CODEX_COMPAT_ARGUMENTS_KEY = 'sentinel-not-a-real-key';
+    const { code, stderr } = await run([
+      'check', '--base-url', 'not-a-url', '--api-key-env', 'CODEX_COMPAT_ARGUMENTS_KEY',
+    ]);
     expect(code).toBe(EXIT_UNUSABLE);
     expect(stderr).toContain('no scheme in --base-url; assumed https://not-a-url');
     expect(stderr).toContain('public endpoint');
@@ -127,7 +132,10 @@ describe('warnings make ignored inputs explicit', () => {
 
   it('does not echo a query secret in the scheme warning', async () => {
     const secret = 'sk-wkbd-query-canary-9876543210';
-    const { stderr } = await run(['check', '--base-url', `127.0.0.1:9/v1?api_key=${secret}`]);
+    process.env.CODEX_COMPAT_ARGUMENTS_KEY = 'sentinel-not-a-real-key';
+    const { stderr } = await run([
+      'check', '--base-url', `127.0.0.1:9/v1?api_key=${secret}`, '--api-key-env', 'CODEX_COMPAT_ARGUMENTS_KEY',
+    ]);
     expect(stderr).not.toContain(secret);
     expect(stderr).toContain('no scheme in --base-url');
   });

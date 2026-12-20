@@ -390,6 +390,9 @@ function composeCliRequestUrl(
   if (trimmedSlash === '') return { ...empty, error: 'base_url is only slashes' };
   // A URL never contains raw whitespace: `not a url` would otherwise parse as host `not`.
   if (/\s/.test(trimmedSlash)) return { ...empty, error: 'base_url contains whitespace, so it is not a URL' };
+  // A backslash is a Windows path artefact or a typo. WHATWG silently rewrites `host\v1` into
+  // `host/v1` for http(s), which would produce a finding about a URL nobody wrote.
+  if (trimmedSlash.includes('\\')) return { ...empty, error: 'base_url contains a backslash, so it is not a URL' };
   // F7: an address without a scheme is an address, not an error — the CLI needs an absolute URL,
   // so `https://` is assumed and the report says so as a note. Everything else is parsed by
   // WHATWG rules, which reject `not a url`, `ht!tp://…`, `https://` and any protocol but http(s).
@@ -401,6 +404,11 @@ function composeCliRequestUrl(
   // thing.
   if (!hasScheme && trimmedSlash.includes('://')) {
     return { ...empty, error: 'base_url looks like it carries a scheme, but that is not a URL scheme' };
+  }
+  // `https:/host` carries a scheme separator that is not `://`; WHATWG would read the whole thing
+  // as a host named `https` and then report a problem about a URL nobody wrote.
+  if (!hasScheme && /^[a-z][a-z0-9+.-]*:\//i.test(trimmedSlash)) {
+    return { ...empty, error: 'base_url carries a scheme separator that is not `://`' };
   }
   // `https://` loses its trailing slashes to the trim above and becomes `https:`, which WHATWG
   // would read as host `https`; a scheme-only string names no host at all.
@@ -420,12 +428,13 @@ function composeCliRequestUrl(
   if (parsed.hostname === '') return { ...empty, error: 'base_url names no host' };
   const path = parsed.pathname.replace(/\/+$/, '');
   const alreadyResponses = /\/responses$/i.test(path);
-  const composed = new URL(parsed.toString());
+  // One parse, one object: the URL that validated the address is the one whose path is rewritten,
+  // so the printed request URL and any finding quoting it can never describe two endpoints.
   // The CLI appends `/responses` to whatever path it finds — including one that already ends in
   // `/responses`, which is exactly how `…/responses/responses` happens (the 0.1.2 regression).
-  composed.pathname = `${path}/responses`;
+  parsed.pathname = `${path}/responses`;
   return {
-    value: composed.toString(),
+    value: parsed.toString(),
     normalization: alreadyResponses ? 'already-responses' : 'appended-responses',
     error: null,
     path,

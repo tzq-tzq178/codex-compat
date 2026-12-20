@@ -189,10 +189,13 @@ describe('check against an unresolvable canary endpoint', () => {
     const canary = `codex-compat-canary-${randomUUID().slice(0, 8)}.invalid`;
     const dir = mkdtempSync(join(tmpdir(), 'codex-compat-canary-'));
     try {
+      process.env.CODEX_COMPAT_LIVE_KEY = 'sentinel-not-a-real-key';
       const run = await runCliCapturing([
         'check',
         '--base-url',
         `http://${canary}`,
+        '--api-key-env',
+        'CODEX_COMPAT_LIVE_KEY',
         '--allow-remote',
         '--timeout',
         '3000',

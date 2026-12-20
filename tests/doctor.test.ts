@@ -4,7 +4,7 @@
  * reported as problems, and the promise that no key value is ever read or printed.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -316,6 +316,79 @@ describe('the command through the real CLI', () => {
       expect(result.stderr).not.toContain(secret);
     }
   });
+
+/**
+ * Scope-4: the boundary matrix. Every fixture under `tests/fixtures/doctor/` is driven through the
+ * CLI and held to the invariants that must hold in every cell, rather than to a hand-picked few:
+ * the exit code is the documented one for the class, a refused address is never echoed, no secret
+ * sentinel reaches either channel, and the output is byte-identical across two runs (the snapshot
+ * property — an operator pasting a report into an issue must be able to reproduce it).
+ */
+describe('the doctor boundary matrix', () => {
+  const SECRETS = ['F8_SECRET_SENTINEL', 'sup3r-s3cret', 'SENTINEL_QUERY_KEY', 'SENTINEL_FRAGMENT', 'operator'];
+  /** Cells whose base_url must not appear anywhere in the output. */
+  const REFUSED = [
+    'ftp-scheme.toml',
+    'not-a-url.toml',
+    'malformed-scheme.toml',
+    'empty-host.toml',
+    'only-slashes.toml',
+    'single-slash.toml',
+    'double-slash.toml',
+    'backslash-only.toml',
+    'backslash-host.toml',
+    'scheme-backslash.toml',
+    'scheme-colon-slash.toml',
+  ];
+
+  const run = (fixture: string): { code: number; stdout: string; stderr: string } => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', CLI, 'doctor', '--config', `tests/fixtures/doctor/${fixture}`], {
+      encoding: 'utf8',
+      env: { ...process.env, CODEX_DOCTOR_OK_KEY: SENTINEL_KEY },
+      timeout: 60_000,
+    });
+    return { code: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  };
+
+  // Every cell of the matrix, read from the fixture directory: a new fixture joins the matrix
+  // instead of being forgotten, which is the failure mode a hand-written list produces.
+  const fixtures = readdirSync(FIXTURES)
+    .filter((name) => name.endsWith('.toml'))
+    .sort();
+
+  it('gives every fixture one of the three documented exit codes', () => {
+    for (const fixture of fixtures) {
+      const result = run(fixture);
+      // 0 = the configuration is usable, 1 = it parses but is wrong, 2 = it cannot be parsed at all.
+      expect([0, 1, 2]).toContain(result.code);
+      if (fixture === 'bad-toml.toml') expect(result.code).toBe(2);
+      else expect(result.code).not.toBe(2);
+    }
+  });
+
+  it('never echoes a refused base_url and never leaks a sentinel', () => {
+    for (const fixture of fixtures) {
+      const result = run(fixture);
+      for (const channel of [result.stdout, result.stderr]) {
+        for (const secret of SECRETS) expect(channel).not.toContain(secret);
+      }
+      if (REFUSED.includes(fixture)) {
+        expect(result.stdout).toContain('<unusable base_url>');
+        expect(result.stdout).not.toContain('no configuration problem found');
+      }
+    }
+  });
+
+  it('is deterministic: the same fixture prints the same bytes twice', () => {
+    for (const fixture of ['ok.toml', 'scheme-less.toml', 'scheme-less-credentials.toml', 'single-slash.toml', 'backslash-host.toml']) {
+      const first = run(fixture);
+      const second = run(fixture);
+      expect(second.stdout).toBe(first.stdout);
+      expect(second.stderr).toBe(first.stderr);
+      expect(second.code).toBe(first.code);
+    }
+  });
+});
 
   it('reaches no network: the doctor module contains no request machinery', () => {
     const source = readFileSync(fileURLToPath(new URL('../src/doctor/index.ts', import.meta.url)), 'utf8');

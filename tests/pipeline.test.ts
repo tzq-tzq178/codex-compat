@@ -340,9 +340,11 @@ describe('budget and selection guardrails', () => {
         expect(envelope.verdict.reasons.join('\n')).not.toContain('all five scenarios executed');
     });
 
-    it('can run a single scenario', async () => {
+    it('can run a single scenario, and reports that as a partial run', async () => {
         const code = await runCli(['check', '--mock', 'pass', '--quiet', '--only', 'a']);
-        expect(code).toBe(EXIT_OK);
+        // Scope-3: a restricted run's level is a lower bound, so a clean narrow run is triage
+        // evidence (2) rather than a pass; the report marks itself incomplete and names what ran.
+        expect(code).toBe(EXIT_UNUSABLE);
     });
 
     it('refuses an unknown scenario instead of guessing', async () => {

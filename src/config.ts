@@ -227,8 +227,22 @@ export function buildConfig(input: BuildConfigInput): Config {
   };
 
   const key = resolveApiKey(env, input.apiKeyEnv);
-  if (input.apiKeyEnv && key.source === 'none') {
-    warnings.push(`--api-key-env ${input.apiKeyEnv} is set but that variable is empty or missing`);
+  /*
+   * Scope-1 (P0): a missing or empty credential is a configuration problem, not a result about
+   * the endpoint. A previous build only warned here, sent the run anyway and reported NOT-READY
+   * — which reads like "this gateway is incompatible" when all that was measured was its 401.
+   * The refusal itself lives in the check command, ahead of the first request; this warning is
+   * what a caller who builds a config without running anything still sees.
+   */
+  if (key.source === 'none' && mock === 'off') {
+    const named =
+      input.apiKeyEnv === undefined
+        ? 'no API key was found'
+        : `--api-key-env ${input.apiKeyEnv} is set but that variable is empty or missing`;
+    warnings.push(`${named}; the check command stops before the first request — a run without a credential would only measure the gateway's rejection of an empty one`);
+  }
+  if (input.apiKeyEnv && key.source === 'none' && mock !== 'off') {
+    warnings.push(`--api-key-env ${input.apiKeyEnv} is set but that variable is empty or missing (no request is sent in a --mock run)`);
   }
 
   let urlDecision: UrlPolicyDecision | null = null;

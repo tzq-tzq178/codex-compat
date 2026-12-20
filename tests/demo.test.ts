@@ -87,10 +87,15 @@ describe('zero-config first run', () => {
 
   it('says nothing about demos when it was pointed at a real URL', async () => {
     const dir = join(workDir, 'live');
+    // Scope-1: a live run needs a usable credential before it reads anything else. This case is
+    // about demo wording, so it names a set variable instead of exercising credential handling.
+    process.env.CODEX_COMPAT_LIVE_KEY = 'sentinel-not-a-real-key';
     const { code, stdout } = await runCli([
       'check',
       '--base-url',
       'http://127.0.0.1:1',
+      '--api-key-env',
+      'CODEX_COMPAT_LIVE_KEY',
       '--timeout',
       '500',
       '--format',

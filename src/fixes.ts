@@ -240,11 +240,12 @@ export function fixById(id: string): FixRecommendation | undefined {
  * order (most-triggered first, then by id) so two runs of the same failure
  * produce byte-identical reports.
  */
-export function fixesForFailures(failedIds: string[], extra: string[] = []): FixRecommendation[] {
+export function fixesForFailures(failedIds: string[], extra: string[] = [], suppressIds: string[] = []): FixRecommendation[] {
   const hits = new Map<string, { fix: FixRecommendation; matched: string[] }>();
   const considered = [...failedIds, ...extra];
   for (const id of considered) {
     for (const fix of FIXES) {
+      if (suppressIds.includes(fix.id)) continue;
       if (!fix.triggeredBy.includes(id)) continue;
       const entry = hits.get(fix.id) ?? { fix, matched: [] };
       if (!entry.matched.includes(id)) entry.matched.push(id);

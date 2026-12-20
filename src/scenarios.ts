@@ -1200,7 +1200,17 @@ function collectE(collector: AssertionCollector, trace: FixtureScenario, capture
   } else if (status >= 400 && status < 500) {
     collector.pass('E-BAD-REQUEST-STATUS', `HTTP ${status}${expectedStatus === undefined ? '' : ' (as this fixture expects)'}`, evidence);
   } else if (status >= 500) {
-    collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the endpoint failed on a deliberately invalid request instead of rejecting it`, evidence);
+    // Scope-2: classify before judging. A 5xx is an operational failure of the endpoint or the
+    // upstream behind it; it establishes nothing about the Responses protocol, so the sentence has
+    // to say which failure this is rather than read like a compatibility finding. The redacted
+    // upstream summary travels with it by default.
+    collector.fail(
+      'E-BAD-REQUEST-STATUS',
+      `HTTP ${status}: the endpoint (or the upstream behind it) failed on a deliberately invalid request instead of rejecting it. ` +
+        'A 5xx is an operational failure — it says nothing about whether this endpoint speaks the Responses protocol. ' +
+        `Upstream answered: ${summariseBody(capture)}`,
+      evidence,
+    );
   } else {
     collector.fail('E-BAD-REQUEST-STATUS', `HTTP ${status}: the deliberately invalid request was not rejected`, evidence);
   }

@@ -1,0 +1,8 @@
+# boundary matrix: backslash-only
+model_provider = "probe"
+
+[model_providers.probe]
+name = "probe"
+base_url = "\"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

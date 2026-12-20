@@ -250,13 +250,27 @@ be re-rendered later without rerunning anything.
 | --- | --- |
 | `0` | the run completed and met `--min-level` |
 | `1` | the run reached a verdict below `--min-level`, including an established critical failure |
-| `2` | no complete decision was formed: configuration, refusal, unusable mode, or a budget that ran out having established nothing critical |
+| `2` | no complete decision was formed: configuration (including a missing or rejected credential), refusal, unusable mode, a restricted or partial run, or a budget that ran out having established nothing critical |
 
 `1` beats `2`. Once a critical failure is established the endpoint has been decided, so a run whose budget then
 runs out still reports `1` — the report marks itself `verdict.incomplete: true` and gives the reason in
-`verdict.completenessNote`, which is what tells a reader the run was partial. Only a partial run that established
-nothing critical reports `2`. The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a
-problem with the run itself.
+`verdict.completenessNote`, which is what tells a reader the run was partial. A restricted (`--only`) or otherwise
+partial run reports `2` by default: its level is a lower bound, so a clean narrow run is triage evidence rather
+than a pass. The split matters in a pipeline: `1` is a finding about the endpoint, `2` is a problem with the run
+itself.
+
+Two kinds of run stop before they can say anything about the endpoint, and both exit `2`:
+
+- **No usable credential.** A missing or empty `--api-key-env` variable, or no key anywhere, stops the run with the
+  exact reason and sends nothing at all — a run without a credential would only measure the gateway's rejection of
+  an empty one. No verdict line is printed.
+- **A rejected credential.** If a 401 or 403 arrives during the run, the report carries the sentence that the
+  credential was rejected and the run exits `2` even when critical assertions failed: an auth rejection is a
+  configuration problem, not a `NOT-READY` finding about the endpoint.
+
+A 5xx is classified as what it is: an operational failure of the endpoint or the upstream behind it. The failure
+text says so, the redacted upstream body travels with it, and the route / base-URL advice is withheld — a server
+that returned 500 is not evidence about the Responses protocol.
 
 ### Comparing two runs
 

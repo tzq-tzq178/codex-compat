@@ -1,0 +1,8 @@
+# boundary matrix: trailing-scheme
+model_provider = "probe"
+
+[model_providers.probe]
+name = "probe"
+base_url = "gateway.example.test/v1:"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"
