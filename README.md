@@ -263,10 +263,14 @@ Two kinds of run stop before they can say anything about the endpoint, and both 
 
 - **No usable credential.** A missing or empty `--api-key-env` variable, or no key anywhere, stops the run with the
   exact reason and sends nothing at all — a run without a credential would only measure the gateway's rejection of
-  an empty one. No verdict line is printed.
+  an empty one. No verdict line is printed. `--dry-run` is the exception: it sends nothing by definition, so it needs
+  no key and it prints the URL it would call.
 - **A rejected credential.** If a 401 or 403 arrives during the run, the report carries the sentence that the
   credential was rejected and the run exits `2` even when critical assertions failed: an auth rejection is a
-  configuration problem, not a `NOT-READY` finding about the endpoint.
+  configuration problem, not a `NOT-READY` finding about the endpoint. No rung is reported at all — the terminal says
+  `NO VERDICT`, and the level, both ceilings and the recommendation list are withheld from the JSON and from the
+  Markdown and HTML reports, so no reader of any channel can take it for a compatibility finding. The assertion rows
+  stay: they are what the run actually saw.
 
 A 5xx is classified as what it is: an operational failure of the endpoint or the upstream behind it. The failure
 text says so, the redacted upstream body travels with it, and the route / base-URL advice is withheld — a server

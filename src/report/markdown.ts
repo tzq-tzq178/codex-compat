@@ -87,7 +87,16 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     lines.push(`> **${MOCK_BANNER_HEADLINE}** — ${MOCK_BANNER_DETAIL}`);
     lines.push('');
   }
-  lines.push(`**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`);
+  /*
+   * B1: a refused run has no verdict to print, in this document either. Saying `NOT-READY` here
+   * while the terminal says "no verdict" would hand two different readings of one run to two
+   * readers of it.
+   */
+  lines.push(
+    envelope.verdict.finalState === 'refused'
+      ? '**No verdict** — this run was refused before it could judge the endpoint.'
+      : `**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`,
+  );
   lines.push('');
   if (envelope.verdict.incomplete) {
     // One line, because `completenessNote` already names every reason the run is

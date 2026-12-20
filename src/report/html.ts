@@ -201,7 +201,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>codex-compat report — ${esc(VERDICT_WORD[envelope.verdict.level])}</title>
+<title>codex-compat report — ${envelope.verdict.finalState === 'refused' ? 'no verdict' : esc(VERDICT_WORD[envelope.verdict.level])}</title>
 <style>${STYLE}</style>
 </head>
 <body>
@@ -211,7 +211,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
   ${envelope.mode === 'mock' ? `<div class="mock-banner"><strong>${esc(MOCK_BANNER_HEADLINE)}</strong> — ${esc(MOCK_BANNER_DETAIL)}</div>` : ''}
 
   <div class="verdict">
-    <div class="level ${LEVEL_CLASS[envelope.verdict.level]}">${esc(VERDICT_WORD[envelope.verdict.level])}</div>
+    <div class="level${envelope.verdict.finalState === 'refused' ? '' : ` ${LEVEL_CLASS[envelope.verdict.level]}`}">${envelope.verdict.finalState === 'refused' ? 'No verdict' : esc(VERDICT_WORD[envelope.verdict.level])}</div>
     <ul class="reasons">${reasons}</ul>
   </div>
   ${envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}

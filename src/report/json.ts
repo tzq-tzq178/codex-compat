@@ -29,8 +29,20 @@ function ordered(envelope: ReportEnvelope): unknown {
       notes: endpoint.notes,
     },
     verdict: {
-      level: verdict.level,
-      protocolCeiling: verdict.protocolCeiling,
+      /*
+       * B1: a refused run reports no rung at all. These keys are omitted rather than set to null,
+       * because "the level is NOT-READY" is exactly the sentence the refusal exists to prevent —
+       * a consumer reading the document must not find a compatibility finding in it. What happened
+       * travels in `finalState` and `refusal`, which sit outside this spread.
+       */
+      ...(verdict.finalState === 'refused'
+        ? {}
+        : {
+            level: verdict.level,
+            protocolCeiling: verdict.protocolCeiling,
+            /* What the evidence can justify, and why the level stopped where it did. */
+            evidenceCeiling: verdict.evidenceCeiling,
+          }),
       /*
        * B1: the document and the exit code have to agree. `finalState` says whether this run
        * reached a judgement at all, and `refusal` carries the one sentence both channels print,

@@ -33,7 +33,7 @@ interface CliResult {
   stderr: string;
 }
 
-function runCli(args: string[]): Promise<CliResult> {
+function runCli(args: string[], env: Record<string, string> = {}): Promise<CliResult> {
   /*
    * `spawnSync` would block this process, and the stub servers live in it: the CLI would sit
    * waiting for an answer that the blocked event loop can never give. The child runs
@@ -43,7 +43,8 @@ function runCli(args: string[]): Promise<CliResult> {
     const child = spawn(process.execPath, ['--import', 'tsx', join(REPO, 'src', 'cli.ts'), ...args], {
       cwd: REPO,
       // The credential has to exist for a live run (scope-1), so the suite brings its own variable.
-      env: { ...process.env, CODEX_COMPAT_AUTH_KEY: 'sentinel-not-a-real-key' },
+      // A case that needs "no credential" overrides it explicitly (R1).
+      env: { ...process.env, CODEX_COMPAT_AUTH_KEY: 'sentinel-not-a-real-key', ...env },
     });
     let stdout = '';
     let stderr = '';
@@ -176,5 +177,86 @@ describe('B2: a 5xx is classified at the entrance', () => {
     expect(report.fixes.map((fix) => fix.id)).not.toContain('F-V1-RESPONSES-ROUTE');
     expect(report.fixes.map((fix) => fix.id)).not.toContain('F-ENDPOINT-BASE-URL');
     expect([1, 2]).toContain(live.code);
+  });
+
+  it('names the upstream message, type and code, and offers no route advice', () => {
+    const report = reportFile(join(workDir, 'operational-json'));
+    const row = report.assertions.find((assertion) => assertion.id === 'E-BAD-REQUEST-STATUS') as
+      | { actual: string }
+      | undefined;
+    expect(row?.actual).toContain('message="upstream unavailable"');
+    expect(row?.actual).toContain('type="server_error"');
+    expect(report.fixes.map((fix) => fix.id)).not.toContain('F-ERROR-SHAPE');
+  });
+});
+
+describe('B1 (full withdrawal): the document carries no rung either', () => {
+  it('omits the rungs and the recommendations from the JSON', () => {
+    // Same run as the first B1 case: the document has to read the way the terminal reads.
+    const report = reportFile(join(workDir, 'auth-json'));
+    const raw = JSON.stringify(report);
+    expect(raw).not.toContain('NOT-READY');
+    const verdict = report.verdict as Record<string, unknown>;
+    // The rung keys are absent (or null); what matters is that neither says NOT-READY.
+    for (const key of ['level', 'protocolCeiling', 'evidenceCeiling']) {
+      expect(verdict[key] ?? null).not.toBe('NOT-READY');
+    }
+    expect(verdict.tiers).toEqual([]);
+    expect(verdict.criticalFailures).toEqual([]);
+    expect(report.fixes).toHaveLength(0);
+  });
+});
+
+describe('B1: a 401 that closes the connection still refuses', () => {
+  it('exits 2 and prints no verdict', async () => {
+    /*
+     * "Rejected and then disconnected" as a gateway actually does it: a complete 401 answer whose
+     * connection is closed afterwards. A socket destroyed *before* the response finishes is
+     * indistinguishable from a network failure — no client receives a status it never got — so that
+     * shape is documented as a limitation rather than claimed as a refusal.
+     */
+    const closing = createServer((request, response) => {
+      request.resume();
+      response.writeHead(401, { 'content-type': 'application/json', connection: 'close' });
+      response.end('{"error":{"message":"invalid api key","type":"invalid_request_error"}}');
+    });
+    servers.push(closing);
+    await new Promise<void>((resolve) => closing.listen(0, '127.0.0.1', resolve));
+    const port = (closing.address() as { port: number }).port;
+    const dir = join(workDir, 'auth-closed');
+    const live = await runCli([
+      'check',
+      '--base-url',
+      `http://127.0.0.1:${port}/v1`,
+      '--model',
+      'zen',
+      '--allow-private',
+      '--api-key-env',
+      'CODEX_COMPAT_AUTH_KEY',
+      '--only',
+      'e',
+      '--format',
+      'terminal,json',
+      '--out',
+      dir,
+      ...FAST,
+    ]);
+    expect(`${live.stdout}${live.stderr}`).toContain('NO VERDICT');
+    expect(live.code).toBe(2);
+    const verdict = reportFile(dir).verdict as Record<string, unknown>;
+    expect(verdict.finalState).toBe('refused');
+    expect(JSON.stringify(verdict)).not.toContain('NOT-READY');
+  });
+});
+
+describe('R1: --dry-run needs no credential', () => {
+  it('exits 0 and prints the final URL when the variable is empty', async () => {
+    const live = await runCli(
+      ['check', '--base-url', 'http://127.0.0.1:9/v1', '--model', 'zen', '--dry-run'],
+      { CODEX_COMPAT_AUTH_KEY: '' },
+    );
+    expect(live.code).toBe(0);
+    expect(`${live.stdout}${live.stderr}`).toContain('http://127.0.0.1:9/v1');
+    expect(`${live.stdout}${live.stderr}`).not.toContain('Nothing was sent');
   });
 });

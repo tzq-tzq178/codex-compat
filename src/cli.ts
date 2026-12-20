@@ -219,7 +219,13 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    * endpoint. The run stops here, before the first request, with exit 2 and no verdict — warning
    * it and proceeding reported the gateway's rejection of an empty key as a NOT-READY finding.
    */
-  if (config.mock === 'off' && config.keySource === 'none') {
+  /*
+   * R1: `--dry-run` sends nothing, so it does not need a credential. The refusal below is about a
+   * run that would otherwise measure the gateway's rejection of an empty key; a plan-only run has
+   * no such risk, and it has to work without a key or the plan cannot be inspected before the key
+   * exists.
+   */
+  if (config.mock === 'off' && config.keySource === 'none' && !config.dryRun) {
     const named =
       options.apiKeyEnv === undefined
         ? 'no API key was found'
@@ -428,7 +434,16 @@ async function commandCheck(options: CheckOptions): Promise<number> {
         `the endpoint answered HTTP ${authRejected} during this run: the credential was rejected, so no judgement was reached ` +
         'about the endpoint. Fix the credential (--api-key-env) and run again — an auth rejection is not an incompatibility finding.',
     };
-    verdict.reasons.unshift(verdict.refusal.note);
+    /*
+     * B1, full withdrawal: a refused run recommends nothing and ranks nothing. The rungs themselves
+     * (`level`, `protocolCeiling`, `evidenceCeiling`) stay in place in memory but are omitted by
+     * every renderer — terminal, JSON, markdown and HTML — so no reader of any channel finds a
+     * `NOT-READY` finding for what was a bad credential. The assertion rows stay: they are the
+     * run's raw evidence, and the refusal is about what may be concluded from them.
+     */
+    verdict.tiers = [];
+    verdict.criticalFailures = [];
+    verdict.reasons = [verdict.refusal.note];
   }
   const failedIds = assertions.filter((assertion) => assertion.status === 'fail').map((assertion) => assertion.id);
 
@@ -465,17 +480,22 @@ async function commandCheck(options: CheckOptions): Promise<number> {
     scenarios: results,
     assertions,
     /*
-     * Scope-2: a 5xx is an operational failure. Advice about mounting the Responses route or
-     * normalising the base URL points the operator at the wrong thing when the endpoint (or its
-     * upstream) simply failed, so those two hints are withheld whenever a 5xx came back.
+     * Scope-2 / B2: a 5xx is an operational failure. Advice about mounting the Responses route,
+     * normalising the base URL or the error envelope points the operator at the wrong thing when
+     * the endpoint (or its upstream) simply failed, so those hints are withheld whenever a 5xx came
+     * back. B1 goes further: a refused run recommends nothing at all, because every hint is derived
+     * from a judgement this run did not reach.
      */
-    fixes: fixesForFailures(
-      failedIds,
-      [],
-      authRejected !== null || assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500)
-        ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL']
-        : [],
-    ),
+    fixes:
+      verdict.finalState === 'refused'
+        ? []
+        : fixesForFailures(
+            failedIds,
+            [],
+            assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500)
+              ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE']
+              : [],
+          ),
     scope,
     counters: {
       requests: runner.stats.requests,

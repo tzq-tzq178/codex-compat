@@ -1204,7 +1204,7 @@ function collectE(collector: AssertionCollector, trace: FixtureScenario, capture
       'E-BAD-REQUEST-STATUS',
       `HTTP ${status}: the endpoint (or the upstream behind it) failed on a deliberately invalid request instead of rejecting it. ` +
         'A 5xx is an operational failure — it says nothing about whether this endpoint speaks the Responses protocol. ' +
-        `Upstream answered: ${summariseBody(capture)}`,
+        `Upstream answered: ${summariseErrorBody(capture)}`,
       evidence,
     );
   } else if (expectedStatus !== undefined && status !== expectedStatus) {
@@ -1374,6 +1374,30 @@ function evidenceFor(capture: HttpCapture): string {
   parts.push(`${capture.responseBodyBytes} bytes in ${capture.durationMs}ms`);
   if (capture.redirects > 0) parts.push(`redirects=${capture.redirects}`);
   return parts.join(' | ');
+}
+
+/**
+ * B2: a 5xx report has to name what the upstream said. `summariseBody` lists only the top-level
+ * keys, which cannot tell a failing model from a failing gateway, so this pulls `message`, `type`
+ * and `code` out of an error envelope — nested under `error` when that is how the gateway shapes
+ * it — and truncates each like every other piece of evidence. Anything else falls back to the
+ * key list.
+ */
+function summariseErrorBody(capture: HttpCapture): string {
+  const body = capture.jsonBody;
+  if (body === undefined || typeof body !== 'object' || body === null || '__unparsed' in body) {
+    return summariseBody(capture);
+  }
+  const record = body as Record<string, unknown>;
+  const nested =
+    typeof record.error === 'object' && record.error !== null ? (record.error as Record<string, unknown>) : record;
+  const parts: string[] = [];
+  for (const key of ['message', 'type', 'code'] as const) {
+    const value = nested[key];
+    if (typeof value === 'string' && value.trim().length > 0) parts.push(`${key}="${truncateForEvidence(value, 120)}"`);
+    else if (typeof value === 'number') parts.push(`${key}=${value}`);
+  }
+  return parts.length > 0 ? parts.join(', ') : summariseBody(capture);
 }
 
 function summariseBody(capture: HttpCapture): string {
