@@ -21,8 +21,8 @@ It never sends your key as an argument, and it refuses a public endpoint unless 
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — this tree is `0.1.8`, unreleased and untagged; `0.1.7` is the published npm version**
-> (published 2026-12-21, `dist.shasum 123518600e…`). Mock evidence is not gateway evidence; the
+> **Preview — `0.1.8` is the published npm version** (published
+> 2026-12-21, `dist.shasum b5d5a36f…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -341,7 +341,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.1.6 check \
+          npx -y codex-compat-cli@0.1.8 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
