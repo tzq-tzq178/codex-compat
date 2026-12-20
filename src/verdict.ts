@@ -838,7 +838,8 @@ export function computeVerdict(input: VerdictInput): Verdict {
     criticalFailures: failedCritical.map((result) => result.id),
     warnings: warnings.length,
     realCliTested,
-    protocolCeiling,    // The CLI claim and the protocol claim are different claims: a report must
+    protocolCeiling,
+    // The CLI claim and the protocol claim are different claims: a report must
     // be able to say "the wire format held" without implying that a Codex
     // session finished, and vice versa.
     source,
@@ -850,6 +851,10 @@ export function computeVerdict(input: VerdictInput): Verdict {
     duplicateIdRows,
     unrecordedIds,
     criticalUnrecorded,
+    // The run's own budget fact, returned as a field rather than left inside the
+    // reasons prose: a consumer must not have to read sentences to learn that the
+    // run stopped itself (A1).
+    budgetExhausted: budgetStopped,
     // `incomplete` and `scenarioNote` were already computed for the reasons list;
     // they are returned as fields as well so that a consumer does not have to
     // read the prose to learn that this verdict is a floor.

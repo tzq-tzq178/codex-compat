@@ -392,6 +392,19 @@ describe('fixtures', () => {
 });
 
 describe('a truncated run', () => {
+    it('reports the budget fact as false when the run stopped for no budget of its own', async () => {
+        const dir = join(workDir, 'complete-budget');
+        const code = await runCli([
+            'check', '--mock', 'pass', '--quiet',
+            '--out', dir, '--out-base', 'complete', '--format', 'json',
+        ]);
+        expect(code).toBe(0);
+        const envelope = JSON.parse(readFileSync(join(dir, 'complete.json'), 'utf8')) as ReportEnvelope;
+        // The other half of A1: a run that was not stopped by its own budget has to
+        // say so with the same field, or "false" and "missing" would be one thing.
+        expect(envelope.verdict.budgetExhausted).toBe(false);
+    });
+
     it('exits 2 when the budget ran out having established nothing critical', async () => {
         const dir = join(workDir, 'truncated');
         const code = await runCli([
@@ -403,6 +416,9 @@ describe('a truncated run', () => {
         expect(code).toBe(EXIT_UNUSABLE);
         const envelope = JSON.parse(readFileSync(join(dir, 'truncated.json'), 'utf8')) as ReportEnvelope;
         expect(envelope.verdict.incomplete).toBe(true);
+        // A1: the budget fact travels as a field of its own, not only inside the
+        // reasons prose, so a consumer never has to read sentences to find it.
+        expect(envelope.verdict.budgetExhausted).toBe(true);
         expect(envelope.verdict.completenessNote).toContain('1 of 5');
         expect(envelope.counters.skippedScenarios).toBe(4);
         expect(envelope.verdict.reasons.join(' ')).toContain('not final');

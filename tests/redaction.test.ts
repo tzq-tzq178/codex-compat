@@ -80,6 +80,7 @@ function syntheticEnvelope(canary: string): ReportEnvelope {
       protocolCeiling: 'RESPONSES-COMPATIBLE',
       evidenceCeiling: 'RESPONSES-COMPATIBLE',
       scope: 'complete',
+      budgetExhausted: false,
       source: 'live',
       cliVerified: false,
       cliLevel: null,

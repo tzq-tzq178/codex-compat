@@ -29,6 +29,8 @@ function verdict(level: VerdictLevel, overrides: Partial<Verdict> = {}): Verdict
     // a level states what evidence could justify it too.
     evidenceCeiling: 'RESPONSES-COMPATIBLE',
     scope: 'complete',
+    // A fixture that states "complete" states the run's own budget fact too (A1).
+    budgetExhausted: false,
     source: 'live',
     cliVerified: false,
     cliLevel: null,

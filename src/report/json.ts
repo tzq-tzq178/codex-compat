@@ -52,6 +52,10 @@ function ordered(envelope: ReportEnvelope): unknown {
       finalState: verdict.finalState,
       refusal: verdict.refusal,
       scope: verdict.scope,
+      // A1: the run's own budget fact travels as a field of its own. It used to
+      // live only inside `reasons` prose, so a consumer had to parse sentences to
+      // learn that the run stopped itself rather than the endpoint failing.
+      budgetExhausted: verdict.budgetExhausted,
       realCliTested: verdict.realCliTested,
       // The CLI claim travels apart from the protocol claim, and the evidence
       // source travels with both: a mock run answers about the checker's own

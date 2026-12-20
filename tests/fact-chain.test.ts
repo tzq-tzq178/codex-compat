@@ -431,8 +431,8 @@ function legOneStream(): string {
 describe('P0: a budget stop belongs to the run, not to the leg that met it', () => {
   it('rethrows it out of the stateful leg and keeps what leg 1 established', async () => {
     // One request allowed: leg 1 spends it, the stateful continuation is refused.
-    // The run has to report its own stop instead of a11 endpoint failure the
-    // endpoint never caused.
+    // The run has to report its own stop instead of an endpoint failure it never
+    // caused.
     const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
     const context = contextWith('d', gateway.url, 1);
     const result = await runScenario('d', tracesOf('scenario-d.json'), context);
@@ -452,11 +452,8 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
   it('keeps the stateful leg when the stateless one is cut off', async () => {
     // Two requests allowed: leg 1 and the stateful continuation each spend one, and
     // the stateless continuation is the leg that meets the stop.
-    const gateway = await withGateway((_body, index) =>
-      index === 1
-        ? { status: 200, contentType: 'text/event-stream', body: legOneStream() }
-        : { status: 200, contentType: 'text/event-stream', body: legOneStream() },
-    );
+    // Both legs answer the same way: the gateway only has to count them.
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
     const context = contextWith('d', gateway.url, 2);
     const result = await runScenario('d', tracesOf('scenario-d.json'), context);
 
@@ -465,7 +462,15 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
     // What the stateful leg established is still reported: both legs that ran reached
     // the endpoint (two D-HTTP-STATUS rows), and the row the stateful leg wrote survives.
     expect(result.assertions.filter((row) => row.id === 'D-HTTP-STATUS').length).toBe(2);
-    expect(result.assertions.some((row) => row.id === 'D-STATEFUL-CONTINUE')).toBe(true);
+    // Stronger than "a row with this id exists": the row has to be the failure it is,
+    // at its registry level, and without facts the leg never established. The stop
+    // belongs to the run, so no transport kind may be pasted onto this row.
+    const stateful = result.assertions.find((row) => row.id === 'D-STATEFUL-CONTINUE');
+    expect(stateful, 'the stateful leg has to leave its own row behind').toBeDefined();
+    expect(stateful?.status).toBe('fail');
+    expect(stateful?.level).toBe('warning');
+    expect(stateful?.skipKind).toBeUndefined();
+    expect(stateful?.failureKind).toBeUndefined();
     // The leg that met the stop left no row behind: the stop is the run's fact, not
     // a capability finding about the endpoint.
     expect(result.assertions.some((row) => row.id === 'D-STATELESS-CONTINUE')).toBe(false);
@@ -514,5 +519,45 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
     expect(row?.status).toBe('fail');
     expect(row?.httpStatus).toBe(200);
     expect(row?.failureKind).toBe('transport');
+  });
+});
+
+describe('B1: a body that dies mid-read keeps what arrived', () => {
+  it('counts the bytes that arrived and marks the count incomplete', async () => {
+    // The same shape as the non-budget control below, and as the CLI probe: bytes
+    // start arriving, then the connection dies before the stream ends. A raw server
+    // is used on purpose here — `withGateway` ends the response itself, which would
+    // turn this into a clean end of a truncated stream instead of a failed read.
+    const url = await listen((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('event: response.created\ndata: {"type":"response.created"');
+      setTimeout(() => response.destroy(), 20);
+    });
+    {
+      const runner = new Runner(new RequestBudget(1), DEFAULT_LIMITS, new Redactor());
+      let error: RunnerError | null = null;
+      try {
+        await runner.post({
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+          body: { model: 'gpt-5-codex', input: [{ role: 'user', content: 'x' }], stream: true },
+          label: 'b1',
+          stream: true,
+          includeRawSnippets: false,
+          snippetBytes: 64,
+        });
+      } catch (caught) {
+        error = caught as RunnerError;
+      }
+      // A read that dies halfway is a transport failure, and the capture it carries
+      // has to say how far the exchange got instead of claiming an empty body.
+      expect(error).toBeInstanceOf(RunnerError);
+      expect(error?.kind).toBe('transport');
+      const capture = error?.capture;
+      expect(capture?.status).toBe(200);
+      expect(capture?.responseBodyBytes).toBeGreaterThan(0);
+      expect(capture?.responseBodyIncomplete).toBe(true);
+    }
   });
 });

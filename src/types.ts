@@ -107,6 +107,13 @@ export interface HttpCapture {
   statusText: string;
   requestBodyBytes: number;
   responseBodyBytes: number;
+  /**
+   * Set when a body read was cut short by a failure (B1).
+   *
+   * `responseBodyBytes` then counts the bytes that did arrive, so "0 bytes" is
+   * never mistaken for a body that arrived complete and empty.
+   */
+  responseBodyIncomplete?: boolean;
   contentType: string | null;
   /** Headers we are willing to show: only the safe, allow-listed ones. */
   responseHeaders: Record<string, string>;
@@ -317,6 +324,14 @@ export interface Verdict {
    * outside the registry, so nothing is published as a claim).
    */
   scope: VerdictScope;
+  /**
+   * Whether the run's own request budget stopped it (A1).
+   *
+   * Reported as a field rather than left inside `reasons` prose: `scope` and
+   * `incomplete` already depend on it, and a consumer that wants the budget fact
+   * should not have to read sentences to find it.
+   */
+  budgetExhausted: boolean;
   /**
    * Where the evidence in this report came from: the bundled fake server or an
    * endpoint somebody actually pointed the tool at. A `mock` run says the

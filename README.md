@@ -134,9 +134,15 @@ older report as a critical failure (`tests/severity-guard.test.ts`).
 | a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
 | b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 24 (12 critical, 12 warning) | 19/1/0/4 |
 | c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 13 (10 critical, 3 warning) | 8/1/0/4 |
-| d | Tool round trip | both continuation styles: replaying the transcript, and the streaming `previous_response_id` leg | 12 (8 critical, 4 warning) | 12/0/0/0 |
+| d | Tool round trip | both continuation styles: replaying the transcript, and the streaming `previous_response_id` leg | 12 (7 critical, 5 warning) | 12/0/0/0 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **67 reported (35 critical, 32 warning)** | **51/4/0/12**, 7 of 8 requests |
+| | **total** | | **67 reported (34 critical, 33 warning)** | **51/4/0/12**, 7 of 8 requests |
+
+`p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
+The count above is **rows**: the registry declares 65 assertion ids (32 `critical`, 33 `warning`) and a healthy
+run reports **64 of them** (31 `critical`, 33 `warning`) — only `E-HTTP-STATUS` is never reported, because
+scenario `e` asserts the concrete codes it needs. The report nevertheless lists 67 rows and 34 critical rows,
+because two ids repeat by leg: `D-HTTP-STATUS` up to three times (once per `d` leg) and `D-TERMINAL-STATE` twice.
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
 The 12 skips in a passing run are mostly structurally

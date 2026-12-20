@@ -103,16 +103,16 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 
 ## 检查什么
 
-断言注册表共定义 **65 条断言 id**（32 critical / 33 warning）；一次正常跑完的运行会报出其中 **64 条**（31 critical / 33 warning）。唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **51 of 67 assertions passed**（51 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
+断言注册表共定义 **65 条断言 id**（32 critical / 33 warning）；一次正常跑完的运行报出其中 **64 条**（31 critical / 33 warning），唯一不报出的是 `E-HTTP-STATUS` —— 场景 e 直接断言它需要的具体状态码（400/404），而不是笼统的 2xx。报告里数到的却是 **67 行**（按行分级 34 critical / 33 warning）：有两个 id 会按腿重复出现（`D-HTTP-STATUS` 最多三次，`d` 的每条腿一次；`D-TERMINAL-STATE` 两次），64 个 id 因此展开成 67 行。另外三条传输 id（`B-`、`C-`、`D-HTTP-STATUS`）现在一物两用：非 2xx 直接让场景失败，同一个 id 也在"连响应都没拿到"时充当传输失败占位检查。所以通过的 mock 运行读作 **51 of 67 assertions passed**（51 通过 / 4 警告 / 12 跳过）。档位挂在断言上而不是场景上（critical 会直接弄坏一次 CLI 会话，warning 只是真实差异）。critical 断言永远不能记成 warning：`warn` 的含义是「观察到了且不影响判定」，critical 检查不存在这种状态 —— 收集器会把这种调用记成 `unverified` 跳过，判定器也会把外部旧报告里混进来的 critical warning 当作 critical 失败处理（`tests/severity-guard.test.ts` 兜底）。
 
 | # | 场景 | 检查内容 | 断言数（正常运行） | 内置 `pass` 结果（通过/警告/失败/跳过） |
 | --- | --- | --- | --- | --- |
 | a | 非流式文本 | `POST` 返回带 `output_text` 项的 Responses 信封 | 10（4 critical / 6 warning） | 9/0/0/1 |
 | b | 流式文本 | SSE 帧、事件序列、终止事件、`[DONE]` | 24（12 / 12） | 19/1/0/4 |
 | c | 工具调用 | 带 `call_id`、参数为合法 JSON 的 `function_call` 项 | 13（10 / 3） | 8/1/0/4 |
-| d | 工具往返 | 两种续接方式：重发全量上下文、流式 `previous_response_id` | 12（8 / 4） | 12/0/0/0 |
+| d | 工具往返 | 两种续接方式：重发全量上下文、流式 `previous_response_id` | 12（7 / 5） | 12/0/0/0 |
 | e | 错误形状 | 400/404 形状、JSON 错误体、状态码 | 8（1 / 7） | 3/2/0/3 |
-| | **合计** | | **报出 67 条（35 critical / 32 warning）** | **51/4/0/12**，用掉 8 次请求里的 7 次 |
+| | **合计** | | **报出 67 行（34 critical / 33 warning）** | **51/4/0/12**，用掉 8 次请求里的 7 次 |
 
 六种内置失败模式（`--mock`）：`pass`、`fail-missing-events`、`fail-no-tools`、`fail-bad-stream`、`fail-http`、
 `fail-streaming-continuation`。

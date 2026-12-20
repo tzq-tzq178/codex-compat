@@ -35,6 +35,13 @@ export class RunnerError extends Error {
     message: string,
     readonly kind: 'budget' | 'transport' | 'timeout' | 'too-large' | 'redirect' | 'unsupported',
     readonly capture?: HttpCapture,
+    /**
+     * How many response-body bytes had arrived when the read failed (B1).
+     *
+     * Without it the capture kept the 0 it was born with, so a stream that died
+     * mid-body was reported as a body that never carried any bytes at all.
+     */
+    readonly bodyBytesRead?: number,
   ) {
     super(message);
     this.name = 'RunnerError';
@@ -300,7 +307,18 @@ export class Runner {
           if ((error.kind === 'transport' || error.kind === 'timeout') && capture.transportError === undefined) {
             capture.transportError = stripLabel(error.message, request.label);
           }
-          if (error.capture === undefined) throw new RunnerError(error.message, error.kind, capture);
+          if (error.capture === undefined) {
+            /*
+             * B1: a read that failed after bytes had arrived reports those bytes and
+             * marks the count incomplete, so neither "0 bytes" nor the full length is
+             * claimed for a body that never finished arriving. A failure before the
+             * first byte marks it too, so an interrupted read is never mistaken for a
+             * complete empty body.
+             */
+            if (error.bodyBytesRead !== undefined) capture.responseBodyBytes = error.bodyBytesRead;
+            capture.responseBodyIncomplete = true;
+            throw new RunnerError(error.message, error.kind, capture, error.bodyBytesRead);
+          }
           throw error;
         }
         /*
@@ -377,7 +395,10 @@ export class Runner {
       const timedOut = tripped !== null || described.kind === 'timeout';
       if (timedOut) this.timeouts += 1;
       const text = tripped ? deadlineText(tripped, this.limits) : described.text;
-      throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport');
+      // B1: the bytes counted so far travel with the failure. A partial body is
+      // evidence about how far the exchange got, and dropping the count here is
+      // what made a mid-stream reset read as "0 bytes".
+      throw new RunnerError(`${request.label}: ${text}`, timedOut ? 'timeout' : 'transport', undefined, bytes);
     }
     const merged = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString('utf8');
     return { text: merged, bytes, tooLarge: false, chunks };

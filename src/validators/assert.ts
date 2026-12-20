@@ -1,5 +1,5 @@
 import { CHECK_REGISTRY, type CheckId } from './registry.js';
-import type { AssertionResult, ExecutionFailureKind, Level, SkipKind, Status } from '../types.js';
+import type { AssertionResult, Level, SkipKind, Status } from '../types.js';
 
 /**
  * The assertion collector: the only place where a scenario's observations become
@@ -158,13 +158,6 @@ export class AssertionCollector {
    * graded response. Both are applied to every row the scenario produced from
    * that exchange, so a leg that threw does not leave its rows fact-free.
    */
-  tagFailureKind(from: number, kind: ExecutionFailureKind): void {
-    for (let index = from; index < this.results.length; index++) {
-      const result = this.results[index];
-      if (result && result.failureKind === undefined) result.failureKind = kind;
-    }
-  }
-
   criticalFailures(): AssertionResult[] {
     return this.results.filter((r) => r.status === 'fail' && r.level === 'critical');
   }
