@@ -231,6 +231,55 @@ describe('the command through the real CLI', () => {
     return { code: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
   };
 
+  it('assumes https:// for a base URL that has no scheme, and says so', () => {
+    // F7: `gateway.example.test/v1` is an address, not an error. The composed URL carries the
+    // scheme the CLI needs, and the assumption shows up as a note rather than staying silent.
+    const result = run(['doctor', '--config', 'tests/fixtures/doctor/scheme-less.toml']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('https://gateway.example.test/v1/responses');
+    expect(result.stdout).toContain('missing-scheme');
+    expect(result.stdout).not.toContain('credentials-in-base-url');
+  });
+
+  it('refuses a protocol the Codex CLI cannot use, without echoing the address', () => {
+    const result = run(['doctor', '--config', 'tests/fixtures/doctor/ftp-scheme.toml']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('unusable-base-url');
+    expect(result.stdout).not.toContain('ftp://gateway.example.test');
+    expect(result.stderr).not.toContain('ftp://gateway.example.test');
+  });
+
+  it('refuses addresses that cannot be parsed, and never prints them back', () => {
+    for (const fixture of ['not-a-url.toml', 'malformed-scheme.toml', 'empty-host.toml', 'only-slashes.toml']) {
+      const result = run(['doctor', '--config', `tests/fixtures/doctor/${fixture}`]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain('unusable-base-url');
+      expect(result.stdout).not.toContain('no configuration problem found');
+      expect(result.stdout).not.toContain('not a url');
+      expect(result.stdout).not.toContain('https://');
+      expect(result.stdout).toContain('<unusable base_url>');
+    }
+  });
+
+  it('hides userinfo written without a scheme, on both output channels', () => {
+    // F8: `alice:F8_SECRET_SENTINEL@host/v1` parses as userinfo even without `https://`, and the
+    // old scheme://authority match never saw that form. Doctor prints text, so stdout and stderr
+    // are the channels a reader sees; the structured report is stringified here as well.
+    const result = run(['doctor', '--config', 'tests/fixtures/doctor/scheme-less-credentials.toml']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('<credentials hidden>');
+    expect(result.stdout).toContain('credentials-in-base-url');
+    for (const channel of [result.stdout, result.stderr]) {
+      expect(channel).not.toContain(SENTINEL_KEY);
+      expect(channel).not.toContain('F8_SECRET_SENTINEL');
+      expect(channel).not.toContain('alice');
+    }
+    const report = buildDoctorReport('tests/fixtures/doctor/scheme-less-credentials.toml', 'explicit', {
+      CODEX_DOCTOR_OK_KEY: SENTINEL_KEY,
+    });
+    expect(JSON.stringify(report)).not.toContain('F8_SECRET_SENTINEL');
+  });
+
   it('prints the composed request URL and exits 0 for a correct config', () => {
     const result = run(['doctor', '--config', 'tests/fixtures/doctor/ok.toml']);
     expect(result.code).toBe(0);
