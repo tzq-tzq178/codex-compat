@@ -200,7 +200,7 @@ describe('P0: budgetStopped and incomplete agree', () => {
     const verdict = judge({ scenarios: allRunning(), assertions: graded('critical'), budgetExhausted: true });
     expect(verdict.scope).toBe('partial');
     expect(verdict.incomplete).toBe(true);
-    expect(verdict.reasons.join('\n')).toContain('request budget was exhausted before the run finished');
+    expect(verdict.reasons.join('\n')).toContain('request budget was exhausted, so some scenarios or sub-runs never ran');
   });
 
   it('a run that finished is complete', () => {
@@ -382,5 +382,137 @@ describe('P0: a scenario keeps what it observed before it stopped', () => {
     expect(row?.failureKind).toBe('transport');
     // The capture is what the CLI reads to recognise "answered, then dropped".
     expect(context.captures.length).toBe(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* A first leg the status gate accepts, so a continuation is attempted  */
+/* ------------------------------------------------------------------ */
+
+const LEG_ONE_TOOL_CALL = {
+  type: 'function_call',
+  id: 'fc_leg1',
+  name: 'get_weather',
+  call_id: 'call_leg1',
+  arguments: '{"city":"Paris"}',
+  status: 'completed',
+};
+
+/**
+ * The smallest first leg that gets scenario `d` past its status precondition: a
+ * 2xx SSE body carrying a created response, a completed tool call and a terminal
+ * event. Without all three the scenario skips its continuations as unverified
+ * (`statusGate`, then the missing-call-id branch) and no second request happens.
+ */
+function legOneStream(): string {
+  return [
+    sse('response.created', { type: 'response.created', sequence_number: 0, response: responseEnvelope('resp_leg1', 'in_progress', []) }),
+    sse('response.output_item.added', {
+      type: 'response.output_item.added',
+      sequence_number: 1,
+      output_index: 0,
+      item: { id: 'fc_leg1', type: 'function_call', status: 'in_progress', name: 'get_weather', call_id: 'call_leg1', arguments: '' },
+    }),
+    sse('response.function_call_arguments.delta', {
+      type: 'response.function_call_arguments.delta',
+      sequence_number: 2,
+      output_index: 0,
+      delta: '{"city":"Paris"}',
+    }),
+    sse('response.output_item.done', { type: 'response.output_item.done', sequence_number: 3, output_index: 0, item: LEG_ONE_TOOL_CALL }),
+    sse('response.completed', {
+      type: 'response.completed',
+      sequence_number: 4,
+      response: responseEnvelope('resp_leg1', 'completed', [LEG_ONE_TOOL_CALL]),
+    }),
+  ].join('');
+}
+
+describe('P0: a budget stop belongs to the run, not to the leg that met it', () => {
+  it('rethrows it out of the stateful leg and keeps what leg 1 established', async () => {
+    // One request allowed: leg 1 spends it, the stateful continuation is refused.
+    // The run has to report its own stop instead of a11 endpoint failure the
+    // endpoint never caused.
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
+    const context = contextWith('d', gateway.url, 1);
+    const result = await runScenario('d', tracesOf('scenario-d.json'), context);
+
+    expect(result.status).toBe('skipped');
+    expect(result.skippedReason).toContain(BUDGET_STOP_PREFIX);
+    // Leg 1 was graded before the stop, and the row it produced survives.
+    expect(result.assertions.some((row) => row.id === transportFailureId('d') && row.status === 'pass')).toBe(true);
+    // The stop is not restated as a capability failure: neither continuation leg
+    // leaves a row behind.
+    expect(result.assertions.some((row) => row.id === 'D-STATEFUL-CONTINUE' || row.id === 'D-STATELESS-CONTINUE')).toBe(false);
+    // The run stopped asking: never more requests than the budget allowed.
+    expect(context.requestsBefore()).toBeLessThanOrEqual(1);
+    expect(context.captures.length).toBe(1);
+  });
+
+  it('keeps the stateful leg when the stateless one is cut off', async () => {
+    // Two requests allowed: leg 1 and the stateful continuation each spend one, and
+    // the stateless continuation is the leg that meets the stop.
+    const gateway = await withGateway((_body, index) =>
+      index === 1
+        ? { status: 200, contentType: 'text/event-stream', body: legOneStream() }
+        : { status: 200, contentType: 'text/event-stream', body: legOneStream() },
+    );
+    const context = contextWith('d', gateway.url, 2);
+    const result = await runScenario('d', tracesOf('scenario-d.json'), context);
+
+    expect(result.status).toBe('skipped');
+    expect(result.skippedReason).toContain(BUDGET_STOP_PREFIX);
+    // What the stateful leg established is still reported: both legs that ran reached
+    // the endpoint (two D-HTTP-STATUS rows), and the row the stateful leg wrote survives.
+    expect(result.assertions.filter((row) => row.id === 'D-HTTP-STATUS').length).toBe(2);
+    expect(result.assertions.some((row) => row.id === 'D-STATEFUL-CONTINUE')).toBe(true);
+    // The leg that met the stop left no row behind: the stop is the run's fact, not
+    // a capability finding about the endpoint.
+    expect(result.assertions.some((row) => row.id === 'D-STATELESS-CONTINUE')).toBe(false);
+    expect(context.requestsBefore()).toBeLessThanOrEqual(2);
+    expect(context.captures.length).toBe(2);
+  });
+
+  it('reads the stopped run as partial and incomplete from the rows the run produced', async () => {
+    const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
+    const context = contextWith('d', gateway.url, 1);
+    const result = await runScenario('d', tracesOf('scenario-d.json'), context);
+    const verdict = judge({
+      // The stopped scenario is the real one; the other four stand in for what this
+      // narrow context never executed.
+      scenarios: [...ALL_SCENARIOS.filter((id) => id !== 'd').map((id) => scenario(id, 'pass')), result],
+      assertions: result.assertions,
+      budgetExhausted: true,
+    });
+
+    expect(verdict.scope).toBe('partial');
+    expect(verdict.incomplete).toBe(true);
+    expect(verdict.reasons.join('\n')).toContain('request budget was exhausted, so some scenarios or sub-runs never ran');
+  });
+
+  it('keeps the leg rule for a failure the endpoint did cause', async () => {
+    // The control for the fix: a non-budget failure on the stateful leg is still the
+    // leg's failure, recorded with its status and its kind.
+    let seen = 0;
+    const url = await listen((_request, response) => {
+      seen += 1;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (seen === 1) {
+        response.end(legOneStream());
+        return;
+      }
+      // A response that starts and then dies, which is a transport failure.
+      response.write('event: response.created\ndata: {"type":"response.created"');
+      setTimeout(() => response.destroy(), 20);
+    });
+    const context = contextWith('d', url, 8);
+    const result = await runScenario('d', tracesOf('scenario-d.json'), context);
+
+    // The concern is the leg's row, not the scenario's: `D-STATEFUL-CONTINUE` is a
+    // warning-level id, so a failed leg does not by itself fail the scenario.
+    const row = result.assertions.find((entry) => entry.id === 'D-STATEFUL-CONTINUE');
+    expect(row?.status).toBe('fail');
+    expect(row?.httpStatus).toBe(200);
+    expect(row?.failureKind).toBe('transport');
   });
 });

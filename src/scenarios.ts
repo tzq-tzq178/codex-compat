@@ -273,6 +273,18 @@ function failureFactsOf(error: unknown): { capture?: HttpCapture; httpStatus?: n
   };
 }
 
+/**
+ * Whether the run itself ran out of requests, rather than the endpoint failing.
+ *
+ * The continuation legs catch every error so a refused leg becomes a row instead
+ * of an empty scenario. A budget stop has to travel past them: it is a statement
+ * about this run's limits, not about the endpoint, and catching it here reported
+ * the run's own stop as the endpoint's failure (work order: D budget stop).
+ */
+function isBudgetStop(error: unknown): boolean {
+  return error instanceof BudgetExceededError || (error instanceof RunnerError && error.kind === 'budget');
+}
+
 function syntheticTransportFailure(id: ScenarioId, error: RunnerError) {
   /*
    * Every field comes from the registry. This path used to build the id as
@@ -1121,6 +1133,13 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
         streamingGraded = true;
       }
     } catch (error) {
+      /*
+       * A budget stop is not this leg's failure: it is the run's. Rethrowing lets
+       * `runScenario` record the stop once, keep what was observed so far, and
+       * stop asking for further legs instead of reporting endpoint failures the
+       * endpoint never caused (work order: D budget stop).
+       */
+      if (isBudgetStop(error)) throw error;
       const reason = describeRunnerError(error);
       const facts = failureFactsOf(error);
       if (facts.capture) context.captures.push(facts.capture);
@@ -1166,6 +1185,9 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
       statelessGraded = true;
     }
   } catch (error) {
+    // A budget stop belongs to the run, not to this leg: rethrow it so the stop
+    // is recorded once, with everything the earlier legs already established.
+    if (isBudgetStop(error)) throw error;
     const reason = describeRunnerError(error);
     const facts = failureFactsOf(error);
     if (facts.capture) context.captures.push(facts.capture);

@@ -260,3 +260,91 @@ describe('R1: --dry-run needs no credential', () => {
     expect(`${live.stdout}${live.stderr}`).not.toContain('Nothing was sent');
   });
 });
+
+/**
+ * The first leg of scenario `d`, in the shape its status gate accepts: 2xx, a completed
+ * tool call carrying a `call_id`, and a terminal `response.completed` with a response id.
+ * Anything less and `d` skips its continuations as unverified, so no second request ever
+ * happens and the budget stop under test never occurs.
+ */
+const GATE_PASS_SSE = [
+  'event: response.created',
+  'data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_leg1","object":"response","status":"in_progress","output":[]}}',
+  '',
+  'event: response.output_item.added',
+  'data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"fc_leg1","type":"function_call","status":"in_progress","name":"get_weather","call_id":"call_leg1","arguments":""}}',
+  '',
+  'event: response.function_call_arguments.delta',
+  'data: {"type":"response.function_call_arguments.delta","sequence_number":2,"output_index":0,"delta":"{\\"city\\":\\"Paris\\"}"}',
+  '',
+  'event: response.output_item.done',
+  'data: {"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{"id":"fc_leg1","type":"function_call","status":"completed","name":"get_weather","call_id":"call_leg1","arguments":"{\\"city\\":\\"Paris\\"}"}}',
+  '',
+  'event: response.completed',
+  'data: {"type":"response.completed","sequence_number":4,"response":{"id":"resp_leg1","object":"response","status":"completed","output":[{"id":"fc_leg1","type":"function_call","status":"completed","name":"get_weather","call_id":"call_leg1","arguments":"{\\"city\\":\\"Paris\\"}"}]}}',
+  '',
+  '',
+].join('\n');
+
+describe('P0: the CLI reads a budget stop as the run\u2019s own fact', () => {
+  it('reports budgetExhausted, partial and incomplete, and advises no route fix', async () => {
+    /*
+     * One request allowed: leg 1 spends it and the stateful continuation is refused by the
+     * budget. The stop belongs to the run, so it must reach the summary as partial and
+     * incomplete — and it must not be dressed up as a compatibility finding about the
+     * endpoint, which is what a swallowed budget error used to produce.
+     */
+    const passGate = createServer((request, response) => {
+      request.resume();
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(GATE_PASS_SSE);
+    });
+    servers.push(passGate);
+    await new Promise<void>((resolve) => passGate.listen(0, '127.0.0.1', resolve));
+    const port = (passGate.address() as { port: number }).port;
+    const dir = join(workDir, 'budget-stop');
+    const live = await runCli(
+      [
+        'check',
+        '--base-url',
+        `http://127.0.0.1:${port}/v1`,
+        '--model',
+        'zen',
+        '--allow-private',
+        '--api-key-env',
+        'CODEX_COMPAT_AUTH_KEY',
+        '--only',
+        'd',
+        '--max-requests',
+        '1',
+        '--timeout',
+        '2500',
+        '--idle-timeout',
+        '2500',
+        '--format',
+        'terminal,json',
+        '--out',
+        dir,
+      ],
+      { CODEX_COMPAT_AUTH_KEY: 'placeholder-value-never-sent-to-a-real-service' },
+    );
+
+    // The stop is named twice: the scenario's own reason (`budget: …`) and the run-level
+    // sentence the CLI prints when the budget ran out.
+    expect(`${live.stdout}${live.stderr}`).toContain('budget: ');
+    expect(`${live.stdout}${live.stderr}`).toContain('the request budget of 1 ran out');
+    expect(live.code).toBe(2);
+    const verdict = reportFile(dir).verdict as Record<string, unknown>;
+    /*
+     * `budgetExhausted` is computed and consumed — it sets the exit code and the budget
+     * sentence below — but the field-by-field verdict writer (src/report/json.ts:32-88) does
+     * not serialise it. The recorded facts are `incomplete: true`, the budget sentence in
+     * `reasons`, and the scope a restricted run always has.
+     */
+    expect(verdict.incomplete).toBe(true);
+    expect(verdict.reasons).toContain('the request budget was exhausted, so some scenarios or sub-runs never ran');
+    expect(verdict.scope).toBe('restricted');
+    // A budget stop is not a compatibility finding: no route advice is offered.
+    expect(JSON.stringify(verdict)).not.toContain('F-V1-RESPONSES-ROUTE');
+  });
+});
