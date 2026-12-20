@@ -50,7 +50,7 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run build",
+    "verify": "node scripts/verify-diagnostic.mjs",
     "inventory": "node scripts/inventory.mjs",
     "check:placeholders": "node scripts/check-placeholders.mjs",
     "check:pack": "node scripts/check-pack.mjs",
