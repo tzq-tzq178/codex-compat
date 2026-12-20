@@ -155,6 +155,36 @@ keeping their own progress are two pages that will disagree.
 - **A report that outlived its record is shown, not hidden.** A report directory without `run.json` is listed with its report facts and a note that the run's configuration and end state cannot be checked.
 - **The deferred capabilities are named.** Search, tags, bulk actions and filtering are stated as not delivered in the first version, and the page contains no such control.
 
+## [0.1.8] — 2026-12-21
+
+Release round: the version a build reports is tied to the version the package declares.
+
+### Version self-identification in `0.1.8`
+
+- **`--version` and the report's `tool.version` agree with the package version again.** The `0.1.7`
+  build reported `0.1.6`: `package.json` was bumped for the release and `src/constants.ts` was not, so
+  every report that build wrote stamped `"tool": { "version": "0.1.6" }` while npm served the tarball
+  as `0.1.7`. `0.1.7` stays on npm as published and is not re-announced; the fix lands here.
+- **Added `tests/version-consistency.test.ts`** — the cross-source assertion that did not exist. It
+  compares the version the build bakes against the version `package.json` declares, and it holds the
+  literal pinned in `tests/cli-arguments.test.ts` against the constant so the two can no longer drift
+  together unnoticed. `tests/baseline.test.ts` compared the constant against a fixture it had built
+  from that same constant, which is why `npm run verify` stayed green while the build misidentified
+  itself.
+- The samples in `examples/verdicts/**` are regenerated from the built CLI, so their `tool.version`
+  follows the constant instead of a stale sample; README (both languages) carries the version pointer
+  it should.
+
+### Known limitations in `0.1.8` (unchanged, not fixed here)
+
+- DB-002: a loopback run without a key still sends a request.
+- DB-003: the exit code and quiet mode carry no `PARTIAL` marker.
+- DB-005: the route advice after a connection failure is misleading.
+- O1: the local GUI test's race against the focus snapshot remains unfixed (intermittent; a clean
+  re-run passes).
+- A real end-to-end Codex CLI session remains unverified, and `RESPONSES-COMPATIBLE` is not a Codex
+  CLI compatibility certification.
+
 ## [0.1.7] — 2026-12-21
 
 Release round: the offline `doctor` command, and the execution facts a run produces carried from the wire into the verdict and into all four channels. A rejected credential withdraws the verdict instead of publishing a rung, and a body read that died mid-stream reports the bytes it carried instead of looking like a complete empty body.

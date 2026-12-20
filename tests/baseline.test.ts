@@ -102,7 +102,15 @@ describe('reading a baseline report', () => {
     const path = writeFile('ok.json', renderJson(report('RESPONSES-COMPATIBLE', [['A-JSON-ENVELOPE', 'pass']])));
     const baseline = readBaseline(path);
     expect(baseline.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+    // The line below compares VERSION against the fixture this file built from VERSION: a round
+    // trip, and never a version-consistency claim. Cross-source: the constant the build bakes must
+    // equal the version package.json declares. Comparing VERSION with itself is how 0.1.7 shipped a
+    // build whose `--version` and `tool.version` both called themselves 0.1.6.
     expect(baseline.tool.version).toBe(VERSION);
+    expect(VERSION).toBe(
+      (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string })
+        .version,
+    );
     expect(baseline.mode).toBe('mock');
     expect(baseline.verdict.level).toBe('RESPONSES-COMPATIBLE');
     expect(baseline.assertions).toEqual([{ id: 'A-JSON-ENVELOPE', name: 'A-JSON-ENVELOPE', level: 'critical', status: 'pass' }]);
