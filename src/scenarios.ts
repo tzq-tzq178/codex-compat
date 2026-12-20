@@ -195,6 +195,13 @@ export async function runScenario(id: ScenarioId, traces: FixtureScenario[], con
     if (error instanceof BudgetExceededError || (error instanceof RunnerError && error.kind === 'budget')) {
       return skippedResult(id, definition.title, `${BUDGET_STOP_PREFIX}${error.message}`, started, context);
     }
+    /*
+     * A capture that ended in a transport error is still a capture: the status line can
+     * arrive even when the body does not. Keeping it here is what lets the CLI recognise
+     * "answered 401, then dropped the connection" as a rejected credential instead of
+     * something to judge the endpoint by (B1, 正文断连).
+     */
+    if (error instanceof RunnerError && error.capture) context.captures.push(error.capture);
     const reason = error instanceof RunnerError ? `${error.kind}: ${error.message}` : `unexpected failure: ${(error as Error).message}`;
     return {
       id,

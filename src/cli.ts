@@ -412,13 +412,18 @@ async function commandCheck(options: CheckOptions): Promise<number> {
    * carry the status only in their text (the capture, and with it the tag, never completed). Reading
    * both keeps the refusal honest in either shape instead of reporting "not ready" for a bad key.
    */
+  const captureAuthStatus = captures.reduce<number | null>((found, capture) => {
+    if (found !== null) return found;
+    return capture.status === 401 || capture.status === 403 ? capture.status : null;
+  }, null);
   const authRejected =
     assertions.find((assertion) => assertion.httpStatus === 401 || assertion.httpStatus === 403)?.httpStatus ??
     assertions.reduce<number | null>((found, assertion) => {
       if (found !== null) return found;
       const match = /\bHTTP (401|403)\b/.exec(`${assertion.actual} ${assertion.evidence}`);
       return match === null ? null : Number(match[1]);
-    }, null);
+    }, null) ??
+    captureAuthStatus;
   if (authRejected !== null) {
     /*
      * B1: an auth rejection is not a finding. The report used to print `VERDICT NOT-READY` and
@@ -493,7 +498,7 @@ async function commandCheck(options: CheckOptions): Promise<number> {
             failedIds,
             [],
             assertions.some((assertion) => (assertion.httpStatus ?? 0) >= 500)
-              ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE']
+              ? ['F-V1-RESPONSES-ROUTE', 'F-ENDPOINT-BASE-URL', 'F-ERROR-SHAPE-INCONSISTENT']
               : [],
           ),
     scope,

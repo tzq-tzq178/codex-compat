@@ -24,6 +24,7 @@ import {
   wrap,
   type Palette,
 } from './shared.js';
+import { NO_VERDICT_SENTENCE, NO_VERDICT_TERMINAL, isRefused } from './refusal.js';
 
 export interface TerminalOptions {
   /** Absolute maximum line width; long evidence wraps rather than overflows. */
@@ -218,8 +219,8 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
   // B1: a refused run has no verdict to print. Printing `VERDICT NOT-READY` for a rejected
   // credential would present a configuration mistake as a finding about the endpoint.
   lines.push(
-    envelope.verdict.finalState === 'refused'
-      ? `${GUTTER}${palette.bold}NO VERDICT${palette.reset}  the run was refused before it could judge the endpoint`
+    isRefused(envelope.verdict)
+      ? `${GUTTER}${palette.bold}${NO_VERDICT_TERMINAL}${palette.reset}  ${NO_VERDICT_SENTENCE}`
       : `${GUTTER}${palette.bold}VERDICT ${verdictColor(palette, envelope.verdict.level)}${level}${palette.reset}`,
   );
   for (const reason of envelope.verdict.reasons) {
@@ -227,12 +228,12 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
       lines.push(`${GUTTER}${index === 0 ? '  why  ' : '       '} ${piece}`);
     }
   }
-  if (envelope.verdict.protocolCeiling !== envelope.verdict.level) {
+  if (!isRefused(envelope.verdict) && envelope.verdict.protocolCeiling !== envelope.verdict.level) {
     lines.push(
       `${GUTTER}${palette.dim}protocol-only evidence can justify at most ${VERDICT_WORD[envelope.verdict.protocolCeiling]}${palette.reset}`,
     );
   }
-  if (envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
+  if (!isRefused(envelope.verdict) && envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
     // The clamp (0.1.6, four-way audit): the level was lowered because of what
     // the evidence is, not what the assertions said.
     lines.push(
@@ -245,12 +246,19 @@ export function renderTerminal(envelope: ReportEnvelope, options: TerminalOption
    * tool call half held, and a mock run reads exactly like a live one.
    */
   const verdictLines: string[] = [];
-  verdictLines.push(
-    `protocol ${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}` +
-      ` · evidence ${envelope.verdict.source}` +
-      ` · scope ${envelope.verdict.scope}` +
-      (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
-  );
+  /*
+   * A refused run prints no rung here either: the protocol line is the other place a
+   * `NOT-READY` could be read out of a bad credential. What it saw instead travels in
+   * the `why` block above, and the rows below are the raw evidence.
+   */
+  if (!isRefused(envelope.verdict)) {
+    verdictLines.push(
+      `protocol ${envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling]}` +
+        ` · evidence ${envelope.verdict.source}` +
+        ` · scope ${envelope.verdict.scope}` +
+        (envelope.verdict.incomplete ? ' · PARTIAL' : ''),
+    );
+  }
   // The two halves of the claim, on two lines: a reader should not have to read a long mixed
   // sentence to learn that the wire format held while no CLI session was ever driven.
   verdictLines.push(

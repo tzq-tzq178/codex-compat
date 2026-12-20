@@ -11,6 +11,7 @@
 import type { AssertionResult, ReportEnvelope, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
 import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
+import { NO_VERDICT_LABEL, isRefused } from './refusal.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, or an ' +
@@ -201,7 +202,7 @@ export function renderHtml(envelope: ReportEnvelope): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>codex-compat report — ${envelope.verdict.finalState === 'refused' ? 'no verdict' : esc(VERDICT_WORD[envelope.verdict.level])}</title>
+<title>codex-compat report — ${isRefused(envelope.verdict) ? 'no verdict' : esc(VERDICT_WORD[envelope.verdict.level])}</title>
 <style>${STYLE}</style>
 </head>
 <body>
@@ -211,10 +212,10 @@ export function renderHtml(envelope: ReportEnvelope): string {
   ${envelope.mode === 'mock' ? `<div class="mock-banner"><strong>${esc(MOCK_BANNER_HEADLINE)}</strong> — ${esc(MOCK_BANNER_DETAIL)}</div>` : ''}
 
   <div class="verdict">
-    <div class="level${envelope.verdict.finalState === 'refused' ? '' : ` ${LEVEL_CLASS[envelope.verdict.level]}`}">${envelope.verdict.finalState === 'refused' ? 'No verdict' : esc(VERDICT_WORD[envelope.verdict.level])}</div>
+    <div class="level${isRefused(envelope.verdict) ? '' : ` ${LEVEL_CLASS[envelope.verdict.level]}`}">${isRefused(envelope.verdict) ? esc(NO_VERDICT_LABEL) : esc(VERDICT_WORD[envelope.verdict.level])}</div>
     <ul class="reasons">${reasons}</ul>
   </div>
-  ${envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}
+  ${!isRefused(envelope.verdict) && envelope.verdict.incomplete ? `<div class="note"><strong>PARTIAL</strong> — ${esc(envelope.verdict.completenessNote)}</div>` : ''}
   <div class="note">Protocol: <span class="mono">${esc(envelope.verdict.protocolCeiling === 'NOT-READY' ? 'not established' : VERDICT_WORD[envelope.verdict.protocolCeiling])}</span> · CLI: <span class="mono">${esc(envelope.verdict.cliVerified ? VERDICT_WORD[envelope.verdict.cliLevel ?? 'CODEX-SMOKE-TESTED'] : 'not verified')}</span> · Evidence: <span class="mono">${esc(envelope.verdict.source)}</span> · Scope: <span class="mono">${esc(envelope.verdict.scope)}</span>${envelope.verdict.criticalUnverified > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnverified}</span> critical check(s) not graded` : ''}${envelope.verdict.criticalNotApplicable > 0 ? ` · <span class="mono">${envelope.verdict.criticalNotApplicable}</span> critical check(s) not applicable here (unverified)` : ''}${envelope.verdict.criticalUnrecorded > 0 ? ` · <span class="mono">${envelope.verdict.criticalUnrecorded}</span> critical check(s) left no record at all` : ''}</div>
   <table>
     <thead><tr><th>Capability</th><th>Status</th><th>Scenarios</th><th>What it means</th></tr></thead>
@@ -225,8 +226,8 @@ export function renderHtml(envelope: ReportEnvelope): string {
       )
       .join('')}</tbody>
   </table>
-  ${envelope.verdict.protocolCeiling !== envelope.verdict.level ? `<div class="note">Protocol-only evidence can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.protocolCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
-  ${envelope.verdict.evidenceCeiling !== envelope.verdict.level ? `<div class="note">The evidence in this run can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.evidenceCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
+  ${!isRefused(envelope.verdict) && envelope.verdict.protocolCeiling !== envelope.verdict.level ? `<div class="note">Protocol-only evidence can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.protocolCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
+  ${!isRefused(envelope.verdict) && envelope.verdict.evidenceCeiling !== envelope.verdict.level ? `<div class="note">The evidence in this run can justify at most <span class="mono">${esc(VERDICT_WORD[envelope.verdict.evidenceCeiling])}</span>; the reported level is <span class="mono">${esc(VERDICT_WORD[envelope.verdict.level])}</span>.</div>` : ''}
   ${endpointNotes}
   ${baselineBlock}
 
@@ -252,8 +253,8 @@ export function renderHtml(envelope: ReportEnvelope): string {
   ${envelope.verdict.criticalFailures.length > 0 ? `<h2>Critical failures</h2><ul>${failureRows}</ul>` : ''}
   ${warningRows ? `<h2>Warnings</h2><ul>${warningRows}</ul>` : ''}
 
-  <h2>Suggested fixes</h2>
-  ${fixBlocks || '<div class="note">No fixes suggested: nothing in this run looked like a gateway defect.</div>'}
+  <h2>${isRefused(envelope.verdict) ? 'Recommendations' : 'Suggested fixes'}</h2>
+  ${fixBlocks || `<div class="note">${isRefused(envelope.verdict) ? 'No fixes suggested: this run was refused before it judged anything, so it recommends nothing.' : 'No fixes suggested: nothing in this run looked like a gateway defect.'}</div>`}
   <div class="note">Confidence: <span class="mono">verified</span> reproduced against a real endpoint · <span class="mono">likely</span> a known failure pattern that fits the evidence · <span class="mono">unverified</span> plausible, not confirmed by this run.</div>
 
   <h2>Scope</h2>

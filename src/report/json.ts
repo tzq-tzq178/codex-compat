@@ -8,6 +8,7 @@
  */
 
 import type { ReportEnvelope } from '../types.js';
+import { isRefused } from './refusal.js';
 
 /** Rebuild the envelope with a fixed key order at every level. */
 function ordered(envelope: ReportEnvelope): unknown {
@@ -50,11 +51,6 @@ function ordered(envelope: ReportEnvelope): unknown {
        */
       finalState: verdict.finalState,
       refusal: verdict.refusal,
-      // What the evidence in this run can justify, and how much of the surface
-      // it speaks about (0.1.6, four-way audit). `level` is clamped to the
-      // ceiling, so a consumer that only reads `level` still sees the honest
-      // number; this field is what says *why* it stopped there.
-      evidenceCeiling: verdict.evidenceCeiling,
       scope: verdict.scope,
       realCliTested: verdict.realCliTested,
       // The CLI claim travels apart from the protocol claim, and the evidence
@@ -85,7 +81,10 @@ function ordered(envelope: ReportEnvelope): unknown {
       warnings: verdict.warnings,
       criticalFailures: verdict.criticalFailures,
       incomplete: verdict.incomplete,
-      completenessNote: verdict.completenessNote,
+      // A refusal has no completeness to state: the run did not get far enough to have
+      // anything to be complete about, and the note would read as a finding about the
+      // surface (B1 全渠道).
+      ...(isRefused(verdict) ? {} : { completenessNote: verdict.completenessNote }),
       reasons: verdict.reasons,
     },
     scenarios: envelope.scenarios.map((scenario) => ({
@@ -112,7 +111,7 @@ function ordered(envelope: ReportEnvelope): unknown {
       // should have run and could not"; a consumer that only sees `skip` cannot
       // tell the two apart, and the second kind is a hole in coverage.
       ...(assertion.skipKind === undefined ? {} : { skipKind: assertion.skipKind }),
-      ...(assertion.fixId ? { fixId: assertion.fixId } : {}),
+      ...(assertion.fixId && !isRefused(verdict) ? { fixId: assertion.fixId } : {}),
     })),
     fixes: envelope.fixes.map((fix) => ({
       id: fix.id,

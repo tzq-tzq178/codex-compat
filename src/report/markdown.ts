@@ -10,6 +10,7 @@
 import type { AssertionResult, ReportEnvelope, ScenarioResult, Status } from '../types.js';
 import { computeCoverage } from '../verdict.js';
 import { MOCK_BANNER_DETAIL, MOCK_BANNER_HEADLINE, STATUS_WORD, VERDICT_WORD, assertionsFor, coverageFor } from './shared.js';
+import { NO_VERDICT_LABEL, isRefused } from './refusal.js';
 
 const DISCLAIMER =
   'codex-compat is an independent third-party diagnostic tool. It is not affiliated with, endorsed by, ' +
@@ -93,12 +94,12 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
    * readers of it.
    */
   lines.push(
-    envelope.verdict.finalState === 'refused'
-      ? '**No verdict** — this run was refused before it could judge the endpoint.'
+    isRefused(envelope.verdict)
+      ? `**${NO_VERDICT_LABEL}** — this run was refused before it could judge the endpoint.`
       : `**Verdict: \`${VERDICT_WORD[envelope.verdict.level]}\`**`,
   );
   lines.push('');
-  if (envelope.verdict.incomplete) {
+  if (!isRefused(envelope.verdict) && envelope.verdict.incomplete) {
     // One line, because `completenessNote` already names every reason the run is
     // a floor: a missing scenario, a missing record, or a restricted run.
     lines.push(`**PARTIAL** — ${cell(envelope.verdict.completenessNote)}`);
@@ -146,14 +147,14 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     for (const note of envelope.endpoint.notes) lines.push(`- ${cell(note)}`);
     lines.push('');
   }
-  if (envelope.verdict.protocolCeiling !== envelope.verdict.level) {
+  if (!isRefused(envelope.verdict) && envelope.verdict.protocolCeiling !== envelope.verdict.level) {
     lines.push(
       `Protocol-only evidence can justify at most \`${VERDICT_WORD[envelope.verdict.protocolCeiling]}\`; ` +
         `the reported level is \`${VERDICT_WORD[envelope.verdict.level]}\`.`,
     );
     lines.push('');
   }
-  if (envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
+  if (!isRefused(envelope.verdict) && envelope.verdict.evidenceCeiling !== envelope.verdict.level) {
     lines.push(
       `The evidence in this run can justify at most \`${VERDICT_WORD[envelope.verdict.evidenceCeiling]}\`; ` +
         `the reported level is \`${VERDICT_WORD[envelope.verdict.level]}\`.`,
@@ -224,10 +225,14 @@ export function renderMarkdown(envelope: ReportEnvelope): string {
     lines.push('');
   }
 
-  lines.push('## Suggested fixes');
+  lines.push(isRefused(envelope.verdict) ? '## Recommendations' : '## Suggested fixes');
   lines.push('');
   if (envelope.fixes.length === 0) {
-    lines.push('_No fixes suggested: nothing in this run looked like a gateway defect._');
+    lines.push(
+      isRefused(envelope.verdict)
+        ? '_No fixes suggested: this run was refused before it judged anything, so it recommends nothing._'
+        : '_No fixes suggested: nothing in this run looked like a gateway defect._',
+    );
     lines.push('');
   } else {
     for (const fix of envelope.fixes) {
