@@ -1,0 +1,8 @@
+# Deliberately malformed: an unterminated table heading, an unterminated string, and
+# an assignment with no `=`. The doctor must report all three with line numbers and
+# exit 2 rather than guessing at what the file meant.
+model_provider = "broken"
+
+[model_providers.broken
+base_url = "https://gateway.example.test/v1
+wire_api responses

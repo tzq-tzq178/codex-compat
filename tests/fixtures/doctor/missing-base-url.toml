@@ -1,0 +1,8 @@
+# Three different patterns at once: no base_url under the named provider, a wire_api
+# that is not responses, and no env_key. Used to check the report keeps them as
+# separate findings instead of collapsing them into one line.
+model_provider = "selfhosted"
+
+[model_providers.selfhosted]
+name = "Self-hosted gateway"
+wire_api = "chat"

@@ -6,7 +6,7 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 
 | File | Responsibility | Edit it when |
 | --- | --- | --- |
-| `cli.ts` | Argument parsing, the subcommands (`check`, `mock`, `codex-smoke`, `fixes`), file writing, exit codes. | A flag is added, or a command's behaviour changes. |
+| `cli.ts` | Argument parsing, the subcommands (`check`, `mock`, `codex-smoke`, `doctor`, `fixes`), file writing, exit codes. | A flag is added, or a command's behaviour changes. |
 | `config.ts` | Turns parsed arguments into one validated `Config`: limit clamping, environment-only key resolution, the URL-policy verdict. | A default, a ceiling or a refusal rule changes. |
 | `constants.ts` | The shared vocabulary: tool name, report and fixture schema versions, scenario ids, default model, candidate key variables. | A constant changes for every module at once. |
 | `runner.ts` | The replay engine: one request per attempt, the request budget, the overall and idle deadlines, redirect handling, SSE capture. | Anything about *how* a request is sent, timed or retried. |
@@ -18,6 +18,8 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `types.ts` | The shared type vocabulary (config, captures, assertions, verdict). Type-only, so no import cycle can form. | A shape two modules share changes. |
 | `index.ts` | The library entry point that re-exports the public API for embedders. | Something becomes part of that embedder-facing surface. |
 | `codex-smoke/index.ts` | The optional real `codex` CLI session, run in a throwaway `CODEX_HOME` that is deleted afterwards. | The Codex CLI invocation or its probe changes. |
+| `doctor/index.ts` | `codex-compat doctor`: reads a Codex CLI config and reports what the CLI would do with it — `base_url`, the composed request URL, `wire_api`, whether the `env_key` variable exists — plus the patterns that look working (`/v1` doubled or missing, `/responses` already present, plain `http`, `wire_api` not `responses`). Reads no key value and sends no request. | A config pattern, its wording, or an exit code changes. |
+| `doctor/toml.ts` | The small in-tree TOML reader (tables, quoted strings, booleans, numbers, arrays) — no dependency, and anything outside that subset is reported with its line number instead of guessed at. | The reader's accepted subset or its problem reporting changes. |
 | `mock/server.ts` | The offline fake endpoint behind `--mock`: loopback-bound, no network, no key. | A mock mode or its response shape changes. |
 | `mock/transforms.ts` | The pure fixture transforms that inject each mock failure mode, each scoped to the traces `FAIL_MODE_TARGETS` declares. | A failure mode must inject a different defect, or must touch a different trace. |
 | `report/index.ts` | The renderer entry point; the four formats are selected here and never touch the filesystem. | A new output format is added. |
@@ -47,7 +49,8 @@ and no lower layer may import the CLI layer (`src/constants.ts:1-3` states that 
 | `gui/shared/r01.css` | The dimension table and the `未提供` / `已过期` pill colours, kept deliberately plain so the page does not look like a scoring dashboard. | A table or pill style changes. |
 | `gui/shared/forms.css` | The form and lifecycle styles the D01/D02 pages need on top of `tokens.css` and `components.css`. | A form or status element is added. |
 
-Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `mock/` (the
+Sub-directories, each a separate concern: `codex-smoke/` (the optional real-client smoke test), `doctor/` (the
+offline config check, `codex-compat doctor`), `mock/` (the
 offline endpoint), `report/` (the four renderers), `security/` (limits, redaction, URL policy), `validators/`
 (registry, collector, schemas, state machine), `gui/` (the local result pages and their fixture samples — built
 into `gui/` at the repository root by `scripts/build-gui.mjs`, and kept out of the npm tarball).

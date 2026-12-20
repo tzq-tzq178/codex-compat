@@ -1,0 +1,7 @@
+# No /v1 segment at all: the CLI would post to <host>/responses.
+model_provider = "selfhosted"
+
+[model_providers.selfhosted]
+base_url = "https://gateway.example.test"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

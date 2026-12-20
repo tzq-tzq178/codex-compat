@@ -1,0 +1,7 @@
+# Plain HTTP to a host that is not this machine: the key would travel unencrypted.
+model_provider = "selfhosted"
+
+[model_providers.selfhosted]
+base_url = "http://gateway.example.test/v1"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

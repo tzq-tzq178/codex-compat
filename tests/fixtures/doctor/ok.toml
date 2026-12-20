@@ -1,0 +1,11 @@
+# A Codex CLI config that points a custom provider at a Responses-compatible gateway.
+# This one is correct on every pattern the doctor checks: /v1 present, no /responses
+# suffix, https, wire_api responses, and an env_key naming a variable that is set.
+model = "gpt-6.2-sol"
+model_provider = "selfhosted"
+
+[model_providers.selfhosted]
+name = "Self-hosted gateway"
+base_url = "https://gateway.example.test/v1"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

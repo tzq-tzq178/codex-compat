@@ -186,6 +186,25 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
 
 对比本身还有四条规矩，都是为了说清"到底在比什么"：原本 pass、现在变成 skip 的断言算**变差**（skip 在本工具里就等于"未验证"）；注册表里消失的 id 既不算改善也不算变差；mock 基线与真实运行**根本不可比**（一个描述假端点、一个描述真网关）；两次运行不可比时不再打方向词——变化清单照旧列出，但把"regressed"和"not comparable"摆在一起，读者只会得出错的结论。
 
+## 离线自检：`doctor`
+
+`check` 需要一个端点；`doctor` 什么都不需要。它读你已有的 Codex CLI 配置——`~/.codex/config.toml`、设置了该变量时的
+`$CODEX_HOME/config.toml`、或 `--config` 指定的任意文件——然后报告 CLI 拿它去做什么：`base_url`、CLI 由该 base URL
+拼出的最终 URL、`wire_api`，以及 `env_key` 指名的变量是否存在。
+
+它**不读任何密钥值**、**不发任何请求**、**不需要网络**。它点名的错误模式正是那些"看起来没问题"的配置：`/v1` 重复
+（`…/v1/v1`）或缺失、`base_url` 已经以 `/responses` 结尾（CLI 自己还会再拼一次，于是变成 `/responses/responses`）、
+对非本机主机使用明文 `http`、以及 `wire_api` 不是 `responses`。
+
+```bash
+codex-compat doctor                            # 默认位置
+codex-compat doctor --config ./config.toml     # 指定任意文件
+# -> provider、base_url、wire_api、env_key（已设置 / 未设置）、拼出的请求 URL，然后列出 problems 与 notes
+```
+
+退出码：`0` 无配置问题，`1` 发现配置问题，`2` 文件缺失或无法解析。`doctor` 从不判定端点：配置可以完全正确，而网关照样
+拒绝每一个请求——那是 `check` 的事。
+
 ## 安全姿态
 
 - **密钥不进 argv**：只从 `CODEX_COMPAT_API_KEY` → `OPENAI_API_KEY` → `--api-key-env` 指定的变量读取；
@@ -227,6 +246,14 @@ stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 st
   `config/prompts/deepseek-codex.md` 含第三方文本、不在该授权范围内——所以只写 "MIT" 是不准确的概括。
   它是**请求改写代理，不是一致性检查器**：它夹在客户端与厂商之间改写 Codex 多代理流量；本工具自己发请求、判断返回、
   不执行任何东西。两者没有共用代码，它也不是你要安装的那个包 —— `codex-compat-cli` 才是。
+
+## 早期真实环境验证
+
+我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。
+
+在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**。该任务覆盖**读文件、改代码与执行测试**。
+
+这证明了「该网关 + 该配置」下存在一条可用的集成路径。它不构成对供应商广泛兼容性、多网关覆盖、或跨模型与跨配置的通用兼容性的任何结论。
 
 ## 已测端点
 

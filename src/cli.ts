@@ -35,6 +35,7 @@ import { RequestBudget } from './security/limits.js';
 import { Redactor } from './security/redact.js';
 import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
+import { buildDoctorReport, doctorExitCode, formatDoctorReport, resolveDoctorConfigPath } from './doctor/index.js';
 import { checkRegistryIntegrity } from './validators/assert.js';
 import { computeVerdict, verdictRank } from './verdict.js';
 import type {
@@ -894,6 +895,26 @@ function commandFixes(): number {
 }
 
 /* ------------------------------------------------------------------ */
+/* doctor                                                              */
+/* ------------------------------------------------------------------ */
+
+interface DoctorOptions {
+  config?: string;
+}
+
+/**
+ * The offline half of the tool: read the operator's existing Codex config and say what
+ * it would do. Nothing here touches the network or a key value — a doctor that phoned
+ * home would be a worse diagnostic than the file it describes.
+ */
+function commandDoctor(options: DoctorOptions): number {
+  const { path, source } = resolveDoctorConfigPath(options.config);
+  const report = buildDoctorReport(path, source);
+  process.stdout.write(`${formatDoctorReport(report)}\n`);
+  return doctorExitCode(report);
+}
+
+/* ------------------------------------------------------------------ */
 /* wiring                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -989,6 +1010,16 @@ function buildProgram(): Command {
     .description('list every fix this tool knows how to recommend')
     .action(() => {
       process.exitCode = commandFixes();
+    });
+
+  program
+    .command('doctor')
+    .description(
+      'offline check of a Codex CLI config file (~/.codex/config.toml): the base URL, the URL the CLI composes from it, wire_api, and whether the key variable is set — reads no key value and sends no request',
+    )
+    .option('--config <path>', 'config file to read (default: $CODEX_HOME/config.toml, else ~/.codex/config.toml)')
+    .action((options: DoctorOptions) => {
+      process.exitCode = commandDoctor(options);
     });
 
   return program;

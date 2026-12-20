@@ -10,6 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
+### `doctor` and the real-world validation note (in the tree after `0.1.6`, unreleased)
+
+- **Added `codex-compat doctor`**: the offline counterpart to `check`. It reads a Codex CLI config
+  (`~/.codex/config.toml`, `$CODEX_HOME/config.toml`, or `--config <path>`), prints the provider, the `base_url`,
+  the request URL the CLI composes from that base URL, the `wire_api`, and whether the variable named by `env_key`
+  exists — reading **no key value**, sending **no request**, needing **no network**. It reports the patterns that
+  still look like a working config: `/v1` doubled (`…/v1/v1`) or missing, a `base_url` that already ends in
+  `/responses` (the CLI appends its own), plain `http` to a host that is not this machine, and a `wire_api` that is
+  not `responses`. Exit codes: `0` no configuration problem, `1` configuration problems found, `2` the file is
+  missing or cannot be parsed. Its TOML reader is in-tree (`src/doctor/toml.ts`) — no dependency was added.
+- **README, both languages**: an *Early real-world validation* section next to *Tested endpoints*. It records that
+  the ~35 screened providers were a self-selected sample rather than a representative market survey, and that the
+  one-gateway end-to-end Codex CLI run shows a working integration path for the tested gateway and setup — not
+  broad provider compatibility, multi-gateway coverage or universal compatibility across models and configurations.
+  No verdict wording was changed.
+- Tests: `tests/doctor.test.ts` over seven fixture classes in `tests/fixtures/doctor/` (`ok`, `double-v1`,
+  `missing-v1`, `duplicated-responses`, `plain-http`, `missing-base-url`, `bad-toml`), including one case that
+  asserts a sentinel key value never reaches the report or the printed text.
+
 ### Stage 1 of the local GUI in the tree after `0.1.6` (unreleased)
 
 - **`gui/d03/` renders a committed verdict report as a page a reviewer can read.** It is a view over the

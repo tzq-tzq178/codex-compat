@@ -102,3 +102,19 @@ export type {
   Verdict,
   VerdictLevel,
 } from './types.js';
+
+/**
+ * The offline half belongs to the public surface too: `doctor` reads a Codex config
+ * file and reports what the CLI would do with it — no key value read, no request sent.
+ */
+export {
+  buildDoctorReport,
+  doctorExitCode,
+  formatDoctorReport,
+  resolveDoctorConfigPath,
+  type DoctorFinding,
+  type DoctorPathSource,
+  type DoctorReport,
+  type DoctorStatus,
+} from './doctor/index.js';
+export { parseToml, tomlString, type TomlDocument, type TomlProblem, type TomlValue } from './doctor/toml.js';

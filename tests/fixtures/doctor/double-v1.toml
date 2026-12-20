@@ -1,0 +1,7 @@
+# The /v1 segment typed twice: the CLI would post to …/v1/v1/responses.
+model_provider = "selfhosted"
+
+[model_providers.selfhosted]
+base_url = "https://gateway.example.test/v1/v1"
+wire_api = "responses"
+env_key = "CODEX_DOCTOR_OK_KEY"

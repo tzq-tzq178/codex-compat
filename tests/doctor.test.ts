@@ -1,0 +1,207 @@
+/**
+ * `doctor` is the offline half of the tool, so its tests are the ones that must hold
+ * with no endpoint anywhere: what the parser understands, which config patterns get
+ * reported as problems, and the promise that no key value is ever read or printed.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  buildDoctorReport,
+  doctorExitCode,
+  formatDoctorReport,
+  resolveDoctorConfigPath,
+} from '../src/doctor/index.js';
+import { parseToml, tomlString } from '../src/doctor/toml.js';
+
+const FIXTURES = new URL('./fixtures/doctor/', import.meta.url);
+const fixturePath = (name: string): string => fileURLToPath(new URL(name, FIXTURES));
+const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+
+/** A sentinel value: if it ever shows up in a report, the doctor read a key. */
+const SENTINEL_KEY = 'sk-doctor-sentinel-value-must-not-appear';
+const OK_ENV = { CODEX_DOCTOR_OK_KEY: SENTINEL_KEY };
+
+describe('the small TOML reader', () => {
+  it('reads tables, quoted strings and bare values', () => {
+    const document = parseToml(
+      [
+        'model = "gpt-6.2-sol"',
+        'model_provider = "acme" # trailing comment',
+        '',
+        '[model_providers.acme]',
+        'base_url = "https://gateway.example.test/v1"',
+        'wire_api = "responses"',
+        'retries = 3',
+        'stream = true',
+        'tags = ["a", "b"]',
+        '',
+      ].join('\n'),
+    );
+    expect(document.problems).toEqual([]);
+    expect(tomlString(document, 'model_providers.acme.base_url').value).toBe('https://gateway.example.test/v1');
+    expect(tomlString(document, 'model_provider').value).toBe('acme');
+    expect(document.values.get('model_providers.acme.stream')?.text).toBe('true');
+    expect(document.values.get('model_providers.acme.retries')?.text).toBe('3');
+    expect(document.values.get('model_providers.acme.tags')?.text).toBeNull();
+  });
+
+  it('does not strip a # that sits inside a string', () => {
+    const document = parseToml('note = "value with # inside"\nother = "x" # comment\n');
+    expect(tomlString(document, 'note').value).toBe('value with # inside');
+    expect(tomlString(document, 'other').value).toBe('x');
+  });
+
+  it('reports a malformed file with line numbers instead of guessing', () => {
+    const document = parseToml(readFileSync(fixturePath('bad-toml.toml'), 'utf8'));
+    expect(document.problems.length).toBeGreaterThanOrEqual(3);
+    expect(document.problems.map((problem) => problem.line).sort((a, b) => a - b)).toEqual([6, 7, 8]);
+    expect(document.problems.map((problem) => problem.message).join(' ')).toContain('unterminated table heading');
+    expect(document.problems.map((problem) => problem.message).join(' ')).toContain('unterminated string');
+    expect(document.problems.map((problem) => problem.message).join(' ')).toContain('not a key = value line');
+  });
+
+  it('keeps the first value when a key is assigned twice, and says so', () => {
+    const document = parseToml('a = "first"\na = "second"\n');
+    expect(tomlString(document, 'a').value).toBe('first');
+    expect(document.problems[0]?.message).toContain('assigned twice');
+  });
+});
+
+describe('the doctor report over the fixture classes', () => {
+  it('passes a correct config and composes the request URL from the base URL', () => {
+    const report = buildDoctorReport(fixturePath('ok.toml'), 'explicit', OK_ENV);
+    expect(report.status).toBe('ok');
+    expect(doctorExitCode(report)).toBe(0);
+    expect(report.provider.name).toBe('selfhosted');
+    expect(report.provider.wireApi).toBe('responses');
+    expect(report.provider.envKey).toBe('CODEX_DOCTOR_OK_KEY');
+    expect(report.provider.envKeySet).toBe(true);
+    expect(report.requestUrl.value).toBe('https://gateway.example.test/v1/responses');
+    expect(report.requestUrl.normalization).toBe('appended-responses');
+    expect(report.findings.filter((finding) => finding.severity === 'problem')).toEqual([]);
+  });
+
+  it('never reads or prints the key value', () => {
+    const report = buildDoctorReport(fixturePath('ok.toml'), 'explicit', OK_ENV);
+    const text = formatDoctorReport(report);
+    expect(text).not.toContain(SENTINEL_KEY);
+    expect(text).toContain('variable is set (value not read)');
+    expect(JSON.stringify(report)).not.toContain(SENTINEL_KEY);
+  });
+
+  it('reports a doubled /v1 segment', () => {
+    const report = buildDoctorReport(fixturePath('double-v1.toml'), 'explicit', OK_ENV);
+    expect(report.findings.map((finding) => finding.code)).toContain('double-v1');
+    expect(report.status).toBe('config-problems');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('reports a base URL with no /v1 segment', () => {
+    const report = buildDoctorReport(fixturePath('missing-v1.toml'), 'explicit', OK_ENV);
+    expect(report.findings.map((finding) => finding.code)).toContain('missing-v1');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('reports a base URL that already ends in /responses', () => {
+    const report = buildDoctorReport(fixturePath('duplicated-responses.toml'), 'explicit', OK_ENV);
+    expect(report.findings.map((finding) => finding.code)).toContain('duplicated-responses');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('reports plain http to a host that is not this machine', () => {
+    const report = buildDoctorReport(fixturePath('plain-http.toml'), 'explicit', OK_ENV);
+    expect(report.findings.map((finding) => finding.code)).toContain('plain-http');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('keeps three separate findings instead of collapsing them', () => {
+    const report = buildDoctorReport(fixturePath('missing-base-url.toml'), 'explicit', OK_ENV);
+    const codes = report.findings.map((finding) => finding.code);
+    expect(codes).toContain('missing-base-url');
+    expect(codes).toContain('wire-api-not-responses');
+    expect(codes).toContain('env-key-unset-in-config');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('treats a malformed file as unparsable: exit 2, not a config verdict', () => {
+    const report = buildDoctorReport(fixturePath('bad-toml.toml'), 'explicit', OK_ENV);
+    expect(report.parse.ok).toBe(false);
+    expect(report.parse.problems.length).toBeGreaterThanOrEqual(3);
+    expect(report.status).toBe('unreadable');
+    expect(doctorExitCode(report)).toBe(2);
+  });
+
+  it('reports a missing config file as unreadable, with exit 2', () => {
+    const report = buildDoctorReport(fixturePath('does-not-exist.toml'), 'explicit', OK_ENV);
+    expect(report.exists).toBe(false);
+    expect(report.findings.map((finding) => finding.code)).toEqual(['config-missing']);
+    expect(doctorExitCode(report)).toBe(2);
+  });
+
+  it('reports an unset env_key variable without naming its value', () => {
+    const report = buildDoctorReport(fixturePath('ok.toml'), 'explicit', {});
+    expect(report.provider.envKeySet).toBe(false);
+    expect(report.findings.map((finding) => finding.code)).toContain('env-key-absent');
+    expect(doctorExitCode(report)).toBe(1);
+  });
+
+  it('says so when model_provider is not set at all', () => {
+    const report = buildDoctorReport(fixturePath('missing-v1.toml'), 'explicit', OK_ENV);
+    expect(report.provider.name).toBe('selfhosted');
+    const bare = parseToml('model = "gpt-6.2-sol"\n');
+    expect(tomlString(bare, 'model_provider').value).toBeNull();
+  });
+});
+
+describe('where the config path comes from', () => {
+  it('prefers --config over everything else', () => {
+    const resolved = resolveDoctorConfigPath('tests/fixtures/doctor/ok.toml', { CODEX_HOME: '/ignored' }, '/home/somebody');
+    expect(resolved.source).toBe('explicit');
+    expect(resolved.path.endsWith('ok.toml')).toBe(true);
+  });
+
+  it('uses $CODEX_HOME when no path was given', () => {
+    const resolved = resolveDoctorConfigPath(undefined, { CODEX_HOME: '/tmp/codex-home' }, '/home/somebody');
+    expect(resolved.source).toBe('codex-home');
+    expect(resolved.path.replace(/\\/g, '/')).toContain('/tmp/codex-home/config.toml');
+  });
+
+  it('falls back to the documented default location', () => {
+    const resolved = resolveDoctorConfigPath(undefined, {}, '/home/somebody');
+    expect(resolved.source).toBe('default');
+    expect(resolved.path.replace(/\\/g, '/').endsWith('/home/somebody/.codex/config.toml')).toBe(true);
+  });
+});
+
+describe('the command through the real CLI', () => {
+  const run = (args: string[]): { code: number; stdout: string; stderr: string } => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', CLI, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, CODEX_DOCTOR_OK_KEY: SENTINEL_KEY },
+      timeout: 60_000,
+    });
+    return { code: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  };
+
+  it('prints the composed request URL and exits 0 for a correct config', () => {
+    const result = run(['doctor', '--config', 'tests/fixtures/doctor/ok.toml']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('request URL the Codex CLI composes from this base_url');
+    expect(result.stdout).toContain('https://gateway.example.test/v1/responses');
+    expect(result.stdout).toContain('problems: none');
+    expect(result.stdout).not.toContain(SENTINEL_KEY);
+  });
+
+  it('exits 2 when the file cannot be parsed, and 1 when it parses but is wrong', () => {
+    expect(run(['doctor', '--config', 'tests/fixtures/doctor/bad-toml.toml']).code).toBe(2);
+    expect(run(['doctor', '--config', 'tests/fixtures/doctor/double-v1.toml']).code).toBe(1);
+  });
+
+  it('reaches no network: the doctor module contains no request machinery', () => {
+    const source = readFileSync(fileURLToPath(new URL('../src/doctor/index.ts', import.meta.url)), 'utf8');
+    const toml = readFileSync(fileURLToPath(new URL('../src/doctor/toml.ts', import.meta.url)), 'utf8');
+    expect(/fetch\(|http\.request|https\.request|node:http|node:https|node:net/.test(source + toml)).toBe(false);
+  });
+});
