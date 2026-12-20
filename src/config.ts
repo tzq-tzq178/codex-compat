@@ -106,9 +106,11 @@ export interface KeyResolution {
 /**
  * Resolve the key strictly from the environment.
  *
- * Order: `--api-key-env <NAME>` (if given), then CODEX_COMPAT_API_KEY, then
- * OPENAI_API_KEY. An empty string counts as "not set" so a stray
- * `export OPENAI_API_KEY=` in a shell profile does not produce a confusing 401.
+ * `--api-key-env <NAME>` (if given) reads that variable and only that one: a
+ * name that is unset (or empty) is a refusal, not a fallback to another name.
+ * Without it the candidates are CODEX_COMPAT_API_KEY, then OPENAI_API_KEY. An
+ * empty string counts as "not set" so a stray `export OPENAI_API_KEY=` in a
+ * shell profile does not produce a confusing 401.
  */
 export function resolveApiKey(envSource: NodeJS.ProcessEnv, explicitEnvName?: string): KeyResolution {
   const considered: string[] = [];

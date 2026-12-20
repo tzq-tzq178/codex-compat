@@ -29,16 +29,26 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 
 第二条命令就是全部产品：一个地址、一个密钥、一行判定、一份报告。
 
-**你会看到什么** —— stderr 上一行，加一份可归档的报告：
+**你会看到什么** —— 一份可归档的报告，加一行 `--quiet` 时的判定：
 
 ```text
-codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests) · PARTIAL
+codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests)
 ```
+
+默认的终端运行把整份报告打到 `stdout`（横幅、各场景进度、判定、请求预算），`stderr` 只放 `note:` 行（哪个假端点
+在监听、以什么模式）。`--quiet` 保留判定行、压掉其余：终端模式下它走 `stdout`；当 `--format json` 要求 `stdout`
+只放 JSON 文档时，它走 `stderr`。上面这行是一次完整 mock 通过的原样输出。
 
 这一行要分三句读。`RESPONSES-COMPATIBLE` 是本次运行的证据支撑到的档位（阶梯共四级，报告永远写明为什么停在这一级，见下文「四级判定」）；
 `51/67` 说的是本次运行覆盖了多少被断言的表面，不是分数；`7/8 requests` 的分母是本次运行的**请求预算**（`--max-requests`，默认 8）——
 分母是「这次允许发多少」，所以分子小了只说明它更早停下，报告会写明原因。`PARTIAL` 标记「没测全」：`--only`、某个场景没跑、
-本该判定的关键断言没判成；部分运行照样回答某个具体问题，只是永远不当成完整通过来呈现。
+本该判定的关键断言没判成；它接在同一行末尾，并且这次运行以 `2` 退出——比如这次 `--only a` 的通过：
+
+```text
+codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
+```
+
+部分运行照样回答某个具体问题，只是永远不当成完整通过来呈现。
 
 **缺 Key 或 Key 为空是拒跑，不是警告**：exit `2`、一个请求都不发、不打判定——回环目标也不例外，因为没有凭据的运行只能
 测出网关怎么拒绝一个空 Key。只有 `--mock` 和 `doctor` 两个例外（见下文「退出码」）。
@@ -141,8 +151,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
 这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 31 个条目，打包约 489 kB、解包约 1.76 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
-会打印当前值，2026-12-19 打的是 `32 entries, 559449 bytes packed, 2069193 bytes unpacked`；其中大半是
+一共 36 个条目，打包约 674 kB、解包约 2.39 MB（精确字节随任一发布页面改动而变，`npm run check:pack`
+会打印当前值，2026-12-21 打的是 `36 entries, 690214 bytes packed, 2510578 bytes unpacked`；其中大半是
 source map —— 故意保留：一个诊断工具的结论本该可审计）。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
@@ -166,8 +176,9 @@ source map —— 故意保留：一个诊断工具的结论本该可审计）�
 --out <dir> --out-base <name>   把非终端格式写进目录（不给 --out 时终端格式与机读格式都打到 stdout）
 ```
 
-stdout 只放报告：场景进度、`note:` 行和 `--quiet` 的汇总行走 stderr，所以 `check --format json | jq` 拿到的是
-一份完整 JSON 文档。`--quiet` 只压掉终端渲染，不会把你要的 JSON 文档一起吞掉。
+stdout 只放报告：场景进度与 `note:` 行走 stderr，所以 `check --format json | jq` 拿到的是
+一份完整 JSON 文档。`--quiet` 的汇总行同守这条规矩：终端模式走 `stdout`；当 `--format json` 且没有别的格式、
+`stdout` 归 JSON 文档时，它走 `stderr`。`--quiet` 只压掉终端渲染，不会把你要的 JSON 文档一起吞掉。
 
 其余子命令：`codex-smoke`（探测并驱动一次真实 CLI 会话）、`mock`（手动起假端点）、`fixes`（列出全部修复建议）。
 
@@ -237,7 +248,8 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 ## 安全姿态
 
-- **密钥不进 argv**：只从 `CODEX_COMPAT_API_KEY` → `OPENAI_API_KEY` → `--api-key-env` 指定的变量读取；
+- **密钥不进 argv**：`--api-key-env <NAME>` 只读该变量、只读这一个——写了个没设置的变量名是拒跑，不会回退到别的名字。
+  不给它时读 `CODEX_COMPAT_API_KEY` → `OPENAI_API_KEY`；
   命令行里出现疑似密钥字面量时直接拒绝运行。报告里只记录用了哪个变量名。
 - **公网/私网端点必须显式放行**：公网缺 `--allow-remote`、非 loopback 私网缺 `--allow-private`，在发第一个请求**之前**
   就以退出码 2 停下；loopback 与 `*.localhost` 不需要。工具只做分类，从不做探测发现——这一点是双向的，每份报告都会写明：
@@ -348,7 +360,7 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（17 个文件）
+├── tests/          vitest 全量测试（57 个文件、554 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本

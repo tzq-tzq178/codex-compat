@@ -33,19 +33,30 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 
 The second command is the whole product: one address, one key, one verdict line, one report.
 
-**What you get back** — one line on `stderr`, and a report you can archive:
+**What you get back** — a report you can archive, and the verdict as one line when you ask for it with `--quiet`:
 
 ```text
-codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests) · PARTIAL
+codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests)
 ```
+
+The default terminal run prints the whole report on `stdout` — banner, per-scenario progress, the verdict, the
+request budget — and `stderr` carries the `note:` lines (which fake endpoint is listening, and in which mode).
+`--quiet` keeps the verdict line and suppresses the rest: it goes to `stdout` in terminal mode, and to `stderr`
+when `--format json` asks for a document on `stdout`. The line above is a complete mock pass, verbatim.
 
 Read it as three separate statements. `RESPONSES-COMPATIBLE` is the rung the evidence in this run supports — the
 ladder has four rungs and the report always says why it stopped where it stopped ([below](#the-verdict)). `51/67`
 is how much of the graded surface the run spoke about, not a grade. `7/8 requests` is the run's **request budget**
 (`--max-requests`, default 8): the denominator is what the run was allowed to send, so a smaller numerator means
 it stopped earlier and the report says why. `PARTIAL` marks a run that did not measure the whole surface —
-`--only`, a scenario that did not run, a critical check it was meant to grade and could not; a partial run still
-answers a question, it is just never presented as a complete pass.
+`--only`, a scenario that did not run, a critical check it was meant to grade and could not; it is appended to the
+same line and the run exits `2`, as in this `--only a` pass:
+
+```text
+codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
+```
+
+a partial run still answers a question, it is just never presented as a complete pass.
 
 A **missing or empty key is a refusal, not a warning**: the run exits `2`, sends no request and prints no verdict —
 loopback included, because a run without a credential would only measure the gateway's rejection of an empty one.
@@ -201,9 +212,9 @@ queue. The evidence a reader sees is therefore the defect under test, not that p
 to match.
 
 Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 32 entries, about 526 kB packed and 1.90 MB unpacked at the time of
+`docs/*.md` and the root documents — 36 entries, about 674 kB packed and 2.39 MB unpacked at the time of
 writing (the exact bytes move whenever a shipped page changes; `npm run check:pack` prints the current
-figures; as of 2026-12-19 it printed `32 entries, 559449 bytes packed, 2069193 bytes unpacked`), source maps included
+figures; as of 2026-12-21 it printed `36 entries, 690214 bytes packed, 2510578 bytes unpacked`), source maps included
 (they are most of that size, and a diagnostic tool's findings should stay auditable). A
 `--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
 is documented in [docs/how-it-works.md](docs/how-it-works.md).
@@ -274,9 +285,10 @@ directory's basename.
 
 `--format terminal` (default) prints to stdout, and the machine-readable formats (`md`, `html`, `json`) are
 written into `--out <dir>` when that is given and printed to stdout when it is not. stdout carries the report
-and nothing else: scenario progress, `note:` lines and the `--quiet` summary go to stderr, so
-`check --format json | jq` parses one document. (With `--quiet`, only the terminal rendering is suppressed —
-a requested JSON document is still printed.)
+and nothing else: scenario progress and `note:` lines go to stderr, so `check --format json | jq` parses one
+document. The `--quiet` summary follows that same rule — `stdout` in terminal mode, `stderr` when the run is
+JSON-only (`--format json` and no other format), because there `stdout` belongs to the document. (With
+`--quiet`, only the terminal rendering is suppressed — a requested JSON document is still printed.)
 The JSON document is the complete report and the other renderers work *from* it, so an archived JSON report can
 be re-rendered later without rerunning anything.
 
@@ -427,9 +439,10 @@ placeholder cannot reach the registry even if CI is skipped.
 
 ## Security posture
 
-- **The key never arrives in `argv`.** It is read from `CODEX_COMPAT_API_KEY`, then `OPENAI_API_KEY`, or from
-  the variable named by `--api-key-env`. The CLI refuses to run if a literal key appears on the command line,
-  and the report records only *which* variable was used.
+- **The key never arrives in `argv`.** `--api-key-env <NAME>` reads that variable and only that variable —
+  naming one that is unset is a refusal, not a fallback to another name. Without it, the run reads
+  `CODEX_COMPAT_API_KEY`, then `OPENAI_API_KEY`. The CLI refuses to run if a literal key appears on the command
+  line, and the report records only *which* variable was used.
 - **Public and private endpoints need an explicit opt-in.** A public host without `--allow-remote`, or a
   non-loopback private host without `--allow-private`, stops the run with exit code 2 before the first request.
   Loopback and `*.localhost` need neither. The tool classifies; it never discovers — which cuts both ways, and
@@ -595,7 +608,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (23 files)
+├── tests/          the vitest suite (57 files, 554 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

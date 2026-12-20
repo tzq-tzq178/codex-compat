@@ -307,7 +307,11 @@ export interface FixRecommendation {
    */
   layer?: FixLayer;
   /**
-   * The facts that make this recommendation worth printing (0.2).
+   * Which connection-layer facts produced this entry (0.2).
+   *
+   * Bookkeeping, not report content: no renderer serializes this field. The report shows `triggeredBy`
+   * instead — the protocol entries populate it, the connection entries leave it empty and therefore print
+   * `triggered by: —` — and `codex-compat fixes` is the only surface that prints these fact names.
    *
    * Declared as plain strings so `types.ts` stays free of an import cycle with
    * `verdict.ts`; the values are `HttpFactKind`s, and they are type-checked where
