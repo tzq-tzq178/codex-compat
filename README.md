@@ -90,8 +90,18 @@ compatibility certification.
 stills from the same build: [the terminal report](docs/assets/terminal-report.png) and [the rendered HTML
 report](docs/assets/html-report.png), which is the one that shows the red and green table.*
 
-*The GUI walkthrough and its screenshots are the next publish's work; this GIF stays at `0.1.0` until they
-exist, rather than being replaced by a mock-up of a screen nobody has run yet.*
+![the GUI first flow: an address, a key and a model](docs/assets/gui-first-flow.png)
+
+*The GUI's first flow, captured from `npm run gui` on this checkout (2026-12-21): three fields, one button,
+everything else folded into the advanced options. Captured from the real page; the header line that prints
+this machine's checkout path was replaced with a placeholder in the image.*
+
+![the result page of a demo run](docs/assets/gui-result.png)
+
+*The result page of a demo (`--mock`) run: the top-level conclusion, what it rests on, what it cannot
+prove, the untested list, and the config handover panel. It is a demo run, so the panel says that no config
+can be handed to Codex instead of inventing one. A run against a real endpoint that reaches
+`RESPONSES-COMPATIBLE` adds the snippet and a copy button.*
 
 ## The verdict
 

@@ -73,7 +73,13 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 `fail-no-tools`。同一构建产出的两张静图：[终端报告](docs/assets/terminal-report.png) 和
 [渲染后的 HTML 报告](docs/assets/html-report.png)（红绿表格在这张里）。*
 
-*GUI 首次流程与它的截图是下一次发布的工作；在那些图真正录出来之前，这里保留 `0.1.0` 的 GIF，不用一张"没人跑过的界面"效果图顶替。*
+![GUI 首次流程：地址、Key、模型三件事](docs/assets/gui-first-flow.png)
+
+*GUI 首屏，2026-12-21 由本检出上的 `npm run gui` 真实渲染截取：三个字段、一个主按钮，其余收进「高级选项」。图里页眉那行本机检出路径已替换成占位文字。*
+
+![一次演示运行的结果页](docs/assets/gui-result.png)
+
+*一次演示（`--mock`）运行的结果页：顶层结论、结论的依据与上限、没验证的部分、未测试清单，以及「Codex 配置」交接面板。因为这是演示运行，面板明说没有可写进配置的真实地址，而不是编一个。真实端点跑到 `RESPONSES-COMPATIBLE` 的运行会多出配置片段与复制按钮。*
 
 英文主文档见 [README.md](README.md)。
 
