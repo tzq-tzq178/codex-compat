@@ -10,26 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. None of the items below may be claimed as shipped until they appear in a
 released version with evidence in the repository.
 
-### `doctor` and the real-world validation note (in the tree after `0.1.6`, unreleased)
-
-- **Added `codex-compat doctor`**: the offline counterpart to `check`. It reads a Codex CLI config
-  (`~/.codex/config.toml`, `$CODEX_HOME/config.toml`, or `--config <path>`), prints the provider, the `base_url`,
-  the request URL the CLI composes from that base URL, the `wire_api`, and whether the variable named by `env_key`
-  exists and is non-empty — its value is never printed, stored or sent — sending **no request**, needing
-  **no network**. It reports the patterns that
-  still look like a working config: `/v1` doubled (`…/v1/v1`) or missing, a `base_url` that already ends in
-  `/responses` (the CLI appends its own), plain `http` to a host that is not this machine, and a `wire_api` that is
-  not `responses`. Exit codes: `0` no configuration problem, `1` configuration problems found, `2` the file is
-  missing or cannot be parsed. Its TOML reader is in-tree (`src/doctor/toml.ts`) — no dependency was added.
-- **README, both languages**: an *Early real-world validation* section next to *Tested endpoints*. It records that
-  the ~35 screened providers were a self-selected sample rather than a representative market survey, and that the
-  one-gateway end-to-end Codex CLI run shows a working integration path for the tested gateway and setup — not
-  broad provider compatibility, multi-gateway coverage or universal compatibility across models and configurations.
-  No verdict wording was changed.
-- Tests: `tests/doctor.test.ts` over seven fixture classes in `tests/fixtures/doctor/` (`ok`, `double-v1`,
-  `missing-v1`, `duplicated-responses`, `plain-http`, `missing-base-url`, `bad-toml`), including one case that
-  asserts a sentinel key value never reaches the report or the printed text.
-
 ### Stage 1 of the local GUI in the tree after `0.1.6` (unreleased)
 
 - **`gui/d03/` renders a committed verdict report as a page a reviewer can read.** It is a view over the
@@ -174,6 +154,91 @@ keeping their own progress are two pages that will disagree.
 - **Redaction is quoted, not recomputed.** The endpoint display, class and notes come from the report's own already-redacted fields; `protocolCeiling` and `evidenceCeiling` are printed as levels, with no subtraction, percentage or invented composite grade.
 - **A report that outlived its record is shown, not hidden.** A report directory without `run.json` is listed with its report facts and a note that the run's configuration and end state cannot be checked.
 - **The deferred capabilities are named.** Search, tags, bulk actions and filtering are stated as not delivered in the first version, and the page contains no such control.
+
+## [0.1.7] — 2026-12-21
+
+Release round: the offline `doctor` command, and the execution facts a run produces carried from the wire into the verdict and into all four channels. A rejected credential withdraws the verdict instead of publishing a rung, and a body read that died mid-stream reports the bytes it carried instead of looking like a complete empty body.
+
+### `doctor` and the real-world validation note in `0.1.7`
+
+- **Added `codex-compat doctor`**: the offline counterpart to `check`. It reads a Codex CLI config
+  (`~/.codex/config.toml`, `$CODEX_HOME/config.toml`, or `--config <path>`), prints the provider, the `base_url`,
+  the request URL the CLI composes from that base URL, the `wire_api`, and whether the variable named by `env_key`
+  exists and is non-empty — its value is never printed, stored or sent — sending **no request**, needing
+  **no network**. It reports the patterns that
+  still look like a working config: `/v1` doubled (`…/v1/v1`) or missing, a `base_url` that already ends in
+  `/responses` (the CLI appends its own), plain `http` to a host that is not this machine, and a `wire_api` that is
+  not `responses`. Exit codes: `0` no configuration problem, `1` configuration problems found, `2` the file is
+  missing or cannot be parsed. Its TOML reader is in-tree (`src/doctor/toml.ts`) — no dependency was added.
+- **README, both languages**: an *Early real-world validation* section next to *Tested endpoints*. It records that
+  the ~35 screened providers were a self-selected sample rather than a representative market survey, and that the
+  one-gateway end-to-end Codex CLI run shows a working integration path for the tested gateway and setup — not
+  broad provider compatibility, multi-gateway coverage or universal compatibility across models and configurations.
+  No verdict wording was changed.
+- Tests: `tests/doctor.test.ts` over seven fixture classes in `tests/fixtures/doctor/` (`ok`, `double-v1`,
+  `missing-v1`, `duplicated-responses`, `plain-http`, `missing-base-url`, `bad-toml`), including one case that
+  asserts a sentinel key value never reaches the report or the printed text.
+
+### Execution facts in `0.1.7`
+
+- **One fact chain from the runner to the verdict.** A failed request carries its HTTP status, its
+  `RunnerError.kind`, the response stage and the capture through one structure instead of re-deriving them from
+  prose. A 2xx that ends in a transport error keeps its status instead of losing it, a refused redirect keeps its
+  `3xx` and records the hop, a redirect drain is bounded by `maxResponseBytes` and no longer swallows a stall, and
+  one deadline covers the whole chain instead of being reset per hop.
+- **Headlines follow the structured facts.** The classifier reads the status and level of the failing rows
+  instead of a hand-maintained id list and a regex over the `actual` text; auth, rate-limit, server, no-response,
+  read-failure, request-refused and no-record each get their own headline, and "no response at all" stays
+  distinguishable from a response that arrived empty. Regression: `tests/http-facts.test.ts`.
+- **A refused credential withdraws the whole verdict.** `Verdict.finalState` (`adjudicated` / `refused`) and
+  `refusal` travel in the JSON report; the terminal prints `NO VERDICT` and the run exits 2. The ceilings, the
+  completeness note, the per-row `fixId` and the fixes section are withheld in all four channels, so `NOT-READY`
+  can no longer be read out of a document the terminal called `NO VERDICT`, and the recommendation list is empty.
+  One definition (`src/report/refusal.ts`) decides the refused state for the four renderers instead of each
+  testing `finalState`. A 5xx is classified at the entrance — before the expected-status comparison — as an
+  operational failure carrying the redacted upstream summary, with the two route hints withheld.
+- **The budget fact is a field, not prose.** `Verdict.budgetExhausted` is serialized, so a run that stopped
+  itself is readable without parsing the `reasons` text; a budget stop met inside scenario `d` is re-thrown and
+  reported by the run instead of being written down as "this gateway cannot continue", the rows written before
+  the stop survive, and the remaining legs are skipped.
+- **`responseBodyBytes` and `responseBodyIncomplete` reach all four channels.** The pair is written together on
+  every row a scenario produced from a capture, rendered as `64 bytes (incomplete) in 48ms` in the terminal,
+  Markdown and HTML reports and as two structured fields in JSON, and emitted as an explicit `false` on a
+  complete body — so "read, and it finished" stays readable next to "nobody recorded a body". A response that
+  arrived complete and empty and a read that died before the first byte are no longer the same document.
+- **The redirect drain keeps what the dead read carried.** The drain and the graded path share one function
+  (`absorbFailedBodyRead`) instead of two copies that had already drifted, so a hop that answered 64 bytes and
+  then dropped the socket no longer reports `0 bytes`. A failure that never reached a complete response marks the
+  read short there too, while `httpStatus` stays absent on those rows — which is what keeps "no response arrived"
+  separate from "a response arrived empty".
+- **Every row a leg produced carries that leg's facts (O-A).** The three continuation legs used to tag their
+  rows where the headers arrive, before `statusGate` wrote the one row that carries `D-HTTP-STATUS`, so the status
+  row was the only row without them. The facts are now applied once the leg has finished, and a followed redirect
+  reports `responseBodyIncomplete: false` instead of looking unread.
+- **An override's facts are copied, not dropped (R1).** `resolve()` accepted `responseBodyBytes` and
+  `responseBodyIncomplete` from an override and discarded them, so scenario `d`'s failed-request row reached the
+  report with neither. Regression: `tests/continuation-transport-facts.test.ts`.
+- **A run restricted with `--only d` that passes every selected check no longer reports `NOT-READY`.** It
+  reports `RESPONSES-COMPATIBLE` with exit 2, `incomplete`, and reasons that name the partial coverage — a
+  restricted run is not a failed run, and it is not a complete pass either.
+- **One refused continuation leg is a warning, not a failure.** The two continuation legs are alternative paths,
+  so a single refused leg is a warning while `D-AT-LEAST-ONE-CONTINUATION` keeps the critical weight; the
+  registry, [`docs/assertion-policy.md`](docs/assertion-policy.md), both READMEs and the pinned tests move with
+  it. `--dry-run` plans without a key and prints the URL it would call.
+- **The suite brings its own variables.** The transport-failure case sets `CODEX_COMPAT_TRANSPORT_KEY` before the
+  child server is spawned, so `npm run verify` no longer depends on a variable the machine happened to have left
+  unset.
+
+### Known limitations in `0.1.7`
+
+- **O1, the local GUI tests' snapshot race, is not fixed.** `tests/gui-run.test.ts` and
+  `tests/gui-runs-history.test.ts` can disagree about a seeded run record; it is intermittent and passes on a
+  clean re-run. Registered, not claimed as fixed.
+- **`previous_response_id` keeps its critical reading.** No wording or weight changed in this round.
+- **New-user test findings carried to the next version, not claimed as fixed here:** DB-002 (a loopback run
+  without a key still sends a request), DB-003 (the exit code and quiet mode carry no `PARTIAL` marker), DB-005
+  (the route advice after a connection failure is misleading). All three were observed against `0.1.6`; the
+  absence of the `doctor` command (DB-001) is answered by this round, the other three are re-measured next round.
 
 ## [0.1.6] — 2026-12-20
 
