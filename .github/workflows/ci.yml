@@ -103,7 +103,10 @@ jobs:
       # Every refusal path is a parameter error, so it must be exit 2 and it must
       # happen before the first request. `--base-url http://10.0.0.1:8000
       # --allow-remote` is the sharp one: the policy refuses the private target
-      # without --allow-private, and nothing is dialled.
+      # without --allow-private, and nothing is dialled. That case needs a
+      # credential of its own — with no key the run is refused by the credential
+      # guard first, which hides the private-network policy this step exists to
+      # exercise.
       - name: refusal paths must exit 2 without touching the network
         run: |
           failed=0
@@ -118,7 +121,13 @@ jobs:
           }
           expect2 --api-key sk-test-not-real --mock pass
           expect2 --mock nope
+          # Dummy credential for CI acceptance only, the same one the --api-key case
+          # above uses: it never leaves this machine, and it is what keeps the
+          # refusal below on the private-network policy rather than the credential
+          # guard.
+          export CODEX_COMPAT_API_KEY=sk-test-not-real
           expect2 --base-url http://10.0.0.1:8000 --allow-remote
+          unset CODEX_COMPAT_API_KEY
           exit "$failed"
 
       - name: an incomplete run exits 2 and says so in the report
