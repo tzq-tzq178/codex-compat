@@ -62,6 +62,14 @@ export interface D01ConfigInput {
   idleTimeoutMs?: number | null;
   maxResponseBytes?: number | null;
   minLevel?: string | null;
+  /**
+   * P0-1: the operator's explicit consent to send real requests. It is required for every real
+   * run, whatever the address class, because a clickable button must never be the whole
+   * authorisation for traffic leaving the machine.
+   */
+  consent?: boolean | null;
+  /** P0-7: a manual override for the model select, for endpoints whose list is unreachable. */
+  modelManual?: string | null;
   allowPrivate?: boolean;
   allowRemote?: boolean;
   /**
@@ -108,6 +116,11 @@ export interface D01View {
   confirmField: string;
   choices: D01ScenarioChoice[];
   selectionNote: string;
+  /**
+   * P0-2: which advanced fields differ from the defaults, so the collapsed section carries a
+   * visible marker and "I changed something" is never invisible after the form is folded away.
+   */
+  advancedNote: string;
   ready: boolean;
   blockers: string[];
 }
@@ -161,6 +174,15 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * P0-2: a limit the operator typed has to reach the command line. The CLI flags take strings, so
+ * a value that is present but not a finite number is left out rather than rendered as "NaN".
+ */
+function digitsOrNull(value: unknown): string | null {
+  const parsed = numberOrNull(value);
+  return parsed === null ? null : String(parsed);
+}
+
 function limitRow(key: string, label: string, value: number | null, fallback: number, ceiling: number): D01Row {
   if (value === null) {
     return { key, label, value: `${fallback}（默认）`, state: 'ok', note: `执行侧上限 ${ceiling}` };
@@ -183,7 +205,9 @@ function urlDecisionFor(baseUrl: string, allowPrivate: boolean, allowRemote: boo
   try {
     const decision = evaluateUrlPolicy(baseUrl, { allowPrivate, allowRemote });
     const isPrivate = decision.class === 'private-network';
-    const confirmFlag = isPrivate ? '--allow-private' : '--allow-remote';
+    // Loopback needs no flag at all: neither branch of the consent maps onto it, and saying
+    // `--allow-remote` for a local address would be a lie about what the flag does.
+    const confirmFlag = isPrivate ? '--allow-private' : decision.class === 'public' ? '--allow-remote' : '';
     return {
       label: endpointTypeLabel(decision.class),
       note: decision.notes.join('；') === '' ? '地址分类结论见网址策略' : decision.notes.join('；'),
@@ -212,7 +236,10 @@ export function buildD01View(input: D01ConfigInput): D01View {
   const rows: D01Row[] = [];
   const args: string[] = ['check'];
 
-  const model = text(input.model) ?? DEFAULT_MODEL;
+  // P0-7: the select carries the fetched list; the manual field wins when it is filled in, so an
+  // endpoint whose list cannot be fetched stays testable without javascript.
+  const modelManual = text(input.modelManual);
+  const model = modelManual ?? text(input.model) ?? DEFAULT_MODEL;
   const apiKeyEnv = text(input.apiKeyEnv);
   const baseUrl = text(input.baseUrl);
   const mockScenario = text(input.mockScenario) ?? 'pass';
@@ -267,8 +294,11 @@ export function buildD01View(input: D01ConfigInput): D01View {
       const decision = urlDecisionFor(baseUrl, input.allowPrivate === true, input.allowRemote === true);
       endpointLabel = decision.label;
       endpointNote = decision.note;
-      requiresConfirmation = decision.requiresConfirmation;
-      confirmField = decision.confirmField;
+      // P0-1: every real run carries a consent checkbox, not only the classes the CLI gates.
+      // The page's own rule is the stricter one: no consent, no start button.
+      requiresConfirmation = true;
+      confirmField = 'consent';
+      const consent = input.consent === true;
       rows.push({
         key: 'base-url',
         label: '端点 base-url',
@@ -284,7 +314,10 @@ export function buildD01View(input: D01ConfigInput): D01View {
         note: '归属只按地址分类，不从 URL 名称推断服务方；无法分类时结论等级不提升',
       });
       if (decision.requiresConfirmation) {
-        blockers.push(`该端点需要显式确认：加上 ${decision.confirmFlag}`);
+        blockers.push(`该端点需要显式确认：勾选下面的确认框（等价于 CLI 参数 ${decision.confirmFlag}）`);
+      }
+      if (!consent) {
+        blockers.push('真实检测需要显式确认：勾选「我确认这个端点是我有权测试的」后才可启动');
       }
       if (!decision.classified) {
         // A clicked start button is what the first flow offers, so an address that cannot be
@@ -305,10 +338,14 @@ export function buildD01View(input: D01ConfigInput): D01View {
   ];
   const modelLookupState: D01View['modelLookupState'] =
     input.modelLookup?.state === 'ok' ? 'ok' : input.modelLookup?.state === 'failed' ? 'failed' : 'not-run';
+  // P0-4: all three outcomes say something. A silent success reads as "no models offered", and a
+  // silent "not run yet" reads as a failure the page is hiding.
   const modelLookupNote =
-    modelLookupState === 'failed'
-      ? `未能自动获取模型列表：${modelLookupReason(input.modelLookup)}。可以手动填写模型名，检测照常进行。`
-      : null;
+    modelLookupState === 'ok'
+      ? `已从 ${baseUrl ?? '端点'}/v1/models 获取 ${modelOptions.length} 个模型：从下拉里选一个，或手动填写。`
+      : modelLookupState === 'failed'
+        ? `未能自动获取模型列表：${modelLookupReason(input.modelLookup)}。可以手动填写模型名，检测照常进行。`
+        : '尚未查询模型列表：填好地址后（真实检测）会自动查询一次；也可以直接手动填写模型名。';
 
   rows.push({
     key: 'model',
@@ -393,7 +430,9 @@ export function buildD01View(input: D01ConfigInput): D01View {
   const selectionNote =
     selection.length === 0
       ? '未勾选任何场景时运行全部五个场景；D02 的进度分母以本次实际选择为准'
-      : `本次选择 ${selection.length} 个场景：${selection.join('、')}；D02 的进度分母以此为准`;
+      : selection.length === 1
+        ? `本次选择 1 个场景：${selection.join('、')}；执行侧的 --only 只跑这一个（这是受限运行，退出码仍按受限口径）。`
+        : `本次选择 ${selection.length} 个场景：${selection.join('、')}；但执行侧的 --only 一次只能限定一个场景，所以这次仍会跑全部五个——进度页的分母按全部五个显示，不按勾选项显示。`;
 
   rows.push(limitRow('max-requests', '请求预算 --max-requests', numberOrNull(input.maxRequests), DEFAULT_LIMITS.maxRequests, ABSOLUTE_LIMITS.maxRequests));
   rows.push(limitRow('timeout', '单次交换超时 --timeout (ms)', numberOrNull(input.timeoutMs), DEFAULT_LIMITS.timeoutMs, ABSOLUTE_LIMITS.timeoutMs));
@@ -426,6 +465,23 @@ export function buildD01View(input: D01ConfigInput): D01View {
     args.push('--min-level', minLevel);
   }
 
+  // P0-2: the advanced fields reach the process, or the folded section is decoration. `--only`
+  // takes exactly one scenario, so a single choice is expressed on the command line and a wider
+  // one is reported in `selectionNote` instead of being silently dropped.
+  if (selection.length === 1) {
+    const only = selection[0];
+    if (only !== undefined) args.push('--only', only);
+  }
+  const advancedLimits: Array<[string, string | null]> = [
+    ['--max-requests', digitsOrNull(input.maxRequests)],
+    ['--timeout', digitsOrNull(input.timeoutMs)],
+    ['--idle-timeout', digitsOrNull(input.idleTimeoutMs)],
+    ['--max-response-bytes', digitsOrNull(input.maxResponseBytes)],
+  ];
+  for (const [flag, value] of advancedLimits) {
+    if (value !== null) args.push(flag, value);
+  }
+
   const outDir = text(input.outDir);
   if (outDir !== null) {
     args.push('--out', outDir);
@@ -435,13 +491,28 @@ export function buildD01View(input: D01ConfigInput): D01View {
   // on disk. The preview shows it, so the page and the run agree.
   args.push('--format', 'json,md,html');
 
+  // P0-2: the advanced fields are part of the same form as the first screen, so a change there is
+  // a change to *this* run. The marker names them, because a folded section is invisible and
+  // "quietly different from the defaults" is exactly how a run surprises its own operator.
+  const advanced: string[] = [];
+  if (numberOrNull(input.maxRequests) !== null) advanced.push(`请求预算=${String(input.maxRequests)}`);
+  if (numberOrNull(input.timeoutMs) !== null) advanced.push(`单次交换超时=${String(input.timeoutMs)}ms`);
+  if (numberOrNull(input.idleTimeoutMs) !== null) advanced.push(`空闲超时=${String(input.idleTimeoutMs)}ms`);
+  if (numberOrNull(input.maxResponseBytes) !== null) advanced.push(`响应体积上限=${String(input.maxResponseBytes)}`);
+  if (text(input.minLevel) !== null) advanced.push(`最低判定等级=${String(text(input.minLevel))}`);
+  if (text(input.apiKeyEnv) !== null) advanced.push('密钥引用');
+  if (selection.length > 0) advanced.push(`场景选择=${selection.join('、')}`);
+  if (mode === 'mock' && mockScenario !== 'pass') advanced.push(`模拟场景=${mockScenario}`);
+  const advancedNote =
+    advanced.length === 0 ? '高级选项全部是默认值（未改动）' : `已改动 ${advanced.length} 项：${advanced.join('；')}`;
+
   const ready = blockers.length === 0 && mode !== 'unset';
   const startLabel =
     mode === 'mock'
       ? '开始模拟检测（不外发请求）'
       : mode === 'real'
         ? '开始真实检测（会向所选端点发出请求）'
-        : '请先选择模式';
+        : '先选择检测方式（按钮已禁用）';
 
   return {
     mode,
@@ -462,6 +533,7 @@ export function buildD01View(input: D01ConfigInput): D01View {
     confirmField,
     choices,
     selectionNote,
+    advancedNote,
     ready,
     blockers,
   };

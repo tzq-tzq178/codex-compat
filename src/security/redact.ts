@@ -10,7 +10,34 @@
  * pattern-based second (for secrets that arrived inside a response body).
  */
 
+import { createHash } from 'node:crypto';
+
 export const PLACEHOLDER = '[REDACTED]';
+
+/** The pre-P0-8 host masking form, still exported for readers that check for it. */
+export const HOST_PLACEHOLDER = '[REDACTED-HOST]';
+
+/**
+ * P0-8 (D-02 方案甲): a registered host is masked into a form a reader can still recognise.
+ *
+ * `[REDACTED-HOST]` told a reader nothing: two reports of the same gateway could not be told
+ * apart, which is what made a redacted report unrecognisable. 方案甲 keeps the *shape* — a
+ * readable prefix, five hex characters derived from the full host (stable, so one host always
+ * masks to one value and two reports can be compared), and the remaining domain segments — while
+ * the host's own first label never appears. An IP literal has no domain to keep, so it becomes
+ * `ip-<hash>`.
+ */
+export function readableHost(host: string): string {
+  const hash = createHash('sha256').update(host.toLowerCase()).digest('hex').slice(0, 5);
+  const bracketed = host.startsWith('[');
+  const withoutPort = bracketed ? host : host.replace(/:\d+$/, '');
+  if (bracketed || /^\d{1,3}(\.\d{1,3}){3}$/.test(withoutPort) || withoutPort.includes(':')) {
+    return `ip-${hash}`;
+  }
+  const port = host.slice(withoutPort.length);
+  const tail = withoutPort.split('.').slice(1).join('.');
+  return tail === '' ? `endpoint-${hash}${port}` : `endpoint-${hash}.${tail}${port}`;
+}
 
 /** Header names whose values are always masked. */
 const SENSITIVE_HEADERS = new Set([
@@ -130,7 +157,7 @@ export class Redactor {
     for (const host of this.hosts) {
       const re = new RegExp(host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
       if (re.test(out)) {
-        out = out.replace(re, '[REDACTED-HOST]');
+        out = out.replace(re, () => readableHost(host));
         this.bump('host');
       }
     }
@@ -179,7 +206,7 @@ export class Redactor {
     for (const host of this.hosts) {
       const re = new RegExp(host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
       if (re.test(out)) {
-        out = out.replace(re, '[REDACTED-HOST]');
+        out = out.replace(re, () => readableHost(host));
         this.bump('host');
       }
     }

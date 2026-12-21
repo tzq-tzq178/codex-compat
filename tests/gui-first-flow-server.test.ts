@@ -66,6 +66,8 @@ async function waitForTerminal(runId: string, timeoutMs = 90_000): Promise<Recor
 /**
  * What a browser would submit from the rendered page: every input inside the first-flow form,
  * with the password box left out — a browser never fills it for the operator, the operator does.
+ * Radios and checkboxes are left out too: an unticked box is not submitted at all, and the P0
+ * rules are exactly about which boxes the operator ticked.
  */
 function firstFlowFields(html: string): Record<string, string> {
   const form = /<form method="post" action="\/run" id="firstFlow">([\s\S]*?)<\/form>/.exec(html);
@@ -74,6 +76,7 @@ function firstFlowFields(html: string): Record<string, string> {
   for (const tag of (form?.[1] ?? '').matchAll(/<input[^>]*>/g)) {
     const name = /name="([^"]+)"/.exec(tag[0])?.[1];
     if (name === undefined || name === 'apiKey') continue;
+    if (/\stype="(radio|checkbox)"/.test(tag[0])) continue;
     fields[name] = /value="([^"]*)"/.exec(tag[0])?.[1] ?? '';
   }
   return fields;
@@ -142,7 +145,13 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     const html = await page.text();
     const fields = firstFlowFields(html);
     expect(fields.runId ?? '').not.toBe('');
-    expect(fields.mode).toBe('real');
+    // P0-1: the page no longer carries a hidden mode, so a run cannot inherit "real" by omission.
+    // Neither radio is ticked, and the button a visitor would click is disabled until one is.
+    expect(html).toContain('name="mode" value="mock"');
+    expect(html).toContain('name="mode" value="real"');
+    expect(html).not.toMatch(/name="mode" value="real"[^>]*checked/);
+    expect(html).not.toMatch(/name="mode" value="mock"[^>]*checked/);
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
     // The click itself is under test, not the endpoint: run it offline.
     const started = await post('/run', { ...fields, mode: 'mock', mockScenario: 'pass', model: 'stub-model' });
     expect(started.status).toBe(303);
@@ -150,6 +159,32 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     expect(location.startsWith('/run/')).toBe(true);
     const record = await waitForTerminal(location.replace('/run/', ''));
     expect(record.state).toBe('completed');
+  });
+
+  it('offers the model as a select, with a manual field for endpoints whose list is unreachable', async () => {
+    const html = await (await fetch(`${base}/`)).text();
+
+    // P0-7: a dropdown, populated from the endpoint's own list.
+    expect(html).toMatch(/<select[^>]*id="model"/);
+    expect(html).toMatch(/<select[^>]*name="model"/);
+    // …and a way out when that list cannot be fetched at all — the endpoints that need the
+    // most help are exactly the ones whose model list is unavailable.
+    expect(html).toContain('name="modelManual"');
+    // P0-4: the live region that carries "the list did not load, and why".
+    expect(html).toContain('id="modelLookupLive"');
+  });
+
+  it('keeps the advanced options inside the same form as the first flow (P0-2)', async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const start = html.indexOf('id="firstFlow"');
+    const form = html.slice(start, html.indexOf('</form>', start));
+
+    // A separate form would post its own fields nowhere: the panel has to travel with the
+    // three fields it is meant to modify.
+    expect(form).toContain('name="maxRequests"');
+    expect(form).toContain('name="timeoutMs"');
+    expect(form).toContain('name="scenarios"');
+    expect(form).toContain('<details class="panel advanced">');
   });
 
   it('hands a typed key to the child process and keeps it out of every record', async () => {
@@ -161,7 +196,7 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
       baseUrl: stubUrl(),
       apiKey: TYPED_KEY,
       model: 'stub-model',
-      allowPrivate: '1',
+      consent: '1',
     });
     const previewed = (await preview.json()) as { args?: string[]; ready?: boolean };
     expect(previewed.ready).toBe(true);
@@ -214,13 +249,13 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     expect(policyBody.reasonClass).toBe('url-policy');
     expect(seen.length).toBe(before);
 
-    const refusedKey = await post('/api/models', { baseUrl: stubUrl(), allowPrivate: '1' });
+    const refusedKey = await post('/api/models', { baseUrl: stubUrl(), consent: '1' });
     const keyBody = (await refusedKey.json()) as { state: string; reasonClass: string };
     expect(keyBody.state).toBe('failed');
     expect(keyBody.reasonClass).toBe('no-key');
     expect(seen.length).toBe(before);
 
-    const answered = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, allowPrivate: '1' });
+    const answered = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, consent: '1' });
     const listed = (await answered.json()) as { state: string; models?: string[] };
     expect(listed.state).toBe('ok');
     expect(listed.models).toEqual(['m-one', 'm-two']);
@@ -230,7 +265,7 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
 
   it('sends nothing when the form cannot be run', async () => {
     const before = seen.length;
-    const noKey = await post('/run', { runId: 'ff03', mode: 'real', baseUrl: stubUrl(), model: 'stub-model', allowPrivate: '1' });
+    const noKey = await post('/run', { runId: 'ff03', mode: 'real', baseUrl: stubUrl(), model: 'stub-model', consent: '1' });
     expect(noKey.status).toBe(400);
     expect(await noKey.text()).toContain('尚不能启动');
 
@@ -239,6 +274,11 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
 
     const unconfirmed = await post('/run', { runId: 'ff05', mode: 'real', baseUrl: 'http://10.0.0.1:8000/v1', apiKey: TYPED_KEY, model: 'stub-model' });
     expect(unconfirmed.status).toBe(400);
+
+    // P0-1: consent is a rule about a real run, not about a class of address — so the same stub a
+    // confirmed run may contact is untouchable until the box is ticked.
+    const unconfirmedLoopback = await post('/run', { runId: 'ff06', mode: 'real', baseUrl: stubUrl(), apiKey: TYPED_KEY, model: 'stub-model' });
+    expect(unconfirmedLoopback.status).toBe(400);
 
     expect(seen.length).toBe(before);
   });

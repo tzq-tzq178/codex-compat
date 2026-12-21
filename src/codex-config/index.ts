@@ -55,13 +55,31 @@ function tomlString(value: string): string {
  * ends in `/responses` would produce `/responses/responses`. The doctor reports that shape as a
  * defect; here it is simply removed, and the removal is disclosed.
  */
-function configBaseUrl(baseUrl: string): { url: string; trimmedSlash: boolean; removedResponses: boolean } {
+function configBaseUrl(baseUrl: string): { url: string; trimmedSlash: boolean; removedResponses: boolean; addedVersion: boolean } {
   const trimmed = baseUrl.replace(/\/+$/, '');
   const withoutResponses = trimmed.replace(/\/responses$/i, '');
+  // Codex appends `/responses` to `base_url` itself, so the address has to include whatever comes
+  // before that segment. A gateway that speaks the Responses API under `/v1` — the shape this
+  // checker validates — must keep the `/v1`. An address with no path at all (`https://host`) would
+  // send Codex to `https://host/responses`, so the `/v1` segment is added and disclosed, the same
+  // way the `/responses` removal is.
+  let url = withoutResponses;
+  let addedVersion = false;
+  try {
+    const parsed = new URL(withoutResponses);
+    if (parsed.pathname === '' || parsed.pathname === '/') {
+      parsed.pathname = '/v1';
+      url = parsed.toString().replace(/\/+$/, '');
+      addedVersion = true;
+    }
+  } catch {
+    // Not a URL this module can take apart: the caller refuses it before reaching here.
+  }
   return {
-    url: withoutResponses,
+    url,
     trimmedSlash: trimmed !== baseUrl,
     removedResponses: withoutResponses !== trimmed,
+    addedVersion,
   };
 }
 
@@ -87,7 +105,7 @@ export function buildCodexConfig(input: CodexConfigInput): CodexConfigSnippet | 
   } catch {
     return null;
   }
-  const { url, trimmedSlash, removedResponses } = configBaseUrl(input.baseUrl);
+  const { url, trimmedSlash, removedResponses, addedVersion } = configBaseUrl(input.baseUrl);
   const envKey = input.keyEnv.trim() === '' ? 'CODEX_API_KEY' : input.keyEnv.trim();
 
   const lines = [
@@ -124,10 +142,15 @@ export function buildCodexConfig(input: CodexConfigInput): CodexConfigSnippet | 
       '注意：你填的地址以 /responses 结尾，而 Codex CLI 会自己接上 /responses，所以片段里的 base_url 已经去掉那一截。',
     );
   }
+  if (addedVersion) {
+    placement.push(
+      '注意：你填的地址里没有 /v1 这一段，而这类网关的 Responses 接口通常在 /v1/responses 下，所以片段里的 base_url 补上了 /v1；如果你的网关挂在别的路径，请把这一段改成实际路径。',
+    );
+  }
 
   const assumption =
     '假设：片段按 Codex CLI 的既有拼装规则写成（把 base_url 后面接 /responses）。' +
     '本页没有在你的 Codex 版本上实跑验证过这份配置，装好后请用 doctor 或一次真实运行复核。';
 
-  return { toml: lines.join('\n'), placement, assumption, normalised: removedResponses || trimmedSlash };
+  return { toml: lines.join('\n'), placement, assumption, normalised: removedResponses || trimmedSlash || addedVersion };
 }

@@ -179,16 +179,40 @@ function codexConfigFor(view, record) {
   return buildCodexConfig({ baseUrl, model, keyEnv, verdictLevel: level });
 }
 
+/**
+ * P0-1: the two CLI flags follow from the operator's consent plus the address class, so the page
+ * can never hand `--allow-private` to a run whose consent box was never ticked.
+ */
+function allowFlagsFor(baseUrl, consent) {
+  if (consent !== true || baseUrl === null) return { allowPrivate: false, allowRemote: false };
+  try {
+    const decision = evaluateUrlPolicy(baseUrl, { allowPrivate: true, allowRemote: true });
+    return {
+      allowPrivate: decision.class === 'private-network',
+      allowRemote: decision.class === 'public',
+    };
+  } catch {
+    // An address the policy cannot classify runs nowhere: the page reports the blocker instead.
+    return { allowPrivate: false, allowRemote: false };
+  }
+}
+
 /** One parse of a submitted form, used for both the preview and the run. */
 function parseForm(body) {
   const params = new URLSearchParams(body);
   const typedKey = textOr(params.get('apiKey'));
   const namedEnv = textOr(params.get('apiKeyEnv'));
+  const consent = params.get('consent') === 'on' || params.get('consent') === '1';
+  const baseUrl = textOr(params.get('baseUrl'));
+  const flags = allowFlagsFor(baseUrl, consent);
   return {
     runId: textOr(params.get('runId')) ?? randomUUID().slice(0, 8),
-    mode: textOr(params.get('mode')),
-    baseUrl: textOr(params.get('baseUrl')),
+    // The demo button lives inside the same form (P0-2), so it decides the mode on its own rather
+    // than relying on a hidden field the operator cannot see.
+    mode: params.get('demoRun') === '1' ? 'mock' : textOr(params.get('mode')),
+    baseUrl,
     model: textOr(params.get('model')),
+    modelManual: textOr(params.get('modelManual')),
     // A key typed into the page is handed to the child through this process's own
     // variable, so `apiKeyEnv` is a name in both routes and a value in neither.
     apiKeyEnv: typedKey !== null ? GUI_KEY_ENV : namedEnv,
@@ -203,8 +227,9 @@ function parseForm(body) {
     idleTimeoutMs: numberOr(params.get('idleTimeoutMs')),
     maxResponseBytes: numberOr(params.get('maxResponseBytes')),
     minLevel: textOr(params.get('minLevel')),
-    allowPrivate: params.get('allowPrivate') === 'on' || params.get('allowPrivate') === '1',
-    allowRemote: params.get('allowRemote') === 'on' || params.get('allowRemote') === '1',
+    consent,
+    allowPrivate: flags.allowPrivate,
+    allowRemote: flags.allowRemote,
   };
 }
 
@@ -242,6 +267,8 @@ function defaults() {
     idleTimeoutMs: null,
     maxResponseBytes: null,
     minLevel: null,
+    modelManual: null,
+    consent: false,
     allowPrivate: false,
     allowRemote: false,
   };
@@ -261,16 +288,16 @@ function renderD01(config, options = {}) {
       mode: config.mode ?? '',
       baseUrl: config.baseUrl ?? '',
       model: config.model ?? '',
+      modelManual: config.modelManual ?? '',
       apiKeyEnv: config.apiKeyEnv ?? '',
       scenarios: config.scenarios,
       mockScenario: config.mockScenario ?? 'pass',
       maxRequests: config.maxRequests === null ? '' : String(config.maxRequests),
-      timeout: config.timeoutMs === null ? '' : String(config.timeoutMs),
-      idleTimeout: config.idleTimeoutMs === null ? '' : String(config.idleTimeoutMs),
+      timeoutMs: config.timeoutMs === null ? '' : String(config.timeoutMs),
+      idleTimeoutMs: config.idleTimeoutMs === null ? '' : String(config.idleTimeoutMs),
       maxResponseBytes: config.maxResponseBytes === null ? '' : String(config.maxResponseBytes),
       minLevel: config.minLevel ?? '',
-      allowPrivate: config.allowPrivate === true,
-      allowRemote: config.allowRemote === true,
+      consent: config.consent === true,
     },
     runInFlight: options.runInFlight === true,
   });
@@ -390,6 +417,10 @@ function d01ConfigSnapshot(config) {
       maxResponseBytes: config.maxResponseBytes ?? null,
     },
     minLevel: config.minLevel ?? null,
+    // P0-1/P0-2: the record says whether the operator confirmed, and which model field the run
+    // actually used, so a later reader can tell a typed model from a picked one.
+    modelManual: config.modelManual ?? null,
+    consent: config.consent === true,
     allowPrivate: config.allowPrivate === true,
     allowRemote: config.allowRemote === true,
   };
@@ -616,14 +647,22 @@ function absorbReport(run) {
       skipped: typeof counters.skippedScenarios === 'number' ? counters.skippedScenarios : null,
     };
     const rows = Array.isArray(report.assertions) ? report.assertions : [];
+    const verdict = report.verdict ?? {};
+    const incomplete = verdict.incomplete === true;
     for (const id of run.selection) {
       const forScenario = rows.filter((row) => row.scenario === id);
-      run.scenarioStatus[id] = forScenario.length === 0 ? 'done' : forScenario.some((row) => row.status === 'fail') ? 'failed' : 'done';
+      // P0-5: an empty scenario is not a finished one. When the report itself says the run was cut
+      // short, a scenario with no assertion rows is exactly the scenario that never ran — calling
+      // it "done" is what made a cancelled run read as finished.
+      run.scenarioStatus[id] = forScenario.some((row) => row.status === 'fail')
+        ? 'failed'
+        : forScenario.length === 0 && incomplete
+          ? 'unfinished'
+          : 'done';
     }
     // A7 (second round): a real transport failure never reaches stderr — the CLI prints
     // `note: wrote …` there and records the cause in the report instead, so the cause is read
     // from the report (verdict + per-scenario skippedReason + failing assertion evidence).
-    const verdict = report.verdict ?? {};
     const reasons = [];
     for (const scenario of Array.isArray(report.scenarios) ? report.scenarios : []) {
       if (typeof scenario?.skippedReason === 'string' && scenario.skippedReason.trim() !== '') {
@@ -754,7 +793,9 @@ function spawnRun(run) {
       if (summary !== null) run.lastError = summary;
     }
     for (const id of run.selection) {
-      if (!run.scenarioStatus[id] || run.scenarioStatus[id] === 'running') run.scenarioStatus[id] = 'done';
+      // P0-5: the process is gone, so a scenario still marked running (or never marked at all —
+      // which means there was no report to absorb) was never measured. It is not "done".
+      if (!run.scenarioStatus[id] || run.scenarioStatus[id] === 'running') run.scenarioStatus[id] = 'unfinished';
     }
     if (run.stopRequestedAt !== null) {
       run.state = 'stopped';
@@ -971,7 +1012,7 @@ const server = createServer(async (request, response) => {
       // page is addressable: a reviewer can open the same prechecked state in a browser,
       // and the run that follows uses the config this page displayed.
       const query = url.searchParams;
-      const prefilled = ['mode', 'baseUrl', 'model', 'apiKeyEnv', 'mockScenario', 'minLevel', 'maxRequests', 'timeout', 'idleTimeout', 'maxResponseBytes', 'scenarios', 'allowPrivate', 'allowRemote', 'runId'].some((key) => query.has(key));
+      const prefilled = ['mode', 'baseUrl', 'model', 'modelManual', 'apiKeyEnv', 'mockScenario', 'minLevel', 'maxRequests', 'timeoutMs', 'idleTimeoutMs', 'maxResponseBytes', 'scenarios', 'consent', 'runId'].some((key) => query.has(key));
       const config = prefilled ? parseForm(query.toString()) : defaults();
       const { page } = renderD01(config);
       prechecks.set(config.runId, config);
@@ -1007,11 +1048,15 @@ const server = createServer(async (request, response) => {
 
     if (request.method === 'POST' && path === '/api/models') {
       const body = new URLSearchParams(await readBody(request));
+      // P0-1: the same consent rule as the run form. A page that has not been confirmed gets the
+      // `url-policy` answer and the probe sends nothing, rather than probing the address anyway.
+      const consent = body.get('consent') === 'on' || body.get('consent') === '1';
+      const flags = allowFlagsFor(textOr(body.get('baseUrl')), consent);
       const lookup = await lookupModels({
         baseUrl: body.get('baseUrl'),
         apiKey: body.get('apiKey'),
-        allowPrivate: body.get('allowPrivate') === 'on' || body.get('allowPrivate') === '1',
-        allowRemote: body.get('allowRemote') === 'on' || body.get('allowRemote') === '1',
+        allowPrivate: flags.allowPrivate,
+        allowRemote: flags.allowRemote,
       });
       // The page turns one class into one human line; the JSON carries the class, never the key.
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(lookup, null, 2));
@@ -1022,7 +1067,23 @@ const server = createServer(async (request, response) => {
       const runId = textOr(body.get('runId'));
       const stored = runId === null ? undefined : prechecks.get(runId);
       const parsed = parseForm(body);
-      const carriesFields = ['baseUrl', 'apiKey', 'model', 'mode'].some((key) => body.has(key));
+      // P0-2: the precheck button sits inside the run form, so this route serves both. A precheck
+      // parses, stores and re-renders the same form — including every advanced field — and only
+      // `action=run` continues towards a run, so the preview and the run cannot disagree.
+      if (body.get('action') === 'precheck') {
+        const { view, page } = renderD01(parsed);
+        prechecks.set(parsed.runId, parsed);
+        if (body.get('wantHtml') === '0') {
+          return send(
+            response,
+            200,
+            'application/json; charset=utf-8',
+            JSON.stringify({ runId: parsed.runId, ready: view.ready, blockers: view.blockers, args: view.args }, null, 2),
+          );
+        }
+        return send(response, 200, 'text/html; charset=utf-8', page);
+      }
+      const carriesFields = ['baseUrl', 'apiKey', 'model', 'modelManual', 'mode', 'demoRun', 'consent'].some((key) => body.has(key));
       if (stored === undefined && !carriesFields) {
         return send(response, 409, 'text/plain; charset=utf-8', '没有对应的预检记录：请先回到 D01 重新预检。\n');
       }
@@ -1048,7 +1109,10 @@ const server = createServer(async (request, response) => {
         id: config.runId,
         state: 'pending',
         mode: config.mode === 'real' ? 'real' : 'mock',
-        selection: config.scenarios.length === 0 ? ['a', 'b', 'c', 'd', 'e'] : config.scenarios,
+        // P0-2: `--only` carries a single scenario, so anything wider runs the full surface. The
+        // denominator D02 shows has to be the surface that actually ran, not the boxes that were
+        // ticked — a one-scenario choice is the only one the command line can express.
+        selection: config.scenarios.length === 1 ? config.scenarios : ['a', 'b', 'c', 'd', 'e'],
         scenarioStatus: {},
         counts: { requests: null, maxRequests: null, timeouts: null, skipped: null },
         notes: [],

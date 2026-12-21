@@ -80,7 +80,10 @@ describe('Redactor', () => {
     expect(url).not.toContain('super-secret-pass');
     expect(url).not.toContain('leakme');
     expect(url).not.toContain('gateway.internal.example');
-    expect(url).toContain('[REDACTED-HOST]');
+    // P0-8 (方案甲): the host keeps a readable label plus a hash, so a report stays recognisable
+    // to its own operator while still carrying no hostname. `readableHost` is asserted directly
+    // in tests/redaction.test.ts; here the point is that the URL no longer carries the literal.
+    expect(url).toMatch(/endpoint-[0-9a-f]{5}\.internal\.example/);
     expect(url).toContain('model=gpt-5-codex');
     expect(url).toContain('REDACTED');
 

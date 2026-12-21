@@ -113,6 +113,47 @@ describe('the three-class conclusion', () => {
   });
 });
 
+describe('P0-6: the next step follows the cause, not the address', () => {
+  const withStatus = (status: string): D03View['conclusion'] => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    firstFailure(report).httpStatus = status;
+    delete firstFailure(report).fixId;
+    return conclude(report);
+  };
+
+  it('sends a 402 reader to their balance, and never to the base path', () => {
+    const c = withStatus('402');
+    expect(c.operational.join(' ')).toContain('余额');
+    expect(c.next).toContain('充值');
+    // The clause under test is "no route advice": naming the address to say it should not change
+    // is fine, telling the reader to rewrite a path is not.
+    expect(c.next).not.toMatch(/改地址|换地址|base URL|base path|路由/);
+  });
+
+  it('sends a 503 reader to wait, because an upstream outage is not a configuration defect', () => {
+    const c = withStatus('503');
+    expect(c.operational.join(' ')).toContain('故障');
+    expect(c.next).toContain('稍后重跑');
+    expect(c.next).not.toMatch(/改地址|换地址|base URL|base path|路由/);
+  });
+
+  it('leads a 404 reader with the model, and only then mentions the address', () => {
+    const c = withStatus('404');
+    expect(c.next).toContain('先换模型');
+    expect(c.next).toContain('/v1/models');
+    const addressAt = c.next.indexOf('地址');
+    expect(addressAt).toBeGreaterThan(c.next.indexOf('换模型'));
+  });
+
+  it('does not fall back to an operational sentence when a protocol defect is present', () => {
+    const c = withStatus('200');
+    expect(c.protocol.length).toBeGreaterThan(0);
+    expect(c.operational).toHaveLength(0);
+    expect(c.next).not.toContain('充值');
+    expect(c.next).not.toContain('地址不用改');
+  });
+});
+
 describe('how the page presents it', () => {
   const page = (raw: string): string => renderD03Page(buildD03View(raw));
 

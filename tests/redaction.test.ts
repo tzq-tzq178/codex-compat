@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Regression for the redaction bypass (review work order T2).
  *
  * Snippets and capture URLs were always redacted inside the runner, but the text
@@ -21,10 +21,14 @@ import { describe, expect, it } from 'vitest';
 
 import { EXIT_BELOW_FLOOR, main } from '../src/cli.js';
 import { redactEnvelope } from '../src/report/index.js';
-import { Redactor } from '../src/security/redact.js';
+import { readableHost, Redactor } from '../src/security/redact.js';
 import type { AssertionResult, ReportEnvelope } from '../src/types.js';
 
-const PLACEHOLDER_HOST = '[REDACTED-HOST]';
+// P0-8 (D-02 方案甲): a registered host keeps its shape — a readable prefix, a stable five-hex
+// fingerprint and the remaining domain segments — instead of collapsing into one opaque token.
+function maskedHost(host: string): string {
+  return readableHost(host);
+}
 
 async function runCliCapturing(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
@@ -166,13 +170,13 @@ describe('report redaction choke point', () => {
     const serialized = JSON.stringify(guarded);
     expect(serialized).not.toContain(canary);
     expect(serialized).not.toContain(canary.split('.')[0] ?? canary);
-    expect(serialized).toContain(PLACEHOLDER_HOST);
+    expect(serialized).toContain(maskedHost(canary));
     // The path is what stays useful after the host is masked.
-    expect(guarded.endpoint.display).toBe(`http://${PLACEHOLDER_HOST}/v1/responses`);
+    expect(guarded.endpoint.display).toBe(`http://${maskedHost(canary)}/v1/responses`);
     // The snippet half: text, id and warning all carry the host on the way in.
-    expect(guarded.rawSnippets?.[0]?.snippet.text).toContain(PLACEHOLDER_HOST);
+    expect(guarded.rawSnippets?.[0]?.snippet.text).toContain(maskedHost(canary));
     expect(guarded.rawSnippets?.[1]?.warning).not.toContain(canary);
-    expect(guarded.rawSnippets?.[0]?.id).toContain(PLACEHOLDER_HOST);
+    expect(guarded.rawSnippets?.[0]?.id).toContain(maskedHost(canary));
     // …and the snippet is still evidence: masking does not empty it.
     expect(guarded.rawSnippets?.[0]?.snippet.text).toContain('tell me about');
     expect(guarded.rawSnippets?.[0]?.snippet.bytes).toBe(72);
@@ -232,8 +236,8 @@ describe('check against an unresolvable canary endpoint', () => {
       // The report still has to be worth reading: the verdict and the endpoint
       // shape survive the mask.
       expect(run.stdout).toContain('NOT-READY');
-      expect(run.stdout).toContain(PLACEHOLDER_HOST);
-      expect(artifacts[3]?.[1]).toContain(PLACEHOLDER_HOST);
+      expect(run.stdout).toContain(maskedHost(canary));
+      expect(artifacts[3]?.[1]).toContain(maskedHost(canary));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

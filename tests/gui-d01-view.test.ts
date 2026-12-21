@@ -46,6 +46,9 @@ describe('D01 configuration rules', () => {
       // key refuses to start one. The endpoint consent is what this test is about, so the key is
       // supplied the way the new first flow supplies it.
       keySource: 'value',
+      // P0-1: the endpoint flag is not the whole authorisation any more — a real run also needs
+      // the operator's own confirmation.
+      consent: true,
     });
     expect(confirmed.ready).toBe(true);
     expect(confirmed.args).toContain('--base-url');
@@ -61,12 +64,20 @@ describe('D01 configuration rules', () => {
       baseUrl: 'http://10.1.2.3:8080/v1',
       allowPrivate: true,
       keySource: 'value',
+      consent: true,
     });
     expect(confirmed.ready).toBe(true);
   });
 
   it('accepts a loopback endpoint with no extra flag', () => {
-    const view = buildD01View({ ...base, mode: 'real', baseUrl: 'http://127.0.0.1:4123/v1', keySource: 'value' });
+    const view = buildD01View({
+      ...base,
+      mode: 'real',
+      baseUrl: 'http://127.0.0.1:4123/v1',
+      keySource: 'value',
+      // P0-1: loopback is the case with no endpoint flag at all, so the box is the only gate left.
+      consent: true,
+    });
     expect(view.ready).toBe(true);
     expect(view.args).toContain('--base-url');
     expect(row(view, 'base-url')?.state).toBe('ok');
@@ -103,6 +114,7 @@ describe('D01 configuration rules', () => {
       allowRemote: true,
       apiKeyEnv: 'MY_API_KEY',
       apiKeyPresent: true,
+      consent: true,
     });
     expect(startable.args).toContain('--api-key-env');
     expect(startable.args).toContain('MY_API_KEY');

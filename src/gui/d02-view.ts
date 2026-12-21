@@ -11,7 +11,7 @@ import { MISSING_TEXT, SCENARIO_DESCRIPTIONS } from './shared/view-helpers.js';
 
 export type D02State = 'pending' | 'running' | 'stopping' | 'stopped' | 'completed' | 'failed';
 
-export type D02ScenarioStatus = 'not-selected' | 'pending' | 'running' | 'done' | 'failed';
+export type D02ScenarioStatus = 'not-selected' | 'pending' | 'running' | 'done' | 'unfinished' | 'failed';
 
 export interface D02Note {
   at: string;
@@ -109,6 +109,7 @@ const SCENARIO_WORD: Record<D02ScenarioStatus, string> = {
   pending: '未开始',
   running: '进行中',
   done: '已完成',
+  unfinished: '未跑完',
   failed: '失败',
 };
 
@@ -122,6 +123,10 @@ function scenarioNote(status: D02ScenarioStatus): string {
       return '进行中。';
     case 'done':
       return '执行侧已结束该场景；结论见结果页。';
+    case 'unfinished':
+      // P0-5: a cancelled or interrupted run leaves scenarios with nothing recorded. Saying
+      // "已完成" here is what made a stopped run look like a finished one.
+      return '这次运行提前结束（被取消或中断），该场景没有留下任何断言记录：它既不算通过，也不算失败。';
     case 'failed':
       return '执行侧报告该场景失败；原因见本页的失败摘要（来自运行报告，不靠 stderr 的最后一行）。';
   }

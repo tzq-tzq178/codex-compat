@@ -21,7 +21,7 @@ describe('D01 first flow', () => {
   });
 
   it('delivers a typed key through the environment and keeps it out of the argv', () => {
-    const view = buildD01View({ mode: 'real', baseUrl: LOOPBACK, model: 'x', keySource: 'value' });
+    const view = buildD01View({ mode: 'real', baseUrl: LOOPBACK, model: 'x', keySource: 'value', consent: true });
     expect(view.ready).toBe(true);
     expect(view.args.join(' ')).not.toContain('--api-key-env');
     expect(view.args.join(' ')).not.toContain('sk-');
@@ -35,6 +35,8 @@ describe('D01 first flow', () => {
       model: 'x',
       keySource: 'name',
       apiKeyEnv: 'MY_KEY',
+      // P0-1: a real run now needs the operator's own confirmation, on this route too.
+      consent: true,
     });
     expect(view.args.join(' ')).toContain('--api-key-env MY_KEY');
     expect(view.keySource).toBe('name');
@@ -59,6 +61,7 @@ describe('D01 first flow', () => {
       model: '',
       keySource: 'value',
       modelLookup: { state: 'failed', reasonClass: 'http-status', reasonText: 'GET /v1/models 返回 HTTP 401' },
+      consent: true,
     });
     expect(view.modelLookupState).toBe('failed');
     expect(view.modelLookupNote).toContain('未能自动获取模型列表');
@@ -74,11 +77,14 @@ describe('D01 first flow', () => {
       model: 'gpt-5-codex',
       keySource: 'value',
       modelLookup: { state: 'ok', models: ['gpt-5-codex', 'gpt-4o'] },
+      consent: true,
     });
     expect(view.modelLookupState).toBe('ok');
     expect(view.modelOptions).toStrictEqual(['gpt-5-codex', 'gpt-4o']);
     expect(view.modelValue).toBe('gpt-5-codex');
-    expect(view.modelLookupNote).toBeNull();
+    // P0-4: a lookup that worked says so, instead of leaving the reader to wonder where the
+    // list came from.
+    expect(view.modelLookupNote).toContain('获取 2 个模型');
   });
 
   it('keeps the offline demo labelled as a demo, and out of the real-run path', () => {

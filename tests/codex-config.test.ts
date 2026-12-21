@@ -71,6 +71,31 @@ describe('§3 the Codex configuration snippet', () => {
     expect(snippet?.normalised).toBe(true);
   });
 
+  it('adds the /v1 the Codex CLI needs when the address carries no path at all (P0-3)', () => {
+    const snippet = buildCodexConfig({
+      baseUrl: 'https://gateway.example.com',
+      model: 'gpt-5-codex',
+      keyEnv: KEY_ENV,
+      verdictLevel: 'RESPONSES-COMPATIBLE',
+    });
+    expect(snippet?.toml).toContain('base_url = "https://gateway.example.com/v1"');
+    expect(snippet?.normalised).toBe(true);
+    // The reader is told the address was completed, rather than being shown a different
+    // string than the one they pasted without explanation.
+    expect((snippet?.placement ?? []).join(' ')).toContain('/v1');
+  });
+
+  it('keeps a path the operator chose, and does not invent a version segment for it', () => {
+    const snippet = buildCodexConfig({
+      baseUrl: 'https://gateway.example.com/openai',
+      model: 'gpt-5-codex',
+      keyEnv: KEY_ENV,
+      verdictLevel: 'RESPONSES-COMPATIBLE',
+    });
+    expect(snippet?.toml).toContain('base_url = "https://gateway.example.com/openai"');
+    expect(snippet?.normalised).toBe(false);
+  });
+
   it('leaves the model line out, and says why, when the run chose no model', () => {
     const snippet = buildCodexConfig({
       baseUrl: 'https://gateway.example.com/v1',

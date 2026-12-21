@@ -611,6 +611,26 @@ function operationalReason(status: string): string | null {
   return null;
 }
 
+/**
+ * P0-6: what to do about an operational cause, as the next step when there is no protocol cause
+ * to fix at all. These deliberately never name the address: a 402 or a 503 is an account or
+ * upstream state, and rewriting a base path cannot change either.
+ */
+function operationalNext(status: string): string | null {
+  const named: Record<string, string> = {
+    '401': '确认这份 Key 有效、没有过期或被撤销，然后重跑一次；地址不用改。',
+    '402': '先充值或换一个有余额的账号，再重跑一次；地址不用改。',
+    '403': '确认账号有额度与权限，再重跑一次；地址不用改。',
+    '404': '先换模型并查一次 /v1/models，再决定地址要不要改。',
+    '429': '等限流窗口过去或减少请求量，再重跑一次；地址不用改。',
+  };
+  const hit = named[status];
+  if (hit !== undefined) return hit;
+  const code = Number(status);
+  if (Number.isFinite(code) && code >= 500) return '端点或它的上游正在故障，稍后重跑一次；地址不用改。';
+  return null;
+}
+
 /** The three-class conclusion, derived only from fields the report actually carries. */
 function buildConclusion(input: ConclusionInput): D03Conclusion {
   const rank = ladderIndex(input.level);
@@ -622,6 +642,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   const operational: string[] = [];
   const protocol: string[] = [];
   const connectionRun = input.failureLayer === 'connection';
+  let firstOperationalStatus: string | null = null;
   for (const fact of input.failureFacts) {
     if (connectionRun || fact.layer === 'connection') {
       operational.push(`连接层（${fact.id}）：请求没有到达端点，这一行不是协议兼容性结论。`);
@@ -629,6 +650,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
     }
     const reason = fact.httpStatus === null ? null : operationalReason(fact.httpStatus);
     if (reason !== null) {
+      firstOperationalStatus ??= fact.httpStatus;
       const advice =
         fact.httpStatus === '404'
           ? '先换模型并查一次 /v1/models，再考虑地址'
@@ -651,7 +673,13 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
       : '下一步：用这个端点跑一次真实 Codex CLI 会话，才有可能到 CODEX-SMOKE-TESTED 及以上。';
   } else if (kind === 'unusable') {
     const firstFix = input.fixes[0];
+    // P0-6: with nothing but operational causes, the next step is the operational one — a 402 or
+    // a 503 leaves no protocol defect to patch, so naming the address would send the reader after
+    // the wrong thing.
+    const operationalAdvice =
+      protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
     if (modelRow !== undefined) next = `下一步：先换模型，并查一次 /v1/models 再决定地址（${modelRow.id}）。`;
+    else if (operationalAdvice !== null) next = `下一步：${operationalAdvice}`;
     else if (firstFix === undefined) next = '下一步：报告没有给出处置条目；按上面第一条失败的证据自查。';
     else next = `下一步：${firstFix.action}`;
   } else {

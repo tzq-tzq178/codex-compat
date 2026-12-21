@@ -295,6 +295,8 @@ describe('the local execution side', { timeout: 120_000 }, () => {
       baseUrl: 'http://127.0.0.1:9/v1',
       apiKeyEnv: 'CODEX_COMPAT_TRANSPORT_KEY',
       allowPrivate: 'on',
+      // P0-1: a real run needs the form's own confirmation box as well.
+      consent: 'on',
       runId: 'arealfail',
     });
     expect(check.ready).toBe(true);

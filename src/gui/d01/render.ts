@@ -14,17 +14,20 @@ export interface D01Values {
   mode: string;
   baseUrl: string;
   model: string;
+  /** P0-7: the manual model field, which wins over the select when it is filled in. */
+  modelManual: string;
   apiKeyEnv: string;
   scenarios: string[];
   mockScenario: string;
   maxRequests: string;
-  timeout: string;
-  idleTimeout: string;
+  // P0-2: the field names are the ones the execution side reads back, so the advanced section and
+  // the run cannot drift apart the way `timeout`/`timeoutMs` did.
+  timeoutMs: string;
+  idleTimeoutMs: string;
   maxResponseBytes: string;
   minLevel: string;
-  /** Whether the two consent checkboxes are ticked; only sent back for the flag the endpoint needs. */
-  allowPrivate: boolean;
-  allowRemote: boolean;
+  /** P0-1: one consent checkbox, ticked or not, carried to the run with the form itself. */
+  consent: boolean;
 }
 
 export interface D01RenderOptions {
@@ -50,33 +53,33 @@ export interface D01RenderOptions {
 }
 
 const MODES: Array<{ value: string; label: string }> = [
-  { value: 'mock', label: '模拟（内置假端点，不外发）' },
+  { value: 'mock', label: '离线演示（内置假端点，不外发）' },
   { value: 'real', label: '真实端点（会外发请求）' },
 ];
-
-const MODEL_LIST_ID = 'modelOptions';
 
 function checked(condition: boolean): string {
   return condition ? ' checked' : '';
 }
 
 /**
- * One text field with suggestions, not a select plus a manual escape hatch: a `<datalist>` works
- * with no JavaScript at all, it never drops a model the list does not carry, and it leaves the
- * submitted field the same whether the name came from the endpoint or from typing.
+ * P0-7: the model is a `<select>` fed by the fetched list, plus one manual field beside it. A bare
+ * select would strand exactly the endpoint that needs the most help — the one whose model list
+ * cannot be fetched — and the manual field is the part that works with no javascript at all.
  */
 function modelField(view: D01View): string {
-  const suggestions = view.modelOptions
-    .map((id) => `<option value="${esc(id)}"></option>`)
-    .join('\n        ');
-  const placeholder =
-    view.modelOptions.length === 0 ? '（留空用执行侧默认值）' : '从列表里选，或直接填写';
-  return `<input type="text" id="model" name="model" list="${MODEL_LIST_ID}" value="${esc(
-    view.modelValue,
-  )}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
-      <datalist id="${MODEL_LIST_ID}">
-        ${suggestions}
-      </datalist>`;
+  const known = view.modelOptions;
+  const values = known.includes(view.modelValue) || view.modelValue === '' ? known : [view.modelValue, ...known];
+  const options =
+    values.length === 0
+      ? '          <option value="">（留空用执行侧默认模型）</option>'
+      : values
+          .map((id) => `<option value="${esc(id)}"${id === view.modelValue ? ' selected' : ''}>${esc(id)}</option>`)
+          .join('\n          ');
+  return `<select id="model" name="model">
+${options}
+        </select>
+      <label for="modelManual">或：手动填写模型名（填了就以它为准）</label>
+      <input type="text" id="modelManual" name="modelManual" value="" autocomplete="off" spellcheck="false" placeholder="列表取不到时用这个">`;
 }
 
 export function renderD01Page(view: D01View, options: D01RenderOptions): string {
@@ -121,22 +124,27 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
     : 'Key 不会出现在命令、日志或报告里：执行侧把它交给子进程的环境变量，只在进程存活期间存在。';
 
   const iconfirmation = view.requiresConfirmation
-    ? `      <span class="consent"><input type="checkbox" id="confirm" name="${esc(view.confirmField)}"${checked(
-        view.confirmField === 'allowPrivate' ? options.values.allowPrivate : options.values.allowRemote,
-      )}> 我确认：这次运行会向「${esc(view.endpointLabel)}」发送真实请求（${esc(view.endpointNote)}）。等价于 CLI 参数 ${esc(
-        view.confirmField === 'allowPrivate' ? '--allow-private' : '--allow-remote',
-      )}。</span>\n`
+    ? `      <span class="consent"><input type="checkbox" id="confirm" name="consent" value="1"${checked(
+        options.values.consent,
+      )}> 我确认：这次运行会向「${esc(view.endpointLabel)}」发送真实请求（${esc(view.endpointNote)}）。</span>\n`
     : '';
 
   const modelNote = view.modelLookupNote === null
     ? ''
     : `<p class="banner warn"><span class="glyph">!</span> ${esc(view.modelLookupNote)}</p>`;
 
-  const modeForPrimary = options.values.mode === 'mock' ? 'mock' : 'real';
+  // P0-1: the mode is a choice the operator makes, not a default the page assumes. Nothing is
+  // preselected, and the start button stays disabled until one of the two is picked.
+  const modeChoice = MODES.map(
+    (entry) =>
+      `        <label><input type="radio" name="mode" value="${esc(entry.value)}"${checked(
+        options.values.mode === entry.value,
+      )}> ${esc(entry.label)}</label>`,
+  ).join('\n');
 
   const startButton = options.runInFlight
     ? '<p class="hint">已有一个运行在进行中；本页不重复提交。</p>'
-    : `<button type="submit">${esc(view.startLabel)}</button>`;
+    : `<button type="submit" name="action" value="run"${view.ready ? '' : ' disabled'}>${esc(view.startLabel)}</button>`;
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -157,7 +165,10 @@ ${blockers}
   <h3>开始检测</h3>
   <form method="post" action="${esc(options.runAction)}" id="firstFlow">
     <input type="hidden" name="runId" value="${esc(options.runId)}">
-    <input type="hidden" name="mode" value="${esc(modeForPrimary)}">
+    <fieldset class="mode-choice">
+      <legend>检测方式（必选：未选择时下面的按钮不可用）</legend>
+${modeChoice}
+    </fieldset>
     <div class="form-grid">
       <label for="baseUrl">API 地址</label>
       <input type="text" id="baseUrl" name="baseUrl" value="${esc(options.values.baseUrl)}" placeholder="https://你的网关.example/v1">
@@ -174,34 +185,18 @@ ${iconfirmation}    </div>
       ${startButton}
       <span class="hint">真实检测会向你填写的地址发出请求；先确认地址是你自己的网关。</span>
     </div>
-  </form>
-${modelNote}
-</section>
 
-<section class="panel demo-entry">
-  <h3>离线演示（DEMO）</h3>
-  <p class="note">不想发任何请求、只想看看这东西长什么样？跑内置假端点：<strong>0 次网络请求</strong>，报告带 DEMO 标识，结论不会被当成真实验证。</p>
-  <form method="post" action="${esc(options.runAction)}">
-    <input type="hidden" name="runId" value="${esc(options.runId)}-demo">
-    <input type="hidden" name="mode" value="mock">
-    <input type="hidden" name="mockScenario" value="pass">
-    <button type="submit" class="secondary">运行离线演示（DEMO，不发请求）</button>
-  </form>
-</section>
+    <section class="demo-entry">
+      <h3>离线演示（DEMO）</h3>
+      <p class="note">不想发任何请求、只想看看这东西长什么样？跑内置假端点：<strong>0 次网络请求</strong>，报告带 DEMO 标识，结论不会被当成真实验证。</p>
+      <button type="submit" name="demoRun" value="1" class="secondary">运行离线演示（DEMO，不发请求）</button>
+    </section>
 
-<details class="panel advanced">
-  <summary>高级选项与命令预览</summary>
-  <section>
-    <h3>配置</h3>
-    <form method="post" action="${esc(options.precheckAction)}">
-      <input type="hidden" name="runId" value="${esc(options.runId)}">
-      <div class="form-grid">
-        <label for="mode">模式</label>
-        <select id="mode" name="mode">
-          <option value="">（未选择）</option>
-          ${MODES.map((m) => `<option value="${esc(m.value)}"${options.values.mode === m.value ? ' selected' : ''}>${esc(m.label)}</option>`).join('\n          ')}
-        </select>
-
+    <details class="panel advanced">
+      <summary>高级选项与命令预览 · ${esc(view.advancedNote)}</summary>
+      <section>
+        <h3>配置（与首屏同一个表单：这里改的每项都真实作用于这次运行）</h3>
+        <div class="form-grid">
         <label for="apiKeyEnv">或：密钥引用（只填变量名）</label>
         <input type="text" id="apiKeyEnv" name="apiKeyEnv" value="${esc(options.values.apiKeyEnv)}" placeholder="MY_API_KEY">
 
@@ -211,13 +206,13 @@ ${modelNote}
         <label for="maxRequests">请求预算</label>
         <input type="number" id="maxRequests" name="maxRequests" value="${esc(options.values.maxRequests)}" placeholder="默认 8">
 
-        <label for="timeout">单次交换超时 (ms)</label>
-        <input type="number" id="timeout" name="timeout" value="${esc(options.values.timeout)}" placeholder="默认 30000">
+        <label for="timeoutMs">单次交换超时 --timeout (ms)</label>
+        <input type="number" id="timeoutMs" name="timeoutMs" value="${esc(options.values.timeoutMs)}" placeholder="默认 30000">
 
-        <label for="idleTimeout">空闲超时 (ms)</label>
-        <input type="number" id="idleTimeout" name="idleTimeout" value="${esc(options.values.idleTimeout)}" placeholder="默认 30000">
+        <label for="idleTimeoutMs">空闲超时 --idle-timeout (ms)</label>
+        <input type="number" id="idleTimeoutMs" name="idleTimeoutMs" value="${esc(options.values.idleTimeoutMs)}" placeholder="默认 30000">
 
-        <label for="maxResponseBytes">响应体积上限 (bytes)</label>
+        <label for="maxResponseBytes">响应体积上限 --max-response-bytes (bytes)</label>
         <input type="number" id="maxResponseBytes" name="maxResponseBytes" value="${esc(options.values.maxResponseBytes)}" placeholder="默认 2097152">
 
         <label for="minLevel">最低判定等级 --min-level</label>
@@ -226,10 +221,9 @@ ${modelNote}
       <div class="scenario-set">${choices}</div>
       <p class="note">${esc(view.selectionNote)}</p>
       <div class="action-bar">
-        <button type="submit">只预检（不启动）</button>
-        <span class="hint">切换模式后必须重新预检：模拟配置不会变成真实请求配置。</span>
+        <button type="submit" name="action" value="precheck" class="secondary" formnovalidate>只预检（不启动）</button>
+        <span class="hint">预检只解析并预览命令，不启动运行：高级选项改的每项都会用在真正的运行上，不需要再点一次。</span>
       </div>
-    </form>
   </section>
   <section>
     <h3>预检结果</h3>
@@ -246,7 +240,10 @@ ${rows}
     ${args}
     <p class="note">密钥只在执行侧解析：命令里最多出现变量名，从不出现密钥原值。</p>
   </section>
-</details>
+    </details>
+  </form>
+${modelNote}
+</section>
 
 <p class="note">结果页：<a href="./d03/index.html">D03 检测结果</a>（只读引用报告）。已有运行：<a href="/runs">R01 工作区</a>。项目视图：<a href="/projects">R01 项目视图</a>。导出与隐私：<a href="/r06">R06 导出确认面板</a>。</p>
 <script>
@@ -255,23 +252,41 @@ ${rows}
   if (!form || typeof fetch !== 'function') return;
   var base = form.querySelector('#baseUrl');
   var key = form.querySelector('#apiKey');
-  var model = form.querySelector('#model');
-  var list = document.getElementById('${MODEL_LIST_ID}');
+  var select = form.querySelector('#model');
   var live = document.getElementById('modelLookupLive');
+  var start = form.querySelector('button[name="action"][value="run"]');
   function say(message) {
     if (live) live.textContent = message;
   }
+  function mode() {
+    var picked = form.querySelector('input[name="mode"]:checked');
+    return picked ? picked.value : '';
+  }
+  function consent() {
+    var box = form.querySelector('#confirm');
+    return !!box && box.checked;
+  }
+  // The server refuses a start that does not hold up, and this keeps the button honest before the
+  // round trip: no mode, no start; a real run also wants an address, a key and the consent box.
+  function refreshStart() {
+    if (!start) return;
+    var picked = mode();
+    var ready = picked === 'mock' || (picked === 'real' && base.value.trim() !== '' && key.value.trim() !== '' && consent());
+    start.disabled = !ready;
+  }
   function fill(models) {
-    if (!list || !models || models.length === 0) return;
-    list.innerHTML = '';
+    if (!select || !models || models.length === 0) return;
+    var keep = select.value;
+    select.innerHTML = '';
     for (var i = 0; i < models.length; i += 1) {
       var option = document.createElement('option');
       option.value = String(models[i]);
-      list.appendChild(option);
+      option.textContent = String(models[i]);
+      select.appendChild(option);
     }
-    // One model offered and nothing typed yet: filling it in saves the operator a keystroke.
-    // Several offered: the field stays theirs to choose from.
-    if (model && model.value.trim() === '' && models.length === 1) model.value = String(models[0]);
+    if (keep !== '') select.value = keep;
+    // One model offered and nothing chosen: filling it in saves the operator a keystroke.
+    else if (models.length === 1) select.value = String(models[0]);
   }
   if (!base || !key) return;
   var timer = null;
@@ -280,9 +295,7 @@ ${rows}
     var body = new URLSearchParams();
     body.set('baseUrl', base.value.trim());
     body.set('apiKey', key.value.trim());
-    var confirm = form.querySelector('#confirm');
-    body.set('allowPrivate', confirm && confirm.name === 'allowPrivate' && confirm.checked ? '1' : '');
-    body.set('allowRemote', confirm && confirm.name === 'allowRemote' && confirm.checked ? '1' : '');
+    body.set('consent', consent() ? '1' : '');
     say('正在读取该端点的模型列表…');
     fetch(${JSON.stringify(options.modelsAction)}, {
       method: 'POST',
@@ -293,22 +306,26 @@ ${rows}
       .then(function (result) {
         if (result && result.state === 'ok' && result.models && result.models.length > 0) {
           fill(result.models);
-          say('已读取到 ' + result.models.length + ' 个可选模型。');
+          say('已读取到 ' + result.models.length + ' 个可选模型，可从上面的下拉里选。');
         } else {
-          say('未能自动获取模型列表：' + ((result && result.reasonText) || '未给出原因') + '。可以手动填写模型名，检测照常进行。');
+          say('未能自动获取模型列表：' + ((result && result.reasonText) || '未给出原因') + '。可以在「手动填写模型名」里写一个，检测照常进行。');
         }
       })
       .catch(function () {
-        say('未能自动获取模型列表：页面连不上本地执行侧。可以手动填写模型名，检测照常进行。');
+        say('未能自动获取模型列表：页面连不上本地执行侧。可以在「手动填写模型名」里写一个，检测照常进行。');
       });
   }
   function schedule() {
     if (timer !== null) window.clearTimeout(timer);
     timer = window.setTimeout(ask, 600);
   }
+  form.addEventListener('change', refreshStart);
+  base.addEventListener('input', refreshStart);
+  key.addEventListener('input', refreshStart);
   base.addEventListener('blur', schedule);
   key.addEventListener('blur', schedule);
   key.addEventListener('change', schedule);
+  refreshStart();
 })();
 </script>
 <p class="note" id="modelLookupLive"></p>
