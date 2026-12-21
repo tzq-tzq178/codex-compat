@@ -26,6 +26,15 @@ const PORT = 60711;
 const FRESH = 'aa11freshrun';
 const OLD = 'bb22oldrun';
 const BROKEN = 'cc33brokenrun';
+/*
+ * The window the workspace list uses is measured from "now", so the seeds are measured from now
+ * too. Both were pinned to calendar dates (`2026-12-20T03:00:00.000Z` / `2026-12-18T03:00:00.000Z`)
+ * and the suite went red on 2026-12-22, the day the "fresh" seed aged past its 24 hours — a fixture
+ * that expires is a fixture that lies, and it fails in the one way nobody is looking at.
+ * Five minutes and thirty hours sit far enough inside each side of the boundary to be unambiguous.
+ */
+const FRESH_STARTED_AT = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+const OLD_STARTED_AT = new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString();
 
 function seedRun(id: string, record: Record<string, unknown>, report: Record<string, unknown> | null = null): void {
   const dir = join(REPORT_ROOT, id);
@@ -80,11 +89,11 @@ beforeAll(async () => {
   rmSync(join(REPORT_ROOT, FRESH), { recursive: true, force: true });
   rmSync(join(REPORT_ROOT, OLD), { recursive: true, force: true });
   rmSync(join(REPORT_ROOT, BROKEN), { recursive: true, force: true });
-  seedRun(FRESH, record(FRESH, '2026-12-20T03:00:00.000Z'), {
+  seedRun(FRESH, record(FRESH, FRESH_STARTED_AT), {
     verdict: { level: 'RESPONSES-COMPATIBLE' },
     counters: { requests: 58 },
   });
-  seedRun(OLD, record(OLD, '2026-12-18T03:00:00.000Z'));
+  seedRun(OLD, record(OLD, OLD_STARTED_AT));
   mkdirSync(join(REPORT_ROOT, BROKEN), { recursive: true });
   writeFileSync(join(REPORT_ROOT, BROKEN, 'run.json'), '{ not json', 'utf8');
   child = spawn(process.execPath, ['--import', 'tsx', 'scripts/gui-run.mjs', '--port', String(PORT)], {
