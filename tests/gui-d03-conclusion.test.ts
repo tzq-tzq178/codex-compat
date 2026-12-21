@@ -154,6 +154,62 @@ describe('P0-6: the next step follows the cause, not the address', () => {
   });
 });
 
+describe('P0-6 (real-stub round): an unfinished run still leads with what the endpoint already said', () => {
+  /**
+   * Measured against a real stub: a gateway that refuses 402 / 404 / 503 to every scenario leaves
+   * the run partial (`incomplete: true`, `scope: partial`) with every recorded row carrying the
+   * status. The run really did not finish, so the level stays a lower bound and the not-measured
+   * class stays — but "finish the run first" is the wrong *first* sentence when the endpoint has
+   * already named its reason: it sends an empty account back to re-run the same refusal.
+   */
+  const unfinishedWithStatus = (status: string): D03View['conclusion'] => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    for (const row of (report.assertions ?? []) as Array<Record<string, unknown>>) {
+      if (row.status === 'fail') {
+        row.httpStatus = status;
+        delete row.fixId;
+      }
+    }
+    verdict(report).incomplete = true;
+    verdict(report).scope = 'partial';
+    return conclude(report);
+  };
+
+  const FINISH_FIRST = '先把这次没测完的部分跑完';
+
+  it('keeps an unfinished operational run not-measured, with the cause in front of the caveat', () => {
+    const c = unfinishedWithStatus('402');
+    expect(c.kind).toBe('not-measured');
+    expect(c.headline).toContain('402');
+    expect(c.headline).toContain('没测完');
+    expect(c.next).toContain('充值');
+    // The advice is the first step; the unfinished part is the caveat behind it.
+    expect(c.next.indexOf('充值')).toBeLessThan(c.next.indexOf(FINISH_FIRST));
+  });
+
+  it('leads an unfinished 404 with the model, and an unfinished 503 with a later retry', () => {
+    const notFound = unfinishedWithStatus('404');
+    expect(notFound.next).toContain('先换模型');
+    expect(notFound.next).toContain('/v1/models');
+    expect(notFound.next.indexOf('换模型')).toBeLessThan(notFound.next.indexOf(FINISH_FIRST));
+    const outage = unfinishedWithStatus('503');
+    expect(outage.next).toContain('稍后重跑');
+    expect(outage.next.indexOf('稍后重跑')).toBeLessThan(outage.next.indexOf(FINISH_FIRST));
+  });
+
+  it('leaves a protocol-only unfinished run with the finish-the-run wording', () => {
+    const report = parse(sample(FAIL_NO_TOOLS));
+    verdict(report).incomplete = true;
+    verdict(report).scope = 'partial';
+    const c = conclude(report);
+    expect(c.kind).toBe('not-measured');
+    expect(c.operational).toHaveLength(0);
+    expect(c.headline).toContain('没测完');
+    expect(c.next).toContain(FINISH_FIRST);
+    expect(c.next).not.toContain('充值');
+  });
+});
+
 describe('how the page presents it', () => {
   const page = (raw: string): string => renderD03Page(buildD03View(raw));
 

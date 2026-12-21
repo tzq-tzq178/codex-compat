@@ -643,6 +643,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   const protocol: string[] = [];
   const connectionRun = input.failureLayer === 'connection';
   let firstOperationalStatus: string | null = null;
+  let firstOperationalReason: string | null = null;
   for (const fact of input.failureFacts) {
     if (connectionRun || fact.layer === 'connection') {
       operational.push(`连接层（${fact.id}）：请求没有到达端点，这一行不是协议兼容性结论。`);
@@ -651,6 +652,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
     const reason = fact.httpStatus === null ? null : operationalReason(fact.httpStatus);
     if (reason !== null) {
       firstOperationalStatus ??= fact.httpStatus;
+      firstOperationalReason ??= reason;
       const advice =
         fact.httpStatus === '404'
           ? '先换模型并查一次 /v1/models，再考虑地址'
@@ -683,7 +685,23 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
     else if (firstFix === undefined) next = '下一步：报告没有给出处置条目；按上面第一条失败的证据自查。';
     else next = `下一步：${firstFix.action}`;
   } else {
-    next = '下一步：先把这次没测完的部分跑完，再下结论。';
+    /*
+     * P0-6 (real-stub round): "finish the run first" is true but useless when the gateway has
+     * already refused for an operational reason. With no protocol defect recorded at all, the
+     * operational step is the *first* step and the unfinished part is a caveat after it — the
+     * reverse order is what told a reader with a 402 account to re-run a run that could only fail
+     * the same way again. The run is still unfinished, so the level stays a lower bound and the
+     * not-measured wording stays; only the order changes.
+     */
+    const operationalLead =
+      protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
+    // One sentence, one source: the caveat behind the advice is the same sentence the run gets
+    // when there is no advice to lead with, so a reader greps the same words in both states.
+    const finishFirst = '先把这次没测完的部分跑完，再下结论。';
+    next =
+      operationalLead === null
+        ? `下一步：${finishFirst}`
+        : `下一步：${operationalLead}（这次没测完：${finishFirst}）`;
   }
 
   let why: string;
@@ -707,10 +725,16 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   } else if (kind === 'unusable') {
     headline = `不能用${demoTag}：判定是 ${input.levelText}，下面是报告记录的原因。`;
   } else {
+    const operationalCause =
+      unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null
+        ? `${firstOperationalStatus} ${firstOperationalReason}`
+        : null;
     headline =
-      rank === null
-        ? `没测出来${demoTag}：报告里没有判定。`
-        : `没测出来（没测完）${demoTag}：${input.levelText} 只是已经跑到的那部分。`;
+      operationalCause !== null
+        ? `没测出来${demoTag}：端点已经给出原因（${operationalCause}），剩下的场景没测完——${input.levelText} 只覆盖跑到的那部分。`
+        : rank === null
+          ? `没测出来${demoTag}：报告里没有判定。`
+          : `没测出来（没测完）${demoTag}：${input.levelText} 只是已经跑到的那部分。`;
   }
 
   const warning =
