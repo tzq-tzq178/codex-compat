@@ -345,6 +345,53 @@ describe('the consent the first screen never asked for (P0-1)', { timeout: 120_0
     expect(seen.length).toBeGreaterThan(before);
   });
 
+  it('starts a private-network run after the box is ticked, over a precheck that stored no consent', async () => {
+    // P0-1, second half: the two CLI flags follow from the consent plus the address class. They are
+    // not fields the first flow submits, so inheriting them from the stored round left a private
+    // target refused after the box had been ticked — the page said 「该端点需要显式确认」 with the
+    // checkbox visibly ticked, and the click never reached the runner. A loopback stub cannot see
+    // this (it needs no flag), which is why the first round of tests passed over it.
+    const privateUrl = 'http://10.0.0.1:8000/v1';
+    const runId = 'ffp1-private';
+
+    // The stored round holds no consent at all, so it also holds no flag.
+    const held = await post('/run', {
+      runId,
+      mode: 'real',
+      baseUrl: privateUrl,
+      apiKey: TYPED_KEY,
+      model: 'stub-model',
+      action: 'precheck',
+      wantHtml: '0',
+    });
+    const heldBody = (await held.json()) as { ready?: boolean; blockers?: string[]; args?: string[] };
+    expect(heldBody.ready).toBe(false);
+    expect((heldBody.blockers ?? []).join(' ')).toContain('--allow-private');
+    expect(heldBody.args ?? []).not.toContain('--allow-private');
+
+    // The merge path the first screen actually uses: the stored round held no consent, and the
+    // submitted form holds nothing but the tick. Before the fix this came back 400 with the
+    // 「该端点需要显式确认」 blocker, because the flags were inherited instead of derived.
+    const started = await post('/run', { runId, consent: '1', consentField: '1' });
+    expect(started.status).toBe(303);
+
+    // And the flags the page never submits are derived from the consent it does submit.
+    const confirmed = await post('/run', {
+      runId: `${runId}-again`,
+      mode: 'real',
+      baseUrl: privateUrl,
+      apiKey: TYPED_KEY,
+      model: 'stub-model',
+      consent: '1',
+      consentField: '1',
+      action: 'precheck',
+      wantHtml: '0',
+    });
+    const confirmedBody = (await confirmed.json()) as { ready?: boolean; args?: string[] };
+    expect(confirmedBody.ready).toBe(true);
+    expect(confirmedBody.args ?? []).toContain('--allow-private');
+  });
+
   it('reads an unticked box on the first screen as no consent, whatever a precheck stored', async () => {
     const before = seen.length;
     const runId = 'ffp2';

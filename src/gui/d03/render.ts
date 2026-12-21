@@ -243,7 +243,11 @@ ${warning}${group('operational', '运营性问题（端点和账号的状态，�
  * a usable run gets the snippet. The recommendation placeholder is deliberate: this round has no
  * recommendation system, and saying so once is better than an empty panel.
  */
-function codexConfigBlock(view: D03View, snippet: CodexConfigSnippet | null): string {
+function codexConfigBlock(
+  view: D03View,
+  snippet: CodexConfigSnippet | null,
+  reason: 'unparsable' | 'redacted' | null = null,
+): string {
   if (view.mock) {
     return `<section class="panel config-handover demo">
   <h3>Codex 配置</h3>
@@ -258,9 +262,13 @@ function codexConfigBlock(view: D03View, snippet: CodexConfigSnippet | null): st
 </section>`;
   }
   if (snippet === null) {
+    const why =
+      reason === 'redacted'
+        ? '这次运行是从磁盘读出来的记录，记录里的地址已经按脱敏规则改写，所以没有生成配置：用原来的地址重跑一次就能拿到。'
+        : '这次运行的地址无法解析成 base_url，所以没有生成配置；确认地址后重跑一次即可。';
     return `<section class="panel config-handover blocked">
   <h3>Codex 配置</h3>
-  <p class="note">这次运行的地址无法解析成 base_url，所以没有生成配置；确认地址后重跑一次即可。</p>
+  <p class="note">${why}</p>
   <p class="note">换站推荐：本版不提供（推荐系统不在本段范围内）。</p>
 </section>`;
   }
@@ -413,6 +421,11 @@ export function renderD03Page(
     active?: string;
     /** §3: the config a caller with live run data can hand over; absent means none was built. */
     codexConfig?: CodexConfigSnippet | null;
+    /**
+     * P0-8: why there is no snippet when the verdict is usable — `redacted` means the address in a
+     * record read back from disk is masked, which is a different sentence from an unparsable one.
+     */
+    codexConfigReason?: 'unparsable' | 'redacted' | null;
   },
 ): string {
   const entry = manifest?.samples?.[manifest.active ?? ''] ?? null;
@@ -425,7 +438,7 @@ export function renderD03Page(
   return `${headerBlock(view, manifest?.samples !== undefined)}
 ${bannerFor(view)}
 ${conclusionBlock(view)}
-${codexConfigBlock(view, manifest?.codexConfig ?? null)}
+${codexConfigBlock(view, manifest?.codexConfig ?? null, manifest?.codexConfigReason ?? null)}
 ${verdictTitle(view)}
 ${questionsBlock(view)}
 ${ceilingsBlock(view)}

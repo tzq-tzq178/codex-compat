@@ -49,6 +49,7 @@ import { renderR02Page, renderR03Page } from '../src/gui/r02r03/render.js';
 import { buildD04View, configSnapshotFrom, reportFactsFrom, selectedEntry } from '../src/gui/d04-view.js';
 import { renderD04Page } from '../src/gui/d04/render.js';
 import { endpointTypeLabel, evaluateUrlPolicy } from '../src/security/url-policy.js';
+import { Redactor } from '../src/security/redact.js';
 
 /**
  * The variable this process hands a typed-in key through. It is the CLI's own first
@@ -168,15 +169,18 @@ function textOr(value) {
  * rather than from the report, whose endpoint fields are redacted on purpose. Nothing is handed
  * over for a demo run, and nothing for a run that did not reach 「能用」.
  */
-function codexConfigFor(view, record) {
-  if (view.mock || view.conclusion.kind !== 'usable') return null;
-  const config = record?.config ?? {};
+function codexConfigFor(view, record, rawConfig = null) {
+  if (view.mock || view.conclusion.kind !== 'usable') return { snippet: null, reason: null };
+  // A live run still holds the address the operator typed; a record read back from disk holds the
+  // masked one (P0-8), and a masked address cannot become a working base_url.
+  const config = rawConfig ?? record?.config ?? {};
   const baseUrl = textOr(config.baseUrl);
-  if (baseUrl === null) return null;
+  if (baseUrl === null) return { snippet: null, reason: 'unparsable' };
+  if (rawConfig === null && MASKED_HOST_RE.test(baseUrl)) return { snippet: null, reason: 'redacted' };
   const model = textOr(config.model);
   const keyEnv = textOr(config.apiKeyEnv) ?? GUI_KEY_ENV;
   const level = view.verdict.level.value ?? '兼容性判定';
-  return buildCodexConfig({ baseUrl, model, keyEnv, verdictLevel: level });
+  return { snippet: buildCodexConfig({ baseUrl, model, keyEnv, verdictLevel: level }), reason: null };
 }
 
 /**
@@ -305,7 +309,57 @@ function renderD01(config, options = {}) {
   return { view, page };
 }
 
+/*
+ * P0-8: the run record is an export surface, so the address inside it is masked by the same rule
+ * the CLI uses on the same address in its report — same rule, same token, so a reader can line the
+ * two up. The raw address stays in memory (`run.config`), where the child process needs it and
+ * where the D01 form prefills from; only the copy leaving the process is rewritten. A loopback
+ * address names nobody and stays readable, exactly as it does in the CLI.
+ */
+const MASKED_HOST_RE = /(?:endpoint|ip)-[0-9a-f]{5}/;
+
+/** The two spellings of an address's host, so a portless mention cannot slip past. */
+function hostNamesOf(url) {
+  if (typeof url !== 'string' || url.trim() === '') return [];
+  try {
+    const parsed = new URL(url);
+    return [parsed.host, parsed.hostname];
+  } catch {
+    return [];
+  }
+}
+
+/** True when the CLI would leave this address readable (a loopback endpoint). */
+function isReadableAddress(url) {
+  if (typeof url !== 'string' || url.trim() === '') return true;
+  try {
+    const { class: endpointClass } = evaluateUrlPolicy(url);
+    return endpointClass === 'localhost-http' || endpointClass === 'localhost-https';
+  } catch {
+    return true;
+  }
+}
+
+function redactorForRun(run) {
+  const redactor = new Redactor();
+  if (typeof run.secretLiteral === 'string') redactor.addLiteral(run.secretLiteral);
+  const baseUrl = run.config?.baseUrl ?? null;
+  // Never shorter than the 3 chars `addHost` accepts, so a tiny local name is not replaced by luck.
+  if (baseUrl !== null && baseUrl.length >= 3 && !isReadableAddress(baseUrl)) {
+    for (const name of hostNamesOf(baseUrl)) redactor.addHost(name);
+  }
+  return redactor;
+}
+
+function maskedConfigFor(run, redactor) {
+  const config = run.config ?? null;
+  if (config === null) return null;
+  const baseUrl = config.baseUrl ?? null;
+  return { ...config, baseUrl: typeof baseUrl === 'string' ? redactor.text(baseUrl) : baseUrl };
+}
+
 function snapshotOf(run) {
+  const redactor = redactorForRun(run);
   return {
     runId: run.id,
     state: run.state,
@@ -315,14 +369,15 @@ function snapshotOf(run) {
     selection: run.selection,
     scenarioStatus: run.scenarioStatus,
     counts: run.counts,
-    notes: run.notes.slice(-40),
+    // The lifecycle log carries the argv, which carries the address: same rewrite as the report.
+    notes: run.notes.slice(-40).map((entry) => ({ ...entry, text: redactor.text(entry.text) })),
     reportPath: run.reportPath,
     stopRequestedAt: run.stopRequestedAt,
     resumedFrom: null,
     cliExitCode: run.cliExitCode,
-    lastError: run.lastError,
-    stderrTail: run.stderrTail,
-    config: run.config ?? null,
+    lastError: run.lastError === null ? null : redactor.text(run.lastError),
+    stderrTail: run.stderrTail === null ? null : redactor.text(run.stderrTail),
+    config: maskedConfigFor(run, redactor),
   };
 }
 
@@ -918,8 +973,6 @@ const FORM_CONTROLLED_KEYS = [
   'idleTimeoutMs',
   'maxResponseBytes',
   'minLevel',
-  'allowPrivate',
-  'allowRemote',
 ];
 
 function mergeMainFields(stored, parsed, body) {
@@ -930,6 +983,14 @@ function mergeMainFields(stored, parsed, body) {
     if (carried(key)) merged[key] = parsed[key];
   }
   if (carried('consent') || carried('consentField')) merged.consent = parsed.consent === true;
+  // P0-1, second half: the two CLI flags are a function of the consent plus the address class — they
+  // are never a stored opinion of their own. The first flow submits `consent` and no flag field at
+  // all, so inheriting them from the stored round kept a run refused after the box had been ticked
+  // (the page said "该端点需要显式确认" with the box visibly ticked). Deriving them here is the only
+  // place both the stored round and the submitted form are in hand.
+  const mergedFlags = allowFlagsFor(merged.baseUrl ?? null, merged.consent === true);
+  merged.allowPrivate = mergedFlags.allowPrivate;
+  merged.allowRemote = mergedFlags.allowRemote;
   if (carried('scenarios') || carried('scenariosField')) merged.scenarios = parsed.scenarios;
   if (carried('apiKey') || carried('apiKeyEnv')) {
     merged.apiKeyEnv = parsed.apiKeyEnv;
@@ -1171,6 +1232,9 @@ const server = createServer(async (request, response) => {
         startedAt: null,
         endedAt: null,
         config: d01ConfigSnapshot(config),
+        // P0-8: the literal never leaves this object; it is registered into the record's redactor
+        // so nothing the record copies out of stderr can carry it.
+        secretLiteral: typeof config.keyValue === 'string' ? config.keyValue : null,
         argsJson: JSON.stringify({ args: view.args }),
         child: null,
         pid: null,
@@ -1234,7 +1298,13 @@ const server = createServer(async (request, response) => {
       // A1: `renderD03Page` returns a fragment because the built page carries its own shell,
       // so serving it bare produced an unstyled document. The dynamic route wraps it in the
       // same shell (and the same CSS) the static page uses.
-      const fragment = renderD03Page(view, { codexConfig: codexConfigFor(view, record) });
+      const fragment = (() => {
+        const codexConfig = codexConfigFor(view, record, live === null ? null : live.config);
+        return renderD03Page(view, {
+          codexConfig: codexConfig.snippet,
+          codexConfigReason: codexConfig.reason,
+        });
+      })();
       const relativeReportPath = String(record.reportPath).replace(REPO, '.').replace(/\\/g, '/');
       const document = `<!DOCTYPE html>
 <html lang="zh-CN">
