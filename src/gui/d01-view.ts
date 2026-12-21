@@ -102,6 +102,11 @@ export interface D01View {
   keySource: D01KeySource;
   /** The model the form would submit, whether it came from the list or from typing. */
   modelValue: string;
+  /**
+   * The manual field's own text, kept apart from `modelValue` so a re-render hands back what the
+   * operator typed instead of an empty box (P0-2, third path: a precheck round trip used to lose it).
+   */
+  modelManualValue: string;
   /** The ids the `/v1/models` probe returned; empty when the probe did not run or failed. */
   modelOptions: string[];
   modelLookupState: 'ok' | 'empty' | 'failed' | 'not-run';
@@ -540,6 +545,7 @@ export function buildD01View(input: D01ConfigInput): D01View {
     isDemo: mode === 'mock',
     keySource,
     modelValue: model,
+    modelManualValue: modelManual ?? '',
     modelOptions,
     modelLookupState,
     modelLookupNote,

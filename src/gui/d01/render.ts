@@ -79,7 +79,7 @@ function modelField(view: D01View): string {
 ${options}
         </select>
       <label for="modelManual">或：手动填写模型名（填了就以它为准）</label>
-      <input type="text" id="modelManual" name="modelManual" value="" autocomplete="off" spellcheck="false" placeholder="列表取不到时用这个">`;
+      <input type="text" id="modelManual" name="modelManual" value="${esc(view.modelManualValue)}" autocomplete="off" spellcheck="false" placeholder="列表取不到时用这个">`;
 }
 
 export function renderD01Page(view: D01View, options: D01RenderOptions): string {
@@ -278,6 +278,11 @@ ${demoForm}
   var base = form.querySelector('#baseUrl');
   var key = form.querySelector('#apiKey');
   var select = form.querySelector('#model');
+  var manual = form.querySelector('#modelManual');
+  // P0-2 (third path): a list that arrives late must not overwrite a choice the operator already
+  // made. One flag for "the operator has chosen", one for "the lookup this answer belongs to".
+  var chosen = false;
+  var asked = null;
   var start = form.querySelector('button[name="action"][value="run"]');
   // P0-4: the status node is resolved when a message is actually written, not when this script is
   // parsed. Reading it once at parse time is what made every message invisible: the node sat below
@@ -320,18 +325,29 @@ ${demoForm}
     start.disabled = !ready;
   }
   function fill(models) {
-    if (!select || !models || models.length === 0) return;
+    if (!select || !models) return;
     var keep = select.value;
-    select.innerHTML = '';
+    var list = [];
     for (var i = 0; i < models.length; i += 1) {
+      var id = String(models[i]);
+      if (id !== '' && list.indexOf(id) === -1) list.push(id);
+    }
+    // A value that was on offer before and is missing from the new list stays on offer: dropping it
+    // would rewrite the operator's choice into whatever the endpoint default happens to be.
+    if (keep !== '' && list.indexOf(keep) === -1) list.unshift(keep);
+    select.innerHTML = '';
+    for (var j = 0; j < list.length; j += 1) {
       var option = document.createElement('option');
-      option.value = String(models[i]);
-      option.textContent = String(models[i]);
+      option.value = list[j];
+      option.textContent = list[j];
       select.appendChild(option);
     }
     if (keep !== '') select.value = keep;
-    // One model offered and nothing chosen: filling it in saves the operator a keystroke.
-    else if (models.length === 1) select.value = String(models[0]);
+    // One model offered and nothing chosen yet: filling it in saves the operator a keystroke. A
+    // manual name already typed is a choice too, so it wins over this convenience.
+    else if (list.length === 1 && !chosen && (manual === null || manual.value.trim() === '')) {
+      select.value = list[0];
+    }
   }
   if (!base || !key) return;
   var timer = null;
@@ -341,6 +357,8 @@ ${demoForm}
     body.set('baseUrl', base.value.trim());
     body.set('apiKey', key.value.trim());
     body.set('consent', consent() ? '1' : '');
+    var thisAsk = base.value.trim() + '\u0000' + key.value.trim();
+    asked = thisAsk;
     say('正在读取该端点的模型列表…');
     fetch(${JSON.stringify(options.modelsAction)}, {
       method: 'POST',
@@ -349,6 +367,10 @@ ${demoForm}
     })
       .then(function (response) { return response.json(); })
       .then(function (result) {
+        // The answer is only about the address and key that were sent. If either moved on, or a
+        // later lookup has taken over, this one has nothing to say about the current form.
+        if (asked !== thisAsk) return;
+        if (thisAsk !== base.value.trim() + '\u0000' + key.value.trim()) return;
         var models = result && result.models ? result.models : null;
         if (result && result.state === 'ok' && models && models.length > 0) {
           fill(models);
@@ -369,6 +391,8 @@ ${demoForm}
     if (timer !== null) window.clearTimeout(timer);
     timer = window.setTimeout(ask, 600);
   }
+  if (select) select.addEventListener('change', function () { chosen = true; });
+  if (manual) manual.addEventListener('input', function () { chosen = true; });
   form.addEventListener('change', refreshStart);
   base.addEventListener('input', refreshStart);
   key.addEventListener('input', refreshStart);
