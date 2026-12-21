@@ -35,7 +35,12 @@ export type D01KeySource = 'value' | 'name' | 'none';
 
 /** What the execution side's `/v1/models` probe did, when it ran. */
 export interface D01ModelLookup {
-  state: 'ok' | 'failed';
+  /**
+   * P0-4: `empty` is its own outcome. An endpoint that answers with a well-formed but empty list has
+   * answered — it is neither a success (there is nothing to pick) nor a malformed response, and the
+   * two used to be the same state, so a working endpoint read as a broken one.
+   */
+  state: 'ok' | 'empty' | 'failed';
   /**
    * Why it failed, as a class rather than a sentence: the page prints a human line for each,
    * and the class is what the tests assert on so wording can change without moving the meaning.
@@ -99,7 +104,7 @@ export interface D01View {
   modelValue: string;
   /** The ids the `/v1/models` probe returned; empty when the probe did not run or failed. */
   modelOptions: string[];
-  modelLookupState: 'ok' | 'failed' | 'not-run';
+  modelLookupState: 'ok' | 'empty' | 'failed' | 'not-run';
   /** A human line when the list could not be fetched; null when there is nothing to explain. */
   modelLookupNote: string | null;
   rows: D01Row[];
@@ -157,6 +162,8 @@ const MODEL_LOOKUP_REASONS: Record<string, string> = {
   unreachable: '地址不可达（DNS、连接、代理或 TLS 失败）',
   'http-status': '端点没有返回可用的模型列表',
   'bad-shape': '返回的 JSON 不是 OpenAI 兼容的模型列表',
+  // P0-4: the class an empty-but-well-formed list carries, so it is never read as a broken response.
+  'empty-list': '端点返回的模型列表里没有可用的模型 id',
   timeout: '请求超时',
 };
 
@@ -336,16 +343,26 @@ export function buildD01View(input: D01ConfigInput): D01View {
         .filter((id) => id !== ''),
     ),
   ];
+  // P0-4: every outcome says something, and `empty` says its own thing. A silent success reads as
+  // "no models offered", a silent "not run yet" reads as a failure the page is hiding, and "已获取 0
+  // 个模型" reads as a success nobody can act on — that last one is why `empty` exists.
+  const lookupState = input.modelLookup?.state;
   const modelLookupState: D01View['modelLookupState'] =
-    input.modelLookup?.state === 'ok' ? 'ok' : input.modelLookup?.state === 'failed' ? 'failed' : 'not-run';
-  // P0-4: all three outcomes say something. A silent success reads as "no models offered", and a
-  // silent "not run yet" reads as a failure the page is hiding.
+    lookupState === 'empty' || (lookupState === 'ok' && modelOptions.length === 0)
+      ? 'empty'
+      : lookupState === 'ok'
+        ? 'ok'
+        : lookupState === 'failed'
+          ? 'failed'
+          : 'not-run';
   const modelLookupNote =
     modelLookupState === 'ok'
       ? `已从 ${baseUrl ?? '端点'}/v1/models 获取 ${modelOptions.length} 个模型：从下拉里选一个，或手动填写。`
-      : modelLookupState === 'failed'
-        ? `未能自动获取模型列表：${modelLookupReason(input.modelLookup)}。可以手动填写模型名，检测照常进行。`
-        : '尚未查询模型列表：填好地址后（真实检测）会自动查询一次；也可以直接手动填写模型名。';
+      : modelLookupState === 'empty'
+        ? '端点无模型可列：在「模型」里手动填写一个名字，检测照常进行。'
+        : modelLookupState === 'failed'
+          ? `未能自动获取模型列表：${modelLookupReason(input.modelLookup)}。可以手动填写模型名，检测照常进行。`
+          : '尚未查询模型列表：填好地址后（真实检测）会自动查询一次；也可以直接手动填写模型名。';
 
   rows.push({
     key: 'model',
@@ -355,9 +372,11 @@ export function buildD01View(input: D01ConfigInput): D01View {
     note:
       modelLookupState === 'ok'
         ? `来自 ${baseUrl ?? '端点'}/v1/models 的 ${modelOptions.length} 个模型；也可以手动填写`
-        : text(input.model) === null
-          ? `未填写时用执行侧默认值 ${DEFAULT_MODEL}`
-          : '来自本页输入',
+        : modelLookupState === 'empty'
+          ? '端点没有可选的模型列表；这里填的名字会被直接使用'
+          : text(input.model) === null
+            ? `未填写时用执行侧默认值 ${DEFAULT_MODEL}`
+            : '来自本页输入',
   });
   args.push('--model', model);
 

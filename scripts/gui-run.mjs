@@ -958,11 +958,14 @@ const MODEL_LOOKUP_TIMEOUT_MS = 10_000;
 function modelIds(payload) {
   const candidates = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : null;
   if (candidates === null) return null;
-  const ids = candidates
+  // P0-4: an empty array is an answer, not a malformed one. This used to return null for "no ids",
+  // which sent `data: []` down the same path as a response that is not a model list at all — so the
+  // page could only say "this is not an OpenAI-compatible list" about a list that was perfectly well
+  // formed and simply had nothing in it.
+  return candidates
     .map((entry) => (typeof entry === 'string' ? entry : typeof entry?.id === 'string' ? entry.id : null))
     .filter((id) => id !== null && id.trim() !== '')
     .map((id) => id.trim());
-  return ids.length === 0 ? null : ids;
 }
 
 async function lookupModels({ baseUrl, apiKey, allowPrivate, allowRemote }) {
@@ -1027,6 +1030,17 @@ async function lookupModels({ baseUrl, apiKey, allowPrivate, allowRemote }) {
         state: 'failed',
         reasonClass: 'bad-shape',
         reasonText: '响应里没有模型列表（期望 data[].id 或 models[]）',
+      };
+    }
+    // P0-4: an endpoint that answers with an empty list has answered. It is not a broken response,
+    // and "0 models" is not something an operator can act on — so it gets its own state instead of
+    // being folded into either the success path or the malformed-shape failure.
+    if (ids.length === 0) {
+      return {
+        state: 'empty',
+        models: [],
+        reasonClass: 'empty-list',
+        reasonText: '端点返回了模型列表，但列表里没有可用的模型 id',
       };
     }
     return { state: 'ok', models: ids.slice(0, 200), reasonClass: null, reasonText: null };

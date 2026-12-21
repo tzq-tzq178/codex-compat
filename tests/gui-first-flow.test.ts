@@ -87,6 +87,49 @@ describe('D01 first flow', () => {
     expect(view.modelLookupNote).toContain('获取 2 个模型');
   });
 
+  it('gives an empty model list its own sentence, instead of calling the endpoint broken', () => {
+    // P0-4: the endpoint answered — a well-formed list with nothing in it. That is not the same
+    // thing as a malformed response, and the two used to share one state and one sentence.
+    const empty = buildD01View({
+      mode: 'real',
+      baseUrl: LOOPBACK,
+      model: '',
+      keySource: 'value',
+      modelLookup: { state: 'empty', reasonClass: 'empty-list', reasonText: '端点返回了模型列表，但列表里没有可用的模型 id' },
+      consent: true,
+    });
+    expect(empty.modelLookupState).toBe('empty');
+    expect(empty.modelLookupNote).toContain('端点无模型可列');
+    expect(empty.modelLookupNote).toContain('手动填写');
+    expect(empty.modelLookupNote).not.toContain('未能自动获取模型列表');
+    // Typing it by hand is the whole remedy, so the run is never blocked by an empty list.
+    expect(empty.ready).toBe(true);
+
+    // A caller that reports a successful lookup with nothing in it lands in the same state: "已获取 0
+    // 个模型" is a success nobody can act on.
+    const okButEmpty = buildD01View({
+      mode: 'real',
+      baseUrl: LOOPBACK,
+      model: '',
+      keySource: 'value',
+      modelLookup: { state: 'ok', models: [] },
+      consent: true,
+    });
+    expect(okButEmpty.modelLookupState).toBe('empty');
+
+    // And the malformed case stays what it was.
+    const malformed = buildD01View({
+      mode: 'real',
+      baseUrl: LOOPBACK,
+      model: '',
+      keySource: 'value',
+      modelLookup: { state: 'failed', reasonClass: 'bad-shape', reasonText: '响应里没有模型列表' },
+      consent: true,
+    });
+    expect(malformed.modelLookupState).toBe('failed');
+    expect(malformed.modelLookupNote).toContain('未能自动获取模型列表');
+  });
+
   it('keeps the offline demo labelled as a demo, and out of the real-run path', () => {
     const view = buildD01View({ mode: 'mock', mockScenario: 'pass', keySource: 'none' });
     expect(view.isDemo).toBe(true);

@@ -32,6 +32,11 @@ let stubPort = 0;
 const seen: Array<{ method: string; url: string; authorization: string | null }> = [];
 /** What the stub answers for anything that is not the model list. */
 const stubStatus = 401;
+/**
+ * What the stub answers with for the model list. P0-4 needs the empty answer as a case of its own:
+ * a well-formed list with nothing in it is an answer, not a malformed response.
+ */
+let stubModels = '{"data":[{"id":"m-one"},{"id":"m-two"}]}';
 
 function stubUrl(path = '/v1'): string {
   return `http://127.0.0.1:${stubPort}${path}`;
@@ -105,7 +110,7 @@ beforeAll(async () => {
     seen.push({ method: request.method ?? '', url, authorization: request.headers.authorization ?? null });
     if (url.endsWith('/models')) {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end('{"data":[{"id":"m-one"},{"id":"m-two"}]}');
+      response.end(stubModels);
       return;
     }
     response.writeHead(stubStatus, { 'content-type': 'application/json' });
@@ -481,5 +486,60 @@ describe('the demo entry, after the merge grew (P0-2)', { timeout: 120_000 }, ()
     const done = await waitForTerminal(demoRunId);
     expect(done.state).toBe('completed');
     expect(seen.length).toBe(before);
+  });
+});
+
+/*
+ * P0-4, the two halves of it.
+ *
+ * The page half: the script that writes the lookup message has to find the node it writes into. It
+ * used to read it once at parse time while the node still sat below the script, so the reference was
+ * null and every message — success, empty, failure — went nowhere. That is a page-order fact, and it
+ * is asserted as one, because the failure mode is invisible: nothing errors, nothing appears.
+ *
+ * The server half: an endpoint that answers with a well-formed empty list has answered. It used to
+ * share the "not a model list" state with a genuinely malformed response, so a working endpoint that
+ * offers nothing to pick read as a broken one.
+ */
+describe('the model lookup, the page and the empty list (P0-4)', { timeout: 120_000 }, () => {
+  it('renders the status node before the script that writes into it', async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const node = html.indexOf('id="modelLookupLive"');
+    const script = html.indexOf('<script>');
+    expect(node).toBeGreaterThan(-1);
+    expect(script).toBeGreaterThan(-1);
+    expect(node).toBeLessThan(script);
+    expect(html).toContain('aria-live="polite"');
+    // Exactly one such node: a second copy would leave the script writing into the wrong one.
+    expect(html.match(/id="modelLookupLive"/g)).toHaveLength(1);
+  });
+
+  it('answers a well-formed empty list with its own state, and a malformed one with bad-shape', async () => {
+    const before = seen.length;
+    try {
+      stubModels = '{"data":[]}';
+      const empty = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, consent: '1' });
+      const emptyBody = (await empty.json()) as { state: string; models?: string[]; reasonClass: string };
+      expect(emptyBody.state).toBe('empty');
+      expect(emptyBody.reasonClass).toBe('empty-list');
+      expect(emptyBody.models).toEqual([]);
+
+      // The contrast case: no list at all is still a malformed response, and stays distinct.
+      stubModels = '{"unexpected":true}';
+      const malformed = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, consent: '1' });
+      const malformedBody = (await malformed.json()) as { state: string; reasonClass: string };
+      expect(malformedBody.state).toBe('failed');
+      expect(malformedBody.reasonClass).toBe('bad-shape');
+    } finally {
+      stubModels = '{"data":[{"id":"m-one"},{"id":"m-two"}]}';
+    }
+    expect(seen.length).toBe(before + 2);
+  });
+
+  it('still offers the models it does have, unchanged', async () => {
+    const answered = await post('/api/models', { baseUrl: stubUrl(), apiKey: TYPED_KEY, consent: '1' });
+    const listed = (await answered.json()) as { state: string; models?: string[] };
+    expect(listed.state).toBe('ok');
+    expect(listed.models).toEqual(['m-one', 'm-two']);
   });
 });

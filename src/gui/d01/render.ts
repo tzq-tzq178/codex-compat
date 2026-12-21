@@ -205,6 +205,10 @@ ${modeChoice}
       <label for="model">模型</label>
       ${modelField(view)}
 ${consentRow}    </div>
+    <!-- P0-4: this node has to exist before the script at the bottom of the page runs. It used to sit
+         below the script, so the script read it while it was still unparsed, held null, and every
+         lookup message — including every failure — was written into nothing. -->
+    <p class="note" id="modelLookupLive" role="status" aria-live="polite"></p>
     <p class="note">${esc(keyNote)}</p>
     <p class="note">只填这三项就够了：地址、Key、模型。预算、超时、场景选择都在下面的「高级选项」里，默认不动即可。</p>
     <div class="action-bar">
@@ -274,10 +278,14 @@ ${demoForm}
   var base = form.querySelector('#baseUrl');
   var key = form.querySelector('#apiKey');
   var select = form.querySelector('#model');
-  var live = document.getElementById('modelLookupLive');
   var start = form.querySelector('button[name="action"][value="run"]');
+  // P0-4: the status node is resolved when a message is actually written, not when this script is
+  // parsed. Reading it once at parse time is what made every message invisible: the node sat below
+  // this script, so the reference was null and the message went nowhere — the failure text was
+  // generated and no operator could ever see it.
   function say(message) {
-    if (live) live.textContent = message;
+    var node = document.getElementById('modelLookupLive');
+    if (node) node.textContent = message;
   }
   function mode() {
     var picked = form.querySelector('input[name="mode"]:checked');
@@ -341,11 +349,16 @@ ${demoForm}
     })
       .then(function (response) { return response.json(); })
       .then(function (result) {
-        if (result && result.state === 'ok' && result.models && result.models.length > 0) {
-          fill(result.models);
-          say('已读取到 ' + result.models.length + ' 个可选模型，可从上面的下拉里选。');
+        var models = result && result.models ? result.models : null;
+        if (result && result.state === 'ok' && models && models.length > 0) {
+          fill(models);
+          say('已读取到 ' + models.length + ' 个可选模型，可从上面的「模型」下拉里选。');
+        } else if (result && (result.state === 'empty' || (result.state === 'ok' && (!models || models.length === 0)))) {
+          // P0-4: an endpoint that answered with an empty list has answered — not a failure, and not
+          // something the operator can act on either. The one useful sentence is "type it yourself".
+          say('端点没有返回可用的模型（列表为空）：在「模型」里手动填写一个名字，检测照常进行。');
         } else {
-          say('未能自动获取模型列表：' + ((result && result.reasonText) || '未给出原因') + '。可以在「手动填写模型名」里写一个，检测照常进行。');
+          say('未能自动获取模型列表：' + ((result && result.reasonText) || '未给出原因') + '。可以在「模型」里手动填写一个名字，检测照常进行。');
         }
       })
       .catch(function () {
@@ -365,7 +378,6 @@ ${demoForm}
   refreshStart();
 })();
 </script>
-<p class="note" id="modelLookupLive"></p>
 </body>
 </html>`;
 }
