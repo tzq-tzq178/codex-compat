@@ -900,8 +900,11 @@ function mergeMainFields(stored, parsed, body) {
     merged.keySource = parsed.keySource;
     merged.keyValue = parsed.keyValue;
   }
-  // An unticked consent checkbox sends nothing, and its absence is not a consent: the stored
-  // value stands, and a run that still needs confirmation stays blocked by the view.
+  // P0-1: the consent is the operator's answer to the page's own question, so a form that carried
+  // it wins over the stored round — in both directions. The hidden `consentField` marker is what
+  // makes "left unticked" readable: an unticked box sends no `consent` at all, and its absence on
+  // its own cannot be told apart from a request that never asked.
+  if (carried('consent') || carried('consentField')) merged.consent = parsed.consent === true;
   if (carried('allowPrivate')) merged.allowPrivate = parsed.allowPrivate;
   if (carried('allowRemote')) merged.allowRemote = parsed.allowRemote;
   return merged;
@@ -1083,7 +1086,7 @@ const server = createServer(async (request, response) => {
         }
         return send(response, 200, 'text/html; charset=utf-8', page);
       }
-      const carriesFields = ['baseUrl', 'apiKey', 'model', 'modelManual', 'mode', 'demoRun', 'consent'].some((key) => body.has(key));
+      const carriesFields = ['baseUrl', 'apiKey', 'model', 'modelManual', 'mode', 'demoRun', 'consent', 'consentField'].some((key) => body.has(key));
       if (stored === undefined && !carriesFields) {
         return send(response, 409, 'text/plain; charset=utf-8', '没有对应的预检记录：请先回到 D01 重新预检。\n');
       }

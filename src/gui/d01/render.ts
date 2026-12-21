@@ -83,11 +83,17 @@ ${options}
 }
 
 export function renderD01Page(view: D01View, options: D01RenderOptions): string {
-  const banner = view.isDemo
-    ? '<p class="banner demo"><span class="glyph">▶</span> DEMO 离线演示：本次运行使用内置假端点，<strong>不发出任何网络请求</strong>，结果只说明检测流程本身可用，不构成任何真实兼容性结论。</p>'
-    : view.mode === 'real'
-      ? '<p class="banner live"><span class="glyph">●</span> 真实检测：点「开始检测」后会向你填写的地址发出真实请求。</p>'
-      : '<p class="banner unknown"><span class="glyph">?</span> 尚未选择检测方式：填写地址与 Key 后点「开始检测」（真实请求），或使用下面的离线演示（不发请求）。</p>';
+  // P0-1: the banner is the page's own statement of what a click will do, so the mode switch has
+  // to rewrite it in the browser — the server only knows the state it rendered.
+  const bannerTexts = {
+    demo: '<span class="glyph">▶</span> DEMO 离线演示：本次运行使用内置假端点，<strong>不发出任何网络请求</strong>，结果只说明检测流程本身可用，不构成任何真实兼容性结论。',
+    live: '<span class="glyph">●</span> 真实检测：点「开始检测」后会向你填写的地址发出真实请求。',
+    unset:
+      '<span class="glyph">?</span> 尚未选择检测方式：填写地址与 Key 后点「开始检测」（真实请求），或使用下面的离线演示（不发请求）。',
+  } as const;
+  const bannerClasses = { demo: 'banner demo', live: 'banner live', unset: 'banner unknown' } as const;
+  const bannerKey = view.isDemo ? 'demo' : view.mode === 'real' ? 'live' : 'unset';
+  const banner = `<p class="${bannerClasses[bannerKey]}" id="modeBanner">${bannerTexts[bannerKey]}</p>`;
 
   const blockers = view.blockers.length === 0
     ? ''
@@ -123,15 +129,35 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
     ? '已收到一次 Key：值只由执行侧held在内存里交给子进程，命令预览、运行快照与报告里都没有它；要换就重新填写一次。'
     : 'Key 不会出现在命令、日志或报告里：执行侧把它交给子进程的环境变量，只在进程存活期间存在。';
 
-  const iconfirmation = view.requiresConfirmation
-    ? `      <span class="consent"><input type="checkbox" id="confirm" name="consent" value="1"${checked(
-        options.values.consent,
-      )}> 我确认：这次运行会向「${esc(view.endpointLabel)}」发送真实请求（${esc(view.endpointNote)}）。</span>\n`
-    : '';
+  // P0-1: the row is part of the form from the first paint — the browser reveals it the moment a
+  // real run is picked — and the hidden marker is what lets the server tell "the box was left
+  // unticked" apart from "the form carried no consent at all".
+  const consentEndpointLabel = view.endpointLabel === '' ? '你填写的地址' : view.endpointLabel;
+  const consentEndpointNote = view.endpointNote === '' ? '地址来源归属未确认' : view.endpointNote;
+  const consentRow = `      <span class="consent" id="consentRow"${
+    view.requiresConfirmation ? '' : ' hidden'
+  }><input type="hidden" name="consentField" value="1"><input type="checkbox" id="confirm" name="consent" value="1"${checked(
+    options.values.consent,
+  )}> 我确认：这次运行会向「${esc(consentEndpointLabel)}」发送真实请求（${esc(consentEndpointNote)}）。</span>\n`;
 
   const modelNote = view.modelLookupNote === null
     ? ''
     : `<p class="banner warn"><span class="glyph">!</span> ${esc(view.modelLookupNote)}</p>`;
+
+  // The demo lives in its own form. Riding on the main form made it inherit the operator's mode
+  // choice — so the one button that promises "0 network requests" was refused with "尚未选择模式"
+  // while it was also the only route a config-less operator could take. Its own hidden mode=mock
+  // keeps that promise regardless of what the first screen holds.
+  const demoForm = `<section class="demo-entry">
+  <h3>离线演示（DEMO）</h3>
+  <p class="note">不想发任何请求、只想看看这东西长什么样？用内置假端点跑一遍：<strong>0 次网络请求</strong>，报告带 DEMO 标识，结论不会被当成真实验证。</p>
+  <form method="post" action="${esc(options.runAction)}">
+    <input type="hidden" name="runId" value="${esc(options.runId)}-demo">
+    <input type="hidden" name="mode" value="mock">
+    <input type="hidden" name="mockScenario" value="pass">
+    <button type="submit" name="demoRun" value="1" class="secondary">运行离线演示（DEMO，不发请求）</button>
+  </form>
+</section>`;
 
   // P0-1: the mode is a choice the operator makes, not a default the page assumes. Nothing is
   // preselected, and the start button stays disabled until one of the two is picked.
@@ -178,19 +204,13 @@ ${modeChoice}
 
       <label for="model">模型</label>
       ${modelField(view)}
-${iconfirmation}    </div>
+${consentRow}    </div>
     <p class="note">${esc(keyNote)}</p>
     <p class="note">只填这三项就够了：地址、Key、模型。预算、超时、场景选择都在下面的「高级选项」里，默认不动即可。</p>
     <div class="action-bar">
       ${startButton}
       <span class="hint">真实检测会向你填写的地址发出请求；先确认地址是你自己的网关。</span>
     </div>
-
-    <section class="demo-entry">
-      <h3>离线演示（DEMO）</h3>
-      <p class="note">不想发任何请求、只想看看这东西长什么样？跑内置假端点：<strong>0 次网络请求</strong>，报告带 DEMO 标识，结论不会被当成真实验证。</p>
-      <button type="submit" name="demoRun" value="1" class="secondary">运行离线演示（DEMO，不发请求）</button>
-    </section>
 
     <details class="panel advanced">
       <summary>高级选项与命令预览 · ${esc(view.advancedNote)}</summary>
@@ -243,6 +263,7 @@ ${rows}
     </details>
   </form>
 ${modelNote}
+${demoForm}
 </section>
 
 <p class="note">结果页：<a href="./d03/index.html">D03 检测结果</a>（只读引用报告）。已有运行：<a href="/runs">R01 工作区</a>。项目视图：<a href="/projects">R01 项目视图</a>。导出与隐私：<a href="/r06">R06 导出确认面板</a>。</p>
@@ -266,9 +287,25 @@ ${modelNote}
     var box = form.querySelector('#confirm');
     return !!box && box.checked;
   }
+  var banner = document.getElementById('modeBanner');
+  var row = document.getElementById('consentRow');
+  var bannerTexts = ${JSON.stringify(bannerTexts)};
+  var bannerClasses = ${JSON.stringify(bannerClasses)};
+  // P0-1: the top of the page says what a click will do, and it follows the radio the operator
+  // picks — before any round trip — including whether the consent row is on screen at all.
+  function syncMode() {
+    var picked = mode();
+    var which = picked === 'mock' ? 'demo' : picked === 'real' ? 'live' : 'unset';
+    if (banner) {
+      banner.className = bannerClasses[which];
+      banner.innerHTML = bannerTexts[which];
+    }
+    if (row) row.hidden = picked !== 'real';
+  }
   // The server refuses a start that does not hold up, and this keeps the button honest before the
   // round trip: no mode, no start; a real run also wants an address, a key and the consent box.
   function refreshStart() {
+    syncMode();
     if (!start) return;
     var picked = mode();
     var ready = picked === 'mock' || (picked === 'real' && base.value.trim() !== '' && key.value.trim() !== '' && consent());

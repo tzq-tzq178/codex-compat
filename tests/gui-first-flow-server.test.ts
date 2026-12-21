@@ -283,3 +283,86 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     expect(seen.length).toBe(before);
   });
 });
+
+describe('the consent the first screen never asked for (P0-1)', { timeout: 120_000 }, () => {
+  async function page(query = ''): Promise<string> {
+    return (await fetch(`${base}/${query}`)).text();
+  }
+
+  it('keeps the consent row in the page, hidden until the operator picks a real run', async () => {
+    const html = await page();
+    const start = html.indexOf('id="firstFlow"');
+    const form = html.slice(start, html.indexOf('</form>', start));
+
+    // The row travels with the form the browser renders: it is there to be revealed, not only
+    // after a precheck round trip.
+    expect(form).toContain('id="consentRow"');
+    expect(form).toContain('name="consentField"');
+    expect(form).toMatch(/<span class="consent" id="consentRow"[^>]*hidden/);
+    // The banner a visitor reads is the one the mode switch rewrites, and the page script is
+    // where that happens — the row and the banner have to be named in it.
+    expect(html).toContain('id="modeBanner"');
+    expect(html).toContain('consentRow');
+    expect(html).toContain('modeBanner');
+
+    // A page that already holds a real precheck renders the row visible: the server state and
+    // the checkbox agree before the visitor touches anything.
+    const real = await page(`?mode=real&baseUrl=${encodeURIComponent(stubUrl())}&consent=1`);
+    const realForm = real.slice(
+      real.indexOf('id="firstFlow"'),
+      real.indexOf('</form>', real.indexOf('id="firstFlow"')),
+    );
+    expect(realForm).not.toMatch(/<span class="consent" id="consentRow"[^>]*hidden/);
+  });
+
+  it('carries a consent ticked on the first screen into the run, over a precheck that stored the opposite', async () => {
+    const before = seen.length;
+    const runId = firstFlowFields(await page()).runId ?? 'ffp1';
+
+    // The precheck round the visitor makes while the box is still unticked.
+    const precheck = await post('/run', {
+      runId,
+      mode: 'real',
+      baseUrl: stubUrl(),
+      apiKey: TYPED_KEY,
+      model: 'stub-model',
+      action: 'precheck',
+      wantHtml: '0',
+    });
+    expect(precheck.status).toBe(200);
+    expect(((await precheck.json()) as { ready?: boolean }).ready).toBe(false);
+
+    // Then they tick the box and click start, on the same first screen.
+    const started = await post('/run', { runId, consent: '1', consentField: '1' });
+    expect(started.status).toBe(303);
+    const realId = (started.headers.get('location') ?? '').replace('/run/', '');
+    await waitForTerminal(realId);
+    expect(seen.length).toBeGreaterThan(before);
+  });
+
+  it('reads an unticked box on the first screen as no consent, whatever a precheck stored', async () => {
+    const before = seen.length;
+    const runId = 'ffp2';
+
+    const precheck = await post('/run', {
+      runId,
+      mode: 'real',
+      baseUrl: stubUrl(),
+      apiKey: TYPED_KEY,
+      model: 'stub-model',
+      consent: '1',
+      consentField: '1',
+      action: 'precheck',
+      wantHtml: '0',
+    });
+    expect(precheck.status).toBe(200);
+    expect(((await precheck.json()) as { ready?: boolean }).ready).toBe(true);
+
+    // The box is unticked, so the browser sends the marker and no `consent`: the run must not
+    // inherit the earlier tick.
+    const started = await post('/run', { runId, consentField: '1' });
+    expect(started.status).toBe(400);
+    expect(await started.text()).toContain('尚不能启动');
+    expect(seen.length).toBe(before);
+  });
+});
