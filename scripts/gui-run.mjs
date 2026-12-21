@@ -207,8 +207,9 @@ function parseForm(body) {
   const flags = allowFlagsFor(baseUrl, consent);
   return {
     runId: textOr(params.get('runId')) ?? randomUUID().slice(0, 8),
-    // The demo button lives inside the same form (P0-2), so it decides the mode on its own rather
-    // than relying on a hidden field the operator cannot see.
+    // The demo entry is a form of its own now — it used to live inside the first screen's form,
+    // where a mode the operator had not chosen yet could veto the button — so the button's own
+    // marker decides the mode instead of a `mode` field nobody sees.
     mode: params.get('demoRun') === '1' ? 'mock' : textOr(params.get('mode')),
     baseUrl,
     model: textOr(params.get('model')),
@@ -888,25 +889,53 @@ function redirect(response, location) {
  * from the new parse, so a field the operator never touched keeps the value they set before —
  * and a field they did touch can never be run as the older value.
  */
+/**
+ * The form fields a first screen owns, in the order the page shows them.
+ *
+ * Read this together with `parseForm`: a key that appears there and not here is a field the
+ * operator can type and the run will silently ignore. That was P0-2 — a direct start (no fresh
+ * precheck in between) kept the stored round's values for everything the list below was missing,
+ * so a typed model, the request budget, the timeouts, the size cap, the scenario selection and the
+ * level floor all fell back to the page's own defaults while the page showed them as filled in.
+ *
+ * Three groups cannot be merged on presence alone, because an empty form value and an absent field
+ * mean different things:
+ *  - `consent`: an unticked box sends nothing, so the hidden `consentField` marker carries the
+ *    difference between "left unticked" and "this form never asked" (P0-1);
+ *  - `scenarios`: the same shape — unticking every box sends no `scenarios` at all, and the marker
+ *    `scenariosField` is what lets "no scenario chosen (run everything)" overrule a stored
+ *    `--only a` instead of inheriting it;
+ *  - the key: `apiKey`/`apiKeyEnv` are one decision with two spellings, handled together below.
+ */
+const FORM_CONTROLLED_KEYS = [
+  'mode',
+  'baseUrl',
+  'model',
+  'modelManual',
+  'mockScenario',
+  'maxRequests',
+  'timeoutMs',
+  'idleTimeoutMs',
+  'maxResponseBytes',
+  'minLevel',
+  'allowPrivate',
+  'allowRemote',
+];
+
 function mergeMainFields(stored, parsed, body) {
   // The stored round may already be holding a typed key; only a submitted key field replaces it.
   const merged = { ...stored, runId: stored.runId };
   const carried = (key) => body.has(key);
-  if (carried('mode')) merged.mode = parsed.mode;
-  if (carried('baseUrl')) merged.baseUrl = parsed.baseUrl;
-  if (carried('model')) merged.model = parsed.model;
+  for (const key of FORM_CONTROLLED_KEYS) {
+    if (carried(key)) merged[key] = parsed[key];
+  }
+  if (carried('consent') || carried('consentField')) merged.consent = parsed.consent === true;
+  if (carried('scenarios') || carried('scenariosField')) merged.scenarios = parsed.scenarios;
   if (carried('apiKey') || carried('apiKeyEnv')) {
     merged.apiKeyEnv = parsed.apiKeyEnv;
     merged.keySource = parsed.keySource;
     merged.keyValue = parsed.keyValue;
   }
-  // P0-1: the consent is the operator's answer to the page's own question, so a form that carried
-  // it wins over the stored round — in both directions. The hidden `consentField` marker is what
-  // makes "left unticked" readable: an unticked box sends no `consent` at all, and its absence on
-  // its own cannot be told apart from a request that never asked.
-  if (carried('consent') || carried('consentField')) merged.consent = parsed.consent === true;
-  if (carried('allowPrivate')) merged.allowPrivate = parsed.allowPrivate;
-  if (carried('allowRemote')) merged.allowRemote = parsed.allowRemote;
   return merged;
 }
 

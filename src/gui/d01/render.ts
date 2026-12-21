@@ -238,7 +238,7 @@ ${consentRow}    </div>
         <label for="minLevel">最低判定等级 --min-level</label>
         <input type="text" id="minLevel" name="minLevel" value="${esc(options.values.minLevel)}" placeholder="默认 RESPONSES-COMPATIBLE">
       </div>
-      <div class="scenario-set">${choices}</div>
+      <div class="scenario-set"><input type="hidden" name="scenariosField" value="1">${choices}</div>
       <p class="note">${esc(view.selectionNote)}</p>
       <div class="action-bar">
         <button type="submit" name="action" value="precheck" class="secondary" formnovalidate>只预检（不启动）</button>

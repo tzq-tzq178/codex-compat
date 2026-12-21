@@ -366,3 +366,120 @@ describe('the consent the first screen never asked for (P0-1)', { timeout: 120_0
     expect(seen.length).toBe(before);
   });
 });
+
+/*
+ * P0-2: the folded section is decoration if the server drops its fields on the way to the process.
+ *
+ * A direct start is where that shows: the page render already stored a precheck of its own (the
+ * page is addressable, and the model lookup refreshes it), the operator then types into both the
+ * first screen and the folded section and clicks start — and nothing else is left to rescue the
+ * fields the merge forgot. The command the process actually runs is the only honest witness.
+ */
+describe('a direct start that carries the advanced fields (P0-2)', { timeout: 120_000 }, () => {
+  it('runs what the form said: the typed model, every limit, one scenario, the level floor', async () => {
+    const rendered = firstFlowFields(
+      await (await fetch(`${base}/?mode=real&baseUrl=${encodeURIComponent(stubUrl())}`)).text(),
+    );
+    const runId = rendered.runId ?? '';
+    expect(runId).not.toBe('');
+
+    const started = await post('/run', {
+      ...rendered,
+      mode: 'real',
+      baseUrl: stubUrl(),
+      apiKey: TYPED_KEY,
+      model: 'm-one',
+      modelManual: 'm-manual',
+      maxRequests: '3',
+      timeoutMs: '12345',
+      idleTimeoutMs: '2345',
+      maxResponseBytes: '4096',
+      minLevel: 'CODEX-SMOKE-TESTED',
+      scenarios: 'a',
+      consent: '1',
+      consentField: '1',
+      action: 'run',
+    });
+    expect(started.status).toBe(303);
+
+    const done = await waitForTerminal(runId);
+    const notes = (done.notes as Array<{ text?: string }>).map((entry) => entry.text ?? '').join('\n');
+    const config = done.config as {
+      modelManual?: string;
+      scenarios?: string[];
+      minLevel?: string;
+      limits?: Record<string, number | null>;
+    };
+
+    // What the child process was actually told to run.
+    expect(notes).toContain('--model m-manual');
+    expect(notes).toContain('--max-requests 3');
+    expect(notes).toContain('--timeout 12345');
+    expect(notes).toContain('--idle-timeout 2345');
+    expect(notes).toContain('--max-response-bytes 4096');
+    expect(notes).toContain('--min-level CODEX-SMOKE-TESTED');
+    expect(notes).toContain('--only a');
+
+    // And what the page reads back afterwards.
+    expect(config.modelManual).toBe('m-manual');
+    expect(config.scenarios).toEqual(['a']);
+    expect(config.minLevel).toBe('CODEX-SMOKE-TESTED');
+    expect(config.limits).toEqual({
+      maxRequests: 3,
+      timeoutMs: 12345,
+      idleTimeoutMs: 2345,
+      maxResponseBytes: 4096,
+    });
+  });
+
+  it('leaves an untouched folded section alone instead of inventing limits for it', async () => {
+    const rendered = firstFlowFields(
+      await (await fetch(`${base}/?mode=real&baseUrl=${encodeURIComponent(stubUrl())}`)).text(),
+    );
+    const runId = rendered.runId ?? '';
+
+    // Nothing in the folded section is touched: the stored round keeps the defaults, so the run
+    // carries no invented limit of its own.
+    const started = await post('/run', {
+      ...rendered,
+      mode: 'real',
+      baseUrl: stubUrl(),
+      apiKey: TYPED_KEY,
+      model: 'm-one',
+      consent: '1',
+      consentField: '1',
+      action: 'run',
+    });
+    expect(started.status).toBe(303);
+    const done = await waitForTerminal(runId);
+    const notes = (done.notes as Array<{ text?: string }>).map((entry) => entry.text ?? '').join('\n');
+    expect(notes).not.toContain('--max-requests 0');
+    expect(done.config).toMatchObject({ minLevel: null, scenarios: [], modelManual: null });
+  });
+});
+
+/*
+ * The acceptance row that says the merge must leave the demo alone. The demo entry posts from its
+ * own form, with its own run id and its own hidden mode, so it never passes through
+ * `mergeMainFields` — and completing the list above must not have changed that.
+ */
+describe('the demo entry, after the merge grew (P0-2)', { timeout: 120_000 }, () => {
+  it('still runs offline from its own form without touching the endpoint', async () => {
+    const rendered = firstFlowFields(await (await fetch(`${base}/`)).text());
+    const demoRunId = `${rendered.runId ?? ''}-demo`;
+    expect(rendered.runId).toBeDefined();
+    const before = seen.length;
+
+    const started = await post('/run', {
+      runId: demoRunId,
+      mode: 'mock',
+      mockScenario: 'pass',
+      demoRun: '1',
+    });
+    expect(started.status).toBe(303);
+
+    const done = await waitForTerminal(demoRunId);
+    expect(done.state).toBe('completed');
+    expect(seen.length).toBe(before);
+  });
+});
