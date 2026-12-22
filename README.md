@@ -41,7 +41,7 @@ npx codex-compat-cli@0.2.0 gui
 From a checkout, `npm run gui` runs the same server from the repository's sources without building first (through
 the repo's own `tsx` dev dependency); a package that carries the page runs the built copy inside `dist/gui/`
 instead, and that route needs nothing but Node.
-The published `0.1.8` predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
+The previous release, `0.1.8`, predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
 package from **0.2.0** on (58 entries, 21 of them under `dist/gui/`). `--port` changes the port (the
@@ -96,8 +96,8 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — this tree is `0.2.0`, the release being prepared; `0.1.8` is the published npm version**
-> (published 2026-12-21, `dist.shasum b5d5a36f…`). Mock evidence is not gateway evidence; the
+> **Preview — `0.2.0` is the published npm version**
+> (published 2026-12-22, `dist.shasum 5b614957…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
