@@ -34,7 +34,6 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-# The page ships with the npm package from 0.2.0 on — on the published 0.1.8 this command does not exist yet.
 npx codex-compat-cli@0.2.0 gui
 ```
 
@@ -45,8 +44,7 @@ instead, and that route needs nothing but Node.
 The published `0.1.8` predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
-package from **0.2.0** on; until that version is published, start it from a checkout or from a tarball you built
-yourself (`npm pack`, then `npm exec --package ./codex-compat-cli-<version>.tgz -- codex-compat gui`). `--port` changes the port (the
+package from **0.2.0** on (58 entries, 21 of them under `dist/gui/`). `--port` changes the port (the
 default is 4517) and `--open` opens your browser. If the port is already taken the server moves to a free one and
 says so in the same output rather than dying with `EADDRINUSE`. `Ctrl+C` stops it.
 
@@ -98,8 +96,8 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — `0.1.8` is the published npm version** (published
-> 2026-12-21, `dist.shasum b5d5a36f…`). Mock evidence is not gateway evidence; the
+> **Preview — this tree is `0.2.0`, the release being prepared; `0.1.8` is the published npm version**
+> (published 2026-12-21, `dist.shasum b5d5a36f…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -249,9 +247,9 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The published `0.1.8` package ships `dist/`,
-`fixtures/`, `docs/*.md` and the root documents — 36 entries and no `dist/gui/`. A package built from this tree
-adds the page's build output, for 57 entries, 21 of them under `dist/gui/` (both counts printed by
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.2.0` package ships `dist/`,
+`fixtures/`, `docs/*.md` and the root documents — 58 entries, 21 of them under `dist/gui/` (the page's build
+output). The previous `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
 `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
 document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
 the tree in front of you. A `--baseline examples/verdicts/pass/report.json` style command therefore needs a
@@ -432,7 +430,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.1.8 check \
+          npx -y codex-compat-cli@0.2.0 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
@@ -646,7 +644,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (57 files, 554 tests)
+├── tests/          the vitest suite (68 files, 648 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

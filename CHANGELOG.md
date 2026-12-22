@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Pending. None of the items below may be claimed as shipped until they appear in a
+Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### The three new-user frictions found against `0.1.6`, addressed in this tree (unreleased)
+## [0.2.0] — 2026-12-22
+
+Release round: the local GUI ships inside the npm package, the result page speaks in four
+conclusions, and the three new-user frictions found against `0.1.6` are fixed.
+
+### The three new-user frictions found against `0.1.6`, fixed in `0.2.0`
 
 - **A run without a credential sends nothing, loopback included** (DB-002). It exits `2`, prints no verdict
   line and puts zero requests on the wire, for a loopback target, a remote one and an `--api-key-env` variable
@@ -36,7 +41,7 @@ released version with evidence in the repository.
   repeat replaces the earlier one) and the GUI screenshots are marked as next publish's work rather than
   replaced by a mock-up.
 
-### Stage 1 of the local GUI in the tree after `0.1.6` (unreleased)
+### Stage 1 of the local GUI (shipped in `0.2.0`)
 
 - **`gui/d03/` renders a committed verdict report as a page a reviewer can read.** It is a view over the
   report and never over the run: the level, the ceilings, the counters and the failure blocks are quoted with
@@ -61,7 +66,7 @@ released version with evidence in the repository.
   adds. Neither a version bump nor a publish belongs to this round.
 - Field-by-field mapping, sample hashes and replay commands: [`docs/gui-d03-field-map.md`](docs/gui-d03-field-map.md).
 
-### Stage 2 of the local GUI in the tree after `0.1.6` (unreleased)
+### Stage 2 of the local GUI (shipped in `0.2.0`)
 
 The start page and the run page, with the execution side that connects them. Still in the tree only, still out of
 the npm tarball, and the CLI's own behaviour is untouched by all of it.
@@ -83,7 +88,7 @@ the npm tarball, and the CLI's own behaviour is untouched by all of it.
   last one driving a real server on loopback.
 - **Docs**: `docs/gui-local.md` describes starting the page, its dependencies, the call boundary and the page map.
 
-### Stage 3 of the local GUI in the tree after `0.1.6` (unreleased)
+### Stage 3 of the local GUI (shipped in `0.2.0`)
 
 The step editor (R04) — the document and evidence work surface — in the shape the frozen matrix
 allows at this stage.
@@ -109,7 +114,7 @@ allows at this stage.
   document's own quality block, its mock-run markers and the call boundary.
 - Tests: `tests/gui-r04-view.test.ts` (18) and `tests/gui-r04-render.test.ts` (7).
 
-### Stage 3, second surface: the R02/R03 import, confirmation and processing pages (unreleased)
+### Stage 3, second surface: the R02/R03 import, confirmation and processing pages (shipped in `0.2.0`)
 
 Two pages over one task state — the matrix makes that a hard constraint, because two pages
 keeping their own progress are two pages that will disagree.
@@ -132,7 +137,7 @@ keeping their own progress are two pages that will disagree.
   seed — the real import/confirm chain is accepted in stage 5, once the privacy defects are closed.
 - Tests: `tests/gui-r02r03-view.test.ts` (14) and `tests/gui-r02r03-render.test.ts` (8).
 
-### R01: the workspace list and the reconnect path (unreleased, closes stage 2)
+### R01: the workspace list and the reconnect path (shipped in `0.2.0`, closes stage 2)
 
 - **A run survives the page that started it.** Every transition writes `gui-reports/<runId>/run.json`; `/runs` reads
   those files and lists each run with its state, mode, start time, exit code and a way back in. A file that cannot be
@@ -144,7 +149,7 @@ keeping their own progress are two pages that will disagree.
   finished record answers 409 instead of pretending to cancel something.
 - **Tests**: `tests/gui-runs-history.test.ts` (10 cases) drives a real server against seeded records.
 
-### R01: the cross-project view (unreleased, second half of stage 2)
+### R01: the cross-project view (shipped in `0.2.0`, second half of stage 2)
 
 - **`/projects` reads a snapshot; it never collects one.** `scripts/project-snapshot.mjs` (new, `npm run
   snapshot:projects`) measures what a local command can observe — git state, the archived verdict reports, the
@@ -161,7 +166,7 @@ keeping their own progress are two pages that will disagree.
 - **Tests**: `tests/gui-r01-view.test.ts` (10 cases) pins the separation, the `未提供` rule and both expiry paths.
 - **Still out of the tarball, still no version bump** — this half changes no CLI behaviour.
 
-### Stage 5 of the local GUI in the tree after `0.1.6` (unreleased, R06 export and privacy)
+### Stage 5 of the local GUI (shipped in `0.2.0`, R06 export and privacy)
 
 - **The export confirmation panel, without the standalone page the frozen matrix cut.** `/r06` prints the four formats with the evidence behind each availability claim; a format this round did not re-run reads `未在本版复核` rather than available.
 - **Baseline artifacts stay labelled as baselines.** The four files measured before the rec2sop audit fixes are listed with their sizes and sha256 prefixes under `前置基线（修复前）`, never as this round's result.
@@ -181,16 +186,15 @@ keeping their own progress are two pages that will disagree.
 - **A report that outlived its record is shown, not hidden.** A report directory without `run.json` is listed with its report facts and a note that the run's configuration and end state cannot be checked.
 - **The deferred capabilities are named.** Search, tags, bulk actions and filtering are stated as not delivered in the first version, and the page contains no such control.
 
-### The local GUI ships in the package, and the result page speaks in four conclusions (0.2.0, pending release)
+### The local GUI ships in the package, and the result page speaks in four conclusions
 
 The stages above were reachable only from a checkout; this round makes the page part of the package and makes the
-result page say what its conclusion is. Nothing here is released: `package.json` still reads `0.1.8`, and no tag
-and no publish belong to this round.
+result page say what its conclusion is.
 
 - **The page ships in the tarball.** `scripts/build-gui-server.mjs` bundles the server into `dist/gui/server.js`,
   `dist/gui/**` sits inside `files[]`, and `check:pack` requires `dist/gui/server.js`, the three stylesheets, the
   static result page and the export fixture while keeping the `gui/` sources out. The tree's tarball grows from
-  36 entries to 57, 21 of them under `dist/gui/`; the published `0.1.8` tarball has none of them and no `gui`
+  36 entries to 58, 21 of them under `dist/gui/`; the published `0.1.8` tarball has none of them and no `gui`
   command (`--help` lists `check / codex-smoke / doctor / fixes / help / mock`), which the READMEs now say with
   the version boundary instead of implying the command already works.
 - **`codex-compat gui` starts that page.** `127.0.0.1` only, default port `4517`, prints `GUI_PORT=<n>` and the
@@ -218,6 +222,27 @@ and no publish belong to this round.
 - **README and `docs/gui-local.md` tell the same story as the code**: starting from a checkout or from the
   packaged CLI, loopback binding, the DEMO run, what a live run costs, and how a key is handed over — into the
   child's environment, never the command line, a log, a response or a run snapshot.
+
+### Known limitations in `0.2.0` (unchanged, not fixed here)
+
+- **Contract calibration is not finished.** The grading of `output_item.done` and the other
+  assertions on the calibration list is provisional, and added-only protocol variants can
+  produce false positives. Calibration is scheduled for `0.2.1`.
+- **`previous_response_id` wording awaits the Astra final review.** This version does not
+  claim the wording was downgraded or changed; the unified wording is scheduled for `0.2.1`.
+- **Protocol compatibility is not task capability.** A passing run says the endpoint speaks the
+  Codex Responses dialect as measured by that run; it does not measure latency, cost or whether
+  tools actually complete the task, and `RESPONSES-COMPATIBLE` is not a Codex CLI compatibility
+  certification.
+- **The real-world sample is bounded and partly self-reported.** The ~35-provider count is a
+  self-reported sign-up count without a complete ledger; the auditable ten-entry ledger ships
+  in `docs/cases/screening-ledger.md` (two entries with raw reports and recorded SHA-256). Those
+  two positives ran one gateway, one model, one workflow; neither is `CODEX-READY` (`cliSmoke`
+  is null), and the real Codex CLI end-to-end pass is a separate case
+  (`docs/cases/l2-self-hosted-gateway.md`).
+- **R13 and R14 were not run.** R13 (a newcomer's three-model path) and R14 (an outsider given
+  only the GitHub link) could not be executed in this environment; they are recorded as
+  not-run gates, not passes.
 
 ## [0.1.8] — 2026-12-21
 
