@@ -133,6 +133,25 @@ const SCAN = `(() => {
   };
 })()`;
 
+/**
+ * R12 (third visual-gate round): monospace tokens — absolute paths, 64-character SHA-256 — are
+ * single unbreakable words when they contain no hyphen or slash. On a 390px screen they must wrap
+ * instead of widening the document. A local checkout with a short path would pass without ever
+ * exercising the rule, so the check injects a 64-character hash (no break opportunity at all) into
+ * the open fold's `<code>` and measures again: the measurement, not the machine's path length,
+ * decides whether the rule exists. Measured before the fix on 651d512: scrollWidth=481 vs 390.
+ */
+const LONG_TOKEN = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+const LONG_TOKEN_INJECT = `(() => {
+  const folds = [...document.querySelectorAll('details')];
+  for (const fold of folds) fold.open = true;
+  const candidates = [...document.querySelectorAll('code')];
+  const target = candidates.sort((a, b) => b.textContent.length - a.textContent.length)[0] ?? null;
+  if (target === null) return null;
+  target.textContent = ${JSON.stringify(LONG_TOKEN)};
+  return { length: target.textContent.length, inFold: target.closest('details') !== null };
+})()`;
+
 class Session {
   constructor(ws) {
     this.ws = ws;
@@ -224,6 +243,20 @@ function edgePath() {
   return null;
 }
 
+/**
+ * One PNG of the frame as it stands. Headless Edge hands back the previous paint for a moment
+ * after a navigation, so the first capture is discarded and the second one is kept — and the URL
+ * the shot belongs to is read back, because a picture that cannot name its own page is not
+ * evidence.
+ */
+async function screenshot(session, file) {
+  await session.send('Page.captureScreenshot', { format: 'png' });
+  await sleep(300);
+  const shot = await session.send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(file, shot.data, 'base64');
+  return { file, url: await session.evaluate('location.href') };
+}
+
 async function snapshot(session, name, url, viewport, expandFold) {
   await session.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
   await session.send('Page.navigate', { url });
@@ -297,6 +330,22 @@ function conclusionChecks(page, expectation) {
   ];
 }
 
+/**
+ * R12: the long-token wrap. Runs on a snapshot whose fold was opened and whose first `<code>` was
+ * replaced by LONG_TOKEN; a document that stays inside the viewport proves the stylesheet wraps
+ * unbreakable words instead of relying on local paths happening to be short.
+ */
+function longTokenChecks(entry) {
+  const { measured, injected } = entry;
+  return [{
+    name: `${entry.name}: a ${String(injected.length)}-character token in the open fold wraps (document stays inside ${String(measured.innerWidth)}px)`,
+    ok: measured.docScrollWidth <= measured.innerWidth,
+    detail: `inFold=${String(injected.inFold)} scrollWidth=${String(measured.docScrollWidth)} innerWidth=${String(measured.innerWidth)}${
+      measured.overflowing.length === 0 ? '' : ` offenders=${JSON.stringify(measured.overflowing.slice(0, 3))}`
+    }`,
+  }];
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const outIndex = args.indexOf('--out');
@@ -351,18 +400,55 @@ async function main() {
   let report;
   let all = [];
   try {
+    // Pictures for the reviewer's own eye: each phone frame is captured while it is the current
+    // page (a later capture would photograph whichever page was loaded last), so a reading of
+    // 375/390 can be checked against a screenshot of the same frame.
+    const shotsDir = join(dirname(outFile), 'gui-acceptance-shots');
+    mkdirSync(shotsDir, { recursive: true });
+    const shots = [];
+    const shoot = async (page) => {
+      shots.push(await screenshot(session, join(shotsDir, `${page.name}.png`)));
+      return page;
+    };
     const pages = [
-      await snapshot(session, 'first-screen-390', `${base}/`, PHONE, false),
-      await snapshot(session, 'first-screen-390-advanced', `${base}/`, PHONE, true),
+      await shoot(await snapshot(session, 'first-screen-390', `${base}/`, PHONE, false)),
+      await shoot(await snapshot(session, 'first-screen-390-advanced', `${base}/`, PHONE, true)),
       await snapshot(session, 'first-screen-1200', `${base}/`, DESKTOP, false),
       await snapshot(session, 'result-protocol-390', `${base}/d03#example-fail-no-tools`, PHONE, false),
+      await shoot(await snapshot(session, 'result-protocol-390-fold', `${base}/d03#example-fail-no-tools`, PHONE, true)),
     ];
-    report = { base, root, generatedAt: new Date().toISOString(), pages };
+    // The two fold-open snapshots get a long path injected and are measured again, then reloaded
+    // clean: the reading that decides the R12 check must come from the injected page, never from
+    // the length of the path this machine happens to use.
+    const longTokens = [];
+    for (const page of [pages[1], pages[4]]) {
+      // Navigate again before injecting: the pages array has already moved the browser on to the
+      // last frame, and a check that measures whatever happens to be loaded measures the wrong page.
+      await session.send('Page.navigate', { url: page.url });
+      await sleep(900);
+      if (page.url.includes('#')) {
+        for (let i = 0; i < 12; i += 1) {
+          if ((await session.evaluate(`Boolean(document.querySelector('.panel.conclusion'))`)) === true) break;
+          await sleep(250);
+        }
+      }
+      const injected = await session.evaluate(LONG_TOKEN_INJECT);
+      if (injected === null) throw new Error(`no <code> in the open fold of ${page.name}`);
+      const loaded = await session.evaluate('location.href');
+      if (loaded !== page.url) throw new Error(`${page.name}: injected into ${String(loaded)}, not ${page.url}`);
+      longTokens.push({ name: page.name, injected, measured: await session.evaluate(MEASURE) });
+      shots.push(await screenshot(session, join(shotsDir, `${page.name}-long-token.png`)));
+      await snapshot(session, page.name, page.url, page.viewport, true);
+    }
+    report = { base, root, generatedAt: new Date().toISOString(), pages, longTokens, shots };
     all = checksFor(pages[0]).concat(
       checksFor(pages[1]),
       checksFor(pages[2]),
       checksFor(pages[3]),
+      checksFor(pages[4]),
       conclusionChecks(pages[3], { classList: 'unusable tone-fail', headline: '不能用' }),
+      longTokenChecks(longTokens[0]),
+      longTokenChecks(longTokens[1]),
     );
     for (const check of all) log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}  ${check.detail}`);
   } finally {

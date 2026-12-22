@@ -284,6 +284,15 @@
   color: var(--color-text-muted);
 }
 
+/* R12 (third visual-gate round): a monospace token — an absolute path, a 64-character SHA-256 —
+ * is one unbreakable word. Without a wrap rule it widens the whole document on a 390px screen
+ * (measured on 651d512: scrollWidth 481 against innerWidth 390, with the advanced fold open).
+ * Wrap it instead of letting it push the phone screen sideways. */
+.page code,
+.panel code {
+  overflow-wrap: anywhere;
+}
+
 .ladder {
   display: flex;
   flex-wrap: wrap;
