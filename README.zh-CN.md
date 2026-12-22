@@ -13,6 +13,9 @@
 它是诊断工具，不是评测工具：判的是协议一致性、流帧结构、状态衔接，**不评判模型回答质量**。它从不接受命令行里的密钥，
 未经 `--allow-remote` 也绝不访问公网端点。
 
+npm 包名是 **`codex-compat-cli`**，装出来的命令是 `codex-compat`。npm 上另有一个叫 `codex-compat` 的项目，
+与本工具无关、也不含本工具任何代码。
+
 ## 快速开始
 
 ```bash
@@ -27,13 +30,20 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli gui
+# 页面自 0.2.0 起才随包提供 —— npm 上已发布的 0.1.8 还没有这个命令。
+npx codex-compat-cli@0.2.0 gui
 ```
 
 `gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
-运行同一个服务端（直接读 `src/`，不用先构建）；发布包里跑的是 `dist/gui/` 里那份，两条路径都不依赖 devDependency。
+跑的是同一个服务端（直接读仓库源码，不用先构建，走仓库自带的 `tsx` devDependency）；带页面的包里跑的是构建好的
+`dist/gui/` 里那份，那条路径只依赖 Node。已发布的 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
+`npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
+命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供：该版本上 npm 之前，
+请从源码检出启动，或先 `npm pack` 再跑你打出来的 tarball：`npm exec --package ./codex-compat-cli-<version>.tgz -- codex-compat gui`。
 `--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
+
+你在页面里填的 Key 只作为环境变量交给这次运行、从不作为参数：它不会写进日志、报告或运行快照，也只会发往你填的那个地址。
 
 第二条命令就是全部产品：一个地址、一个密钥、一个判定、一份报告。
 
@@ -60,6 +70,10 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 **缺 Key 或 Key 为空是拒跑，不是警告**：exit `2`、一个请求都不发、不打判定——回环目标也不例外，因为没有凭据的运行只能
 测出网关怎么拒绝一个空 Key。只有 `--mock` 和 `doctor` 两个例外（见下文「退出码」）。
 
+**真实检测会消耗额度。** 检测会向你自己填的那个端点发请求：每次运行最多 `--max-requests`（默认 8）个真实的
+`POST …/responses`，另外页面读取地址时还会发一次模型列表查询。这些请求可能被计费、被限流，或计入该服务商的额度
+——所以对着计费网关跑一次检测，是在动你的额度，不是空转。`--mock`、`doctor` 和页面的离线 DEMO 一律不发请求、不产生费用。
+
 `--base-url` 只在实测时需要：工具刻意不做任何"默认厂商地址"的回退，`--mock` 才是默认目标，而且它不是桩——
 走的还是同一条流水线、同一套断言、同一份报告。mock 运行还会在**每一种格式的最顶部**打一行 `OFFLINE DEMO`
 横幅：拿夹具跑出来的 `RESPONSES-COMPATIBLE` 不能当成对任何网关的结论。
@@ -83,11 +97,11 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 
 ![GUI 首次流程：地址、Key、模型三件事](docs/assets/gui-first-flow.png)
 
-*GUI 首屏，2026-12-21 由本检出上的 `npm run gui` 真实渲染截取：三个字段、一个主按钮，其余收进「高级选项」。图里页眉那行本机检出路径已替换成占位文字。*
+*GUI 首屏，2026-12-22 由当前检出上的已发布页面（`node dist/cli.js gui`）真实渲染截取：先选检测方式，再填地址、Key、模型三件事，其余收进「高级选项」；离线演示不需要任何端点。图里页眉那行本机检出路径已替换成占位文字。*
 
 ![一次演示运行的结果页](docs/assets/gui-result.png)
 
-*一次演示（`--mock`）运行的结果页：顶层结论、结论的依据与上限、没验证的部分、未测试清单，以及「Codex 配置」交接面板。因为这是演示运行，面板明说没有可写进配置的真实地址，而不是编一个。真实端点跑到 `RESPONSES-COMPATIBLE` 的运行会多出配置片段与复制按钮。*
+*一次演示（`--mock`）运行结果页的上部：顶层结论、结论的依据与上限、没验证的部分、未测试清单，以及「Codex 配置」交接面板。因为这是演示运行，面板明说没有可写进配置的真实地址，而不是编一个。真实端点跑到 `RESPONSES-COMPATIBLE` 的运行会多出配置片段与复制按钮。*
 
 英文主文档见 [README.md](README.md)。
 
@@ -163,10 +177,10 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**：包里只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 36 个条目，打包约 0.7 MB、解包约 2.4 MB（其中大半是 source map —— 故意保留：一个诊断工具的结论本该可审计）。
-精确字节这里故意不写：任一发布页面一改它就变，写了这一页下次改动就成了错值；当前数字由 `npm run check:pack`
-对着你手上这棵树打印。
+这两份归档只存在于仓库里，**不在 npm 包里**。已发布的 `0.1.8` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+一共 36 个条目，其中没有 `dist/gui/`；用这棵树构建出来的包会带上页面的构建产物，变成 57 个条目，其中 21 个在
+`dist/gui/` 下（两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
+写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
 [docs/how-it-works.md](docs/how-it-works.md)。
 
@@ -304,9 +318,9 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 ## 早期真实环境验证
 
-我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。
+我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。**两份正样本报告都在本仓库里、且已脱敏**：[gui/d03/samples/real-callbox.report.json](gui/d03/samples/real-callbox.report.json) 与 [gui/d03/samples/real-apiyi.report.json](gui/d03/samples/real-apiyi.report.json)——判定均为 `RESPONSES-COMPATIBLE`、`mode: live`、端点字段已清空。**那 35 家的筛查清单不在本仓库**：这个数字请当成自报的计数，上面两份报告才是它的证据。
 
-在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**（该 PASS 来自本仓库之外的独立端到端验收记录，**不是** `check` 的端点判定）。该任务覆盖**读文件、改代码与执行测试**。
+在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**（该 PASS 来自本仓库内 [docs/cases/l2-self-hosted-gateway.md](docs/cases/l2-self-hosted-gateway.md) 记载的独立端到端验收，**不是** `check` 的端点判定）。该任务覆盖**读文件、改代码与执行测试**。
 
 这证明了「该网关 + 该配置」下存在一条可用的集成路径。它不构成对供应商广泛兼容性、多网关覆盖、或跨模型与跨配置的通用兼容性的任何结论。
 

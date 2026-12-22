@@ -2,23 +2,37 @@
 
 A page you start yourself, on your own machine, that shows what `codex-compat` found — and can start a run for
 you. It is part of this repository, not a service: nothing here listens on anything but loopback, nothing leaves
-your machine, and it is deliberately not shipped in the npm tarball.
+your machine, and it sends no telemetry. Since 0.2.0 the page ships inside the npm tarball (`dist/gui/**`); the
+published 0.1.8 does not carry it and has no `gui` command at all.
 
 ## Starting it
 
 ```bash
-npm run build      # the page runs the built CLI when it can
+# from a checkout
+npm run build      # builds dist/ (the CLI), gui/ and dist/gui/server.js (the page's server)
 npm run gui        # prints GUI_PORT=<n> and GUI ready: http://127.0.0.1:<n>/
+
+# from the packaged CLI (0.2.0 and later)
+npx codex-compat-cli@0.2.0 gui
+node dist/cli.js gui        # same thing from a checkout that has been built
 ```
 
-`npm run gui` runs `scripts/gui-run.mjs`. It binds `127.0.0.1` only and takes `--port` (default `0`, meaning
-"pick a free one"), `--repo` and `--cli`. There is no configuration file and no daemon: closing the process closes
-the page.
+`npm run gui` runs `scripts/gui-run.mjs`; `codex-compat gui` starts the built server `dist/gui/server.js` and
+prints the address it bound. Both bind `127.0.0.1` only and take `--port` (default `4517`; a busy port is replaced
+by a free one and the address actually bound is the one printed). There is no configuration file and no daemon:
+closing the process closes the page.
 
-Dependencies are the repository's own: Node (the version in `package.json`), `tsx` (already a dev dependency) and
-the built CLI in `dist/` — with `src/cli.ts` through `tsx` as the fallback when `dist/` has not been built. No
-network access is needed for a mock run; a real run makes exactly the requests the CLI would have made, because it
-*is* the CLI that made them.
+Dependencies are the repository's own: Node (the version in `package.json`) and, for `npm run gui` only, the
+already-declared `tsx` dev dependency. The packaged route needs nothing beyond Node, because it runs the built
+server. No network access is needed for a mock run; a real run makes exactly the requests the CLI would have made,
+because it *is* the CLI that made them.
+
+## What it costs
+
+A live run spends real quota. It sends up to `--max-requests` (default 8) real `POST …/responses` calls, plus
+whatever the individual checks issue, all to the address you typed; and the first screen's model-list lookup sends
+one request to that address when you leave the address field. Those calls may bill you, rate-limit you or consume
+your plan. `--mock`, `doctor` and the offline DEMO send nothing and cost nothing.
 
 ## What the page can and cannot touch
 
@@ -27,9 +41,11 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 - **The argv is built by the view model, never by the request.** The preview shown on the start page and the argv
   the execution side spawns come from the same `buildD01View` call. Nothing a browser sends is turned into a
   command, an option name or a path.
-- **The page never receives a key.** The start form takes an environment variable *name* (`MY_KEY`); the CLI
-  resolves the value in its own process. A literal key is refused before the run starts, and keys are never written
-  to a log, a response or a run snapshot.
+- **The key you type lives in the process, not in a file.** The start form takes the key value; the page hands it
+  to the execution side on the same loopback host, which puts it in the child process's environment
+  (`CODEX_COMPAT_API_KEY`). It never reaches the command line, a log, a response or a run snapshot — the record
+  written beside a run keeps the variable *name*, not the value. `codex-compat check` itself still refuses
+  `--api-key` outright; there the value comes from `--api-key-env <NAME>`.
 - **Loopback only.** The server binds `127.0.0.1`. It is not a shared service and has no authentication, because
   keeping it off every other interface is the boundary instead.
 - **Run output stays local.** A run's report lands in `gui-reports/<runId>/`, which `.gitignore` ignores for the
@@ -46,9 +62,9 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 
 | Page | Path | What it shows |
 | --- | --- | --- |
-| D01 — start | `/` | Mode (mock or real endpoint), the endpoint's attribution and consent line, the key's environment-variable name, the hard limits, the scenario list, and the exact argv the run will use. |
+| D01 — start | `/` | The detection mode (offline demo, or a real endpoint), the endpoint's attribution and consent line, the address, the key and the model, the hard limits, the scenario list, and the exact argv the run will use. |
 | D02 — run | `/run/<runId>` | The run's lifecycle state in words, a timeline, per-scenario counters, the failure detail when one failed, and the recovery options. |
-| D03 — result | `/report/<runId>`, `/d03` | The verdict page: the level quoted from the report, the ceiling comparison, the four counts, the untested list, the failures in detail. `/d03` opens the committed samples without running anything. See [gui-d03-field-map.md](gui-d03-field-map.md). |
+| D03 — result | `/report/<runId>`, `/d03` | The verdict page: the conclusion the report itself reached (usable / operational / unusable / not measured), what it rests on, what it cannot prove, the four counts, the untested list, the failures in detail, and the Codex config handover panel when the run can support one. `/d03` opens the committed samples without running anything. See [gui-d03-field-map.md](gui-d03-field-map.md). |
 | R01 — workspace | `/runs` | The workspace the frozen matrix asks for: every run record on disk (`gui-reports/<runId>/run.json`, written by the execution side on each transition), with its state, mode, start time, exit code and a way back in. A record past its 24-hour window is kept for the archive and offers no reconnect; a record that cannot be parsed is counted and reported, never hidden; the page starts nothing and re-runs nothing. |
 | R01 — projects | `/projects` | The cross-project view: one panel per project, five dimensions printed separately (processing, privacy, verification, documentation, export) with the basis for each value. It reads `gui-reports/projects.json` — written by `npm run snapshot:projects` — and never collects on demand; a dimension the snapshot did not measure reads `未提供`, and a snapshot older than 24 hours is marked expired and offers no action. |
 | R04 — editor | `/r04` | The document and evidence surface: the steps of a `steps.json`, each with its evidence reference, its verification state and its location, plus the file's own quality block, the shared-frame call-outs and the legacy-field note. `?sample=` picks the sample the page opens. Edits (`POST /api/r04/op`: add, edit, delete, move, undo, redo, rebind) go through one commit path — onto the undo stack, the quality result expired, and a rebound step's verification set back to `pending`. Steps a later stage owns (merge, split, gap-filling) are named, not offered. |
@@ -63,6 +79,8 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 - It does not show a progress ring, a percentage or an estimate it cannot derive. A pending run reads as pending.
 - It does not offer "continue" where resuming is not supported, and does not present an expired or evicted run as
   something you can still act on.
+- It does not claim a connection succeeded where only an address was readable: a persisted record keeps the
+  address in a readable form on purpose, and a private host is masked by the same scheme the CLI reports use.
 - It does not become a second product: the rec2sop side stays its own interface, and the cross-project view is a
   degraded, separated one rather than a merged one.
 
@@ -70,7 +88,9 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 
 - The page is built, not served from source at view time: `src/gui/**` is compiled and inlined into `gui/` by
   `scripts/build-gui.mjs`, including the default sample's body so the page still reads without JavaScript.
+  `scripts/build-gui-server.mjs` bundles the server the `gui` command spawns into `dist/gui/server.js`.
 - Markup and wording live in `src/gui/*/render.ts`; the view models (`src/gui/d0*-view.ts`) decide *what* the page
   may say, and are unit-tested without a browser.
 - The execution side (`scripts/gui-run.mjs`) is covered by `tests/gui-run.test.ts`, which starts a real server on
-  loopback and drives it end to end.
+  loopback and drives it end to end. `check:gui-acceptance` (`scripts/gui-acceptance-probe.mjs`) drives the
+  packaged page through a real browser instead of a DOM stub.

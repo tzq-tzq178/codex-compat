@@ -181,6 +181,38 @@ keeping their own progress are two pages that will disagree.
 - **A report that outlived its record is shown, not hidden.** A report directory without `run.json` is listed with its report facts and a note that the run's configuration and end state cannot be checked.
 - **The deferred capabilities are named.** Search, tags, bulk actions and filtering are stated as not delivered in the first version, and the page contains no such control.
 
+### The local GUI ships in the package, and the result page speaks in four conclusions (0.2.0, pending release)
+
+The stages above were reachable only from a checkout; this round makes the page part of the package and makes the
+result page say what its conclusion is. Nothing here is released: `package.json` still reads `0.1.8`, and no tag
+and no publish belong to this round.
+
+- **The page ships in the tarball.** `scripts/build-gui-server.mjs` bundles the server into `dist/gui/server.js`,
+  `dist/gui/**` sits inside `files[]`, and `check:pack` requires `dist/gui/server.js`, the three stylesheets, the
+  static result page and the export fixture while keeping the `gui/` sources out. The tree's tarball grows from
+  36 entries to 57, 21 of them under `dist/gui/`; the published `0.1.8` tarball has none of them and no `gui`
+  command (`--help` lists `check / codex-smoke / doctor / fixes / help / mock`), which the READMEs now say with
+  the version boundary instead of implying the command already works.
+- **`codex-compat gui` starts that page.** `127.0.0.1` only, default port `4517`, prints `GUI_PORT=<n>` and the
+  address actually bound; a busy port is replaced by a free one and the printed address is the real one.
+- **The result page reaches four conclusions, in words**: usable (`能用` / `能用，但有保留`), operational
+  (`能用，但卡在端点或账号侧`), unusable (`不能用：协议层不兼容`) and not measured (`没测完`), with a tone word
+  beside the headline. An operational failure is judged on the HTTP status (401/402/403/404/429, or an upstream
+  5xx) and gives quota, credential or route advice — never protocol advice; a partial run that also hit a critical
+  failure stays `不能用`, never `没测完`.
+- **The main area carries no internal words.** Assertion ids, `verdict.level`, `incomplete=true` and absolute
+  paths moved into the collapsed technical detail, which now also quotes the report's own wording for the
+  expected / cause / remediation lines; a 64-character token inside that fold wraps instead of widening the page.
+  Pinned by `tests/gui-main-area-words.test.ts`, `tests/gui-d03-render.test.ts` and the 390 px pass.
+- **The visual gates are measured, not eyeballed**: radius 10 px for controls, 12 px for surfaces, 6 px for
+  badges; weights `400/500/600`; motion `100 ms` for a press, `200 ms` and `250 ms` for a state or page change;
+  44 px touch targets; no horizontal overflow at 390 px; and link/accent contrast at least 4.5:1 (`#0062CC` on the
+  light surfaces). Pinned by `tests/gui-styles.test.ts` and the packaged-page probe
+  (`npm run check:gui-acceptance`, 24 browser checks).
+- **README and `docs/gui-local.md` tell the same story as the code**: starting from a checkout or from the
+  packaged CLI, loopback binding, the DEMO run, what a live run costs, and how a key is handed over — into the
+  child's environment, never the command line, a log, a response or a run snapshot.
+
 ## [0.1.8] — 2026-12-21
 
 Release round: the version a build reports is tied to the version the package declares.

@@ -17,6 +17,9 @@ It is a diagnostic, not a benchmark: it grades protocol conformance, stream fram
 nothing at all about model quality.
 It never sends your key as an argument, and it refuses a public endpoint unless you pass `--allow-remote`.
 
+The npm package is **`codex-compat-cli`** and the binary it installs is `codex-compat`. An unrelated npm project
+named `codex-compat` exists; it is not this tool and shares no code with it.
+
 ## Quick start
 
 ```bash
@@ -31,14 +34,24 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli gui
+# The page ships with the npm package from 0.2.0 on — on the published 0.1.8 this command does not exist yet.
+npx codex-compat-cli@0.2.0 gui
 ```
 
 `gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
-From a checkout, `npm run gui` runs the same server out of `src/` without building first; the published package
-runs the copy inside `dist/gui/` instead, and neither path needs a dev dependency to start. `--port` changes the
-port (the default is 4517) and `--open` opens your browser. If the port is already taken the server moves to a
-free one and says so in the same output rather than dying with `EADDRINUSE`. `Ctrl+C` stops it.
+From a checkout, `npm run gui` runs the same server from the repository's sources without building first (through
+the repo's own `tsx` dev dependency); a package that carries the page runs the built copy inside `dist/gui/`
+instead, and that route needs nothing but Node.
+The published `0.1.8` predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
+`npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
+`--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
+package from **0.2.0** on; until that version is published, start it from a checkout or from a tarball you built
+yourself (`npm pack`, then `npm exec --package ./codex-compat-cli-<version>.tgz -- codex-compat gui`). `--port` changes the port (the
+default is 4517) and `--open` opens your browser. If the port is already taken the server moves to a free one and
+says so in the same output rather than dying with `EADDRINUSE`. `Ctrl+C` stops it.
+
+The key you type there is handed to the run as an environment variable and never as an argument: it is not
+written to a log, a report or a run snapshot, and it is only ever sent to the address you typed.
 
 The second command is the whole product: one address, one key, one verdict, one report.
 
@@ -69,6 +82,12 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 A **missing or empty key is a refusal, not a warning**: the run exits `2`, sends no request and prints no verdict —
 loopback included, because a run without a credential would only measure the gateway's rejection of an empty one.
 `--mock` and `doctor` are the two exceptions, documented in [exit codes](#report-formats-and-exit-codes).
+
+**A live run spends real quota.** The check posts its own requests to the endpoint you point it at: up to
+`--max-requests` (eight by default) real `POST …/responses` calls per run, plus one model-list lookup when the
+page reads the address you typed. That endpoint may bill those calls, rate-limit them, or count them against its
+allowance — so a check against a metered gateway is a decision about your quota, not a no-op. `--mock`, `doctor`
+and the page's offline DEMO send nothing and cost nothing.
 
 `--base-url` is required for a live run; there is deliberately no implicit fallback to a vendor URL. `--mock`
 is the default target, and it is a real mode, not a stub: the same pipeline, the same assertions, the same report.
@@ -101,15 +120,16 @@ report](docs/assets/html-report.png), which is the one that shows the red and gr
 
 ![the GUI first flow: an address, a key and a model](docs/assets/gui-first-flow.png)
 
-*The GUI's first flow, captured from `npm run gui` on this checkout (2026-12-21): three fields, one button,
-everything else folded into the advanced options. Captured from the real page; the header line that prints
-this machine's checkout path was replaced with a placeholder in the image.*
+*The GUI's first flow, captured from the packaged page (`node dist/cli.js gui`) on this checkout
+(2026-12-22): pick a mode, then give an address, a key and a model; everything else stays folded in the
+advanced options, and a demo run needs no endpoint at all. The header line that prints this machine's
+checkout path was replaced with a placeholder in the image.*
 
 ![the result page of a demo run](docs/assets/gui-result.png)
 
-*The result page of a demo (`--mock`) run: the top-level conclusion, what it rests on, what it cannot
-prove, the untested list, and the config handover panel. It is a demo run, so the panel says that no config
-can be handed to Codex instead of inventing one. A run against a real endpoint that reaches
+*The top of a demo (`--mock`) run's result page: the top-level conclusion, what it rests on, what it cannot
+prove, the untested list, and the config handover panel. It is a demo run, so the panel says there is no
+real address to hand to Codex instead of inventing one. A run against a real endpoint that reaches
 `RESPONSES-COMPATIBLE` adds the snippet and a copy button.*
 
 ## The verdict
@@ -229,13 +249,13 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball: the package ships `dist/`, `fixtures/`,
-`docs/*.md` and the root documents — 36 entries, roughly 0.7 MB packed and 2.4 MB unpacked, source maps included
-(they are most of that size, and a diagnostic tool's findings should stay auditable). Byte counts are not written
-down here on purpose: they move whenever a shipped document changes, so this page would be stale the next time it
-is edited — `npm run check:pack` prints them for the tree in front of you. A
-`--baseline examples/verdicts/pass/report.json` style command therefore needs a checkout; the flag itself
-is documented in [docs/how-it-works.md](docs/how-it-works.md).
+Those samples live in the repository, not in the npm tarball. The published `0.1.8` package ships `dist/`,
+`fixtures/`, `docs/*.md` and the root documents — 36 entries and no `dist/gui/`. A package built from this tree
+adds the page's build output, for 57 entries, 21 of them under `dist/gui/` (both counts printed by
+`npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
+document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
+the tree in front of you. A `--baseline examples/verdicts/pass/report.json` style command therefore needs a
+checkout; the flag itself is documented in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Options
 
@@ -541,9 +561,9 @@ shares no code with this project, and it is not the package you install — `cod
 
 ## Early real-world validation
 
-We registered with and screened approximately 35 providers, identifying two positive cases. This was a self-selected sample, not a representative market survey, and should not be interpreted as a market-wide compatibility rate.
+We registered with and screened approximately 35 providers, identifying two positive cases. This was a self-selected sample, not a representative market survey, and should not be interpreted as a market-wide compatibility rate. Both positive reports are in this repository, redacted: [gui/d03/samples/real-callbox.report.json](gui/d03/samples/real-callbox.report.json) and [gui/d03/samples/real-apiyi.report.json](gui/d03/samples/real-apiyi.report.json) — each `RESPONSES-COMPATIBLE`, `mode: live`, with the endpoint fields emptied. The screened list of ~35 providers is **not** in this repository: read that number as a self-reported count, and the reports above as the evidence behind it.
 
-In a separate real-world test, the official Codex CLI completed a small coding task end to end through one verified gateway, earning a PASS under the tested configuration — that PASS comes from the independent end-to-end acceptance recorded outside this repository, not from a `check` verdict. The task covered file reading, code modification, and test execution.
+In a separate real-world test, the official Codex CLI completed a small coding task end to end through one verified gateway, earning a PASS under the tested configuration — that PASS comes from an independent end-to-end acceptance (written up in-repo as [docs/cases/l2-self-hosted-gateway.md](docs/cases/l2-self-hosted-gateway.md)), not from a `check` verdict. The task covered file reading, code modification, and test execution.
 
 This demonstrates a working integration path for the tested gateway and setup. It does not establish broad provider compatibility, multi-gateway coverage, or universal compatibility across models and configurations.
 
