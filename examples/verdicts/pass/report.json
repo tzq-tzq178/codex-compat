@@ -882,7 +882,7 @@
       "status": "warn",
       "expected": "report states that tool execution was not performed",
       "actual": "the tool-call wire format was exercised; no tool was executed by a model",
-      "evidence": "a PASS means the protocol is correct, not that tools run end to end"
+      "evidence": "这条通过的断言只覆盖工具调用的线格式，不代表模型真的执行了工具"
     },
     {
       "id": "D-HTTP-STATUS",
@@ -1187,7 +1187,7 @@
       "Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.",
       "DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.",
       "A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.",
-      "Assertion ids that did not apply to this run are reported as SKIP rather than as passes; 0 configuration note(s) sit with the endpoint section."
+      "Assertion ids that did not apply to this run are recorded as not-tested segments and are never counted as passes; 0 configuration note(s) sit with the endpoint section."
     ],
     "cliSmoke": null
   },

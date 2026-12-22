@@ -81,7 +81,7 @@ Not tested in this run:
 - Endpoints other than the Responses API (Chat Completions, embeddings, Realtime) are out of scope entirely.
 - DNS: the URL policy classifies the endpoint as written and never resolves it, so a hostname whose answer changes — or one that resolves into loopback or private address space — can defeat that classification. The name you pass is the name you vouch for; check the DNS answer yourself when the name is not yours.
 - A real Codex CLI session. Until `codex-smoke` produces a recorded run, this report speaks about the wire format only.
-- Assertion ids that did not apply to this run are reported as SKIP rather than as passes; 0 configuration note(s) sit with the endpoint section.
+- Assertion ids that did not apply to this run are recorded as not-tested segments and are never counted as passes; 0 configuration note(s) sit with the endpoint section.
 
 ## Assertion detail
 
