@@ -12,7 +12,7 @@
  */
 
 import { esc, scalar, statusDisplay, yesNo, MISSING_TEXT } from '../shared/view-helpers.js';
-import type { D03Failure, D03View } from '../d03-view.js';
+import { operationalNext, operationalReason, type D03Failure, type D03View } from '../d03-view.js';
 import type { CodexConfigSnippet } from '../../codex-config/index.js';
 
 const QUESTION_INDEX = ['①', '②', '③', '④'];
@@ -163,10 +163,10 @@ function countsBlock(view: D03View): string {
   return `<section class="panel">
   <h3>四类计数（按断言行自身的 status）</h3>
   <div class="counts">
-    ${countCell('通过 pass', c.passed, 'pass', '✓')}
-    ${countCell('注意 warn', c.warned, 'warn', '!')}
-    ${countCell('失败 fail', c.failed, 'fail', '✕')}
-    ${countCell('跳过 skip', c.skipped, 'skip', `不适用 ${c.skippedNotApplicable ?? MISSING_TEXT} / 未验证 ${c.skippedUnverified ?? MISSING_TEXT}`)}
+    ${countCell('通过', c.passed, 'pass', '✓')}
+    ${countCell('注意', c.warned, 'warn', '!')}
+    ${countCell('失败', c.failed, 'fail', '✕')}
+    ${countCell('跳过', c.skipped, 'skip', `不适用 ${c.skippedNotApplicable ?? MISSING_TEXT} / 未验证 ${c.skippedUnverified ?? MISSING_TEXT}`)}
   </div>
   <p class="note">${esc(c.note)} 同一报告内重复出现的检查项行数：${scalar(c.duplicateIdRows.value, { mono: true })}（来源 <code>${esc(
     c.duplicateIdRows.source,
@@ -184,11 +184,11 @@ function notTestedBlock(view: D03View): string {
 </section>`;
   }
   return `<section class="panel not-tested">
-  <h3>未测试清单（${view.notTested.items.length} 条，与 skipped 分开呈现）</h3>
+  <h3>未测试清单（${view.notTested.items.length} 条，与「跳过」那一栏分开呈现）</h3>
   <ul class="list">
 ${view.notTested.items.map((item) => `    <li>${esc(item)}</li>`).join('\n')}
   </ul>
-  <p class="note">这一栏不是第五种计数，也不等于 skipped：它说明"本次运行根本没有覆盖这件事"。</p>
+  <p class="note">这一栏不是第五种计数，也与「跳过」不是一回事：它说明"本次运行根本没有覆盖这件事"。</p>
 </section>`;
 }
 
@@ -266,21 +266,37 @@ ${c.notMeasured.map((item) => `      <li>${esc(item)}</li>`).join('\n')}
   // budget the class deserves — green (usable), orange (usable with a caveat, or unusable for
   // a reason on the endpoint/account side), red (the dialect itself is incompatible), grey
   // (nothing was measured). The words carry the same distinction, so the tone is never alone.
+  /*
+   * The tone is the second channel of the same distinction, never the only one: operational →
+   * orange (the account or the endpoint), protocol → red (the dialect itself), unfinished → grey
+   * (nothing was measured), usable → green, or orange when a caveat sits on top. The class on the
+   * section says the same thing in the DOM, so a scan that only reads class names still counts
+   * four stories, not three.
+   */
   const tone =
-    c.kind === 'not-measured'
-      ? 'tone-skip'
-      : c.kind === 'unusable'
-        ? c.protocol.length === 0
-          ? 'tone-warn'
-          : 'tone-fail'
-        : c.warning !== null || c.operational.length > 0
-          ? 'tone-warn'
-          : 'tone-pass';
+    c.kind === 'operational'
+      ? 'tone-warn'
+      : c.kind === 'not-measured'
+        ? 'tone-skip'
+        : c.kind === 'unusable'
+          ? c.protocol.length === 0
+            ? 'tone-warn'
+            : 'tone-fail'
+          : c.warning !== null || c.operational.length > 0
+            ? 'tone-warn'
+            : 'tone-pass';
   const toneWord: Record<typeof tone, string> = {
     'tone-pass': '能用',
-    'tone-warn': c.kind === 'usable' ? '能用，但有保留' : '不能用：原因在端点或账号侧',
+    'tone-warn':
+      c.kind === 'operational'
+        ? '未通过：卡在端点或账号侧'
+        : c.kind === 'usable'
+          ? '能用，但有保留'
+          : '不能用：原因在端点或账号侧',
     'tone-fail': '不能用：协议层不兼容',
-    'tone-skip': '没测出来',
+    // R12-3: 「没测完」 and 「没测出来」 are told apart by the same words the headline uses, so
+    // class, tone word and headline never disagree about which of the two this page is.
+    'tone-skip': c.headline.startsWith('没测完') ? '没测完' : '没测出来',
   };
   return `<section class="panel conclusion ${c.kind} ${tone}">
   <span class="conclusion-tone">${esc(toneWord[tone])}</span>
@@ -366,6 +382,15 @@ ${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join('\n')}
 </section>`;
 }
 
+/**
+ * R10 (frozen round): the report's own sentence names the scenario step, and a step id is an
+ * internal identifier — it belongs in the fold, not in the sentence a reader acts on. The quote is
+ * not rewritten: only the `scenario-x/step` token is spoken as 「该场景步骤」, and the untouched
+ * sentence is repeated in the evidence fold as 报告原文.
+ */
+const maskStepIds = (text: string): string =>
+  text.replace(/\bscenario-[A-Za-z0-9-]+\/[A-Za-z0-9-]+\b/g, '该场景步骤');
+
 function failureBlock(failure: D03Failure, ordinal: number): string {
   const status = statusDisplay(failure.status);
   const unknown = (value: string, prefix: string): boolean => value.startsWith(prefix);
@@ -373,9 +398,27 @@ function failureBlock(failure: D03Failure, ordinal: number): string {
     `      <div class="part${unknownFlag ? ' unknown' : ''}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
   // §2.2: three parts a reader can act on, with the technical detail folded behind 查看证据.
   // The polish work-order moved the scenario / assertion identifiers into that fold as well:
-  // the card itself speaks plain Chinese and the fold is what a reader quotes back.
-  const happened = `预期 ${failure.expected}；实际 ${failure.actual}`;
+  // the card itself speaks plain Chinese (the quoted sentence speaks 「该场景步骤」) and the fold
+  // repeats the report's own untrimmed wording, which is what a reviewer quotes back.
+  const happened = `预期 ${maskStepIds(failure.expected)}；实际 ${maskStepIds(failure.actual)}`;
   const happenedUnknown = unknown(failure.expected, MISSING_TEXT) && unknown(failure.actual, MISSING_TEXT);
+  /*
+   * R10-2: a row that failed on a status the account or the gateway owns gets the account-side
+   * step in 「下一步做什么」. The report's remediation for such a row is routing advice («the
+   * /v1/responses route is not mounted…»), which is the wrong instruction for a 402 — refilling a
+   * balance, not editing a base path, is the way forward. The report's own wording is not thrown
+   * away: it stays in the evidence fold as 处置条目, next to the scenario and the assertion id.
+   */
+  const operationalReasonText = operationalReason(failure.httpStatus);
+  const operationalNextText = operationalReasonText === null ? null : operationalNext(failure.httpStatus);
+  const cause =
+    operationalReasonText === null
+      ? maskStepIds(failure.cause)
+      : `端点回答 ${failure.httpStatus}：${operationalReasonText}，不是协议不兼容。`;
+  const remediation =
+    operationalReasonText === null
+      ? maskStepIds(failure.remediation)
+      : operationalNextText ?? '先确认端点与账号的状态（余额、额度、限流），再重跑一次；地址不用改。';
   return `  <article class="failure ${status.tone}">
     <div class="head">
       <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
@@ -383,8 +426,8 @@ function failureBlock(failure: D03Failure, ordinal: number): string {
     </div>
     <div class="parts">
 ${part('发生了什么', happened, happenedUnknown)}
-${part('为什么', failure.cause, unknown(failure.cause, '原因未确定'))}
-${part('下一步做什么', failure.remediation, unknown(failure.remediation, '复现建议未提供'))}
+${part('为什么', cause, unknown(cause, '原因未确定'))}
+${part('下一步做什么', remediation, unknown(remediation, '复现建议未提供'))}
     </div>
     <details class="evidence">
       <summary>查看证据</summary>
@@ -392,6 +435,9 @@ ${part('下一步做什么', failure.remediation, unknown(failure.remediation, '
       <div class="part"><span class="k">检查项</span>${esc(failure.id)}</div>
       <div class="part"><span class="k">等级</span>${esc(failure.level)}</div>
       <div class="part"><span class="k">处置条目</span>${esc(failure.impact)}</div>
+      <div class="part"><span class="k">报告原文</span>预期 ${esc(failure.expected)}；实际 ${esc(failure.actual)}</div>
+      <div class="part"><span class="k">原因原文</span>${esc(failure.cause)}</div>
+      <div class="part"><span class="k">处置原文</span>${esc(failure.remediation)}</div>
     </details>
   </article>`;
 }
@@ -400,7 +446,7 @@ function failuresBlock(view: D03View): string {
   if (view.failures.length === 0) {
     return `<section class="panel">
   <h3>失败与注意事项</h3>
-  <p class="note">本次没有任何 fail 或 warn 行。</p>
+  <p class="note">本次没有任何「失败」或「注意」行。</p>
 </section>`;
   }
   return `<section class="panel">
@@ -538,12 +584,23 @@ export function renderD03Page(
   },
 ): string {
   const entry = manifest?.samples?.[manifest.active ?? ''] ?? null;
+  /*
+   * §三.1 (second visual-gate round): the sample file path and its SHA-256 are build facts, not
+   * part of what the reader has to judge — the footer that printed them in the main area put a
+   * `gui/d03/samples/...` key on screen, which the frozen word list forbids there. They now sit
+   * behind the same fold as every other detail, still one click away and still unedited.
+   */
   const provenance =
     entry === null
-      ? `<p class="note">样本来源：见构建清单（未随此页给出）。</p>`
-      : `<p class="note">样本来源（构建时记录）：<code>${esc(entry.path)}</code><br>SHA-256：<code>${esc(
-          entry.sha256,
-        )}</code></p>`;
+      ? `<details class="panel advanced fold-inline">
+  <summary>技术详情：这个样本的来源</summary>
+  <p class="note">样本来源：见构建清单（未随此页给出）。</p>
+</details>`
+      : `<details class="panel advanced fold-inline">
+  <summary>技术详情：这个样本的来源与校验值</summary>
+  <p class="note">样本来源（构建时记录）与 SHA-256：构建信息，留在技术详情里，不占主区。</p>
+  <p class="note"><code>${esc(entry.path)}</code><br>SHA-256：<code>${esc(entry.sha256)}</code></p>
+</details>`;
   return `${headerBlock(view, manifest?.samples !== undefined)}
 ${bannerFor(view)}
 ${conclusionBlock(view)}

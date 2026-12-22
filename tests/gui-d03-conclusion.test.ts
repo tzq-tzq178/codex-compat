@@ -164,13 +164,15 @@ describe('P0-6: the next step follows the cause, not the address', () => {
   });
 });
 
-describe('P0-6 (real-stub round): an unfinished run still leads with what the endpoint already said', () => {
+describe('R12-3 (second visual-gate round): an unfinished run is classified by what was measured', () => {
   /**
    * Measured against a real stub: a gateway that refuses 402 / 404 / 503 to every scenario leaves
    * the run partial (`incomplete: true`, `scope: partial`) with every recorded row carrying the
-   * status. The run really did not finish, so the level stays a lower bound and the not-measured
-   * class stays — but "finish the run first" is the wrong *first* sentence when the endpoint has
-   * already named its reason: it sends an empty account back to re-run the same refusal.
+   * status. The frozen acceptance table (work order §二 R12-3) splits the outcomes into four
+   * classes: an operational refusal is its own class — the report is about the endpoint or the
+   * account, not about a gap in coverage — and 「真未测完」 now means one thing only: the run
+   * stopped early with no critical failure recorded against it. Before this round both an
+   * operational refusal and a protocol failure rendered as `not-measured tone-skip`.
    */
   const unfinishedWithStatus = (status: string): D03View['conclusion'] => {
     const report = parse(sample(FAIL_NO_TOOLS));
@@ -187,18 +189,20 @@ describe('P0-6 (real-stub round): an unfinished run still leads with what the en
 
   const FINISH_FIRST = '先把这次没测完的部分跑完';
 
-  it('keeps an unfinished operational run not-measured, with the cause in front of the caveat', () => {
+  it('reads an unfinished 402 as an operational refusal, with the caveat behind the advice', () => {
     const c = unfinishedWithStatus('402');
-    expect(c.kind).toBe('not-measured');
+    expect(c.kind).toBe('operational');
     expect(c.headline).toContain('402');
-    expect(c.headline).toContain('没测完');
+    expect(c.headline).toContain('卡在端点或账号侧');
     expect(c.next).toContain('充值');
+    expect(c.next).toContain(FINISH_FIRST);
     // The advice is the first step; the unfinished part is the caveat behind it.
     expect(c.next.indexOf('充值')).toBeLessThan(c.next.indexOf(FINISH_FIRST));
   });
 
   it('leads an unfinished 404 with the model, and an unfinished 503 with a later retry', () => {
     const notFound = unfinishedWithStatus('404');
+    expect(notFound.kind).toBe('operational');
     expect(notFound.next).toContain('先换模型');
     expect(notFound.next).toContain('/v1/models');
     expect(notFound.next.indexOf('换模型')).toBeLessThan(notFound.next.indexOf(FINISH_FIRST));
@@ -207,16 +211,51 @@ describe('P0-6 (real-stub round): an unfinished run still leads with what the en
     expect(outage.next.indexOf('稍后重跑')).toBeLessThan(outage.next.indexOf(FINISH_FIRST));
   });
 
-  it('leaves a protocol-only unfinished run with the finish-the-run wording', () => {
+  it('reads a partial run with a critical protocol failure as a protocol verdict, not as a gap', () => {
     const report = parse(sample(FAIL_NO_TOOLS));
+    verdict(report).incomplete = true;
+    verdict(report).scope = 'partial';
+    const c = conclude(report);
+    // The freeze is explicit: 「真未测完」 means the run stopped early *and* nothing critical was
+    // recorded against it. A critical protocol failure is a verdict even when the run is partial.
+    expect(c.kind).toBe('unusable');
+    expect(c.operational).toHaveLength(0);
+    expect(c.protocol.length).toBeGreaterThan(0);
+    expect(c.headline).toContain('不能用');
+    expect(c.next).not.toContain('充值');
+  });
+
+  it('reads a partial run with nothing recorded against it as the only real 「没测完」', () => {
+    const report = parse(sample(PASS));
     verdict(report).incomplete = true;
     verdict(report).scope = 'partial';
     const c = conclude(report);
     expect(c.kind).toBe('not-measured');
     expect(c.operational).toHaveLength(0);
+    expect(c.protocol).toHaveLength(0);
     expect(c.headline).toContain('没测完');
     expect(c.next).toContain(FINISH_FIRST);
     expect(c.next).not.toContain('充值');
+  });
+
+  it('reads a critical connection-layer failure as 不能用 even when the run stopped early', () => {
+    /*
+     * The freeze's wording for 「真未测完」 is *incomplete and no critical failure recorded*. A
+     * connection-layer failure lands in the operational group as a caveat (the request never
+     * reached the endpoint) rather than in the protocol list, so under the earlier ladder the
+     * `unfinished` fallback won and the page read as 「没测完」 — hiding that a required check had
+     * already failed. `rank === 0` now reaches the verdict first.
+     */
+    const report = parse(sample(FAIL_NO_TOOLS));
+    verdict(report).failureLayer = 'connection';
+    verdict(report).incomplete = true;
+    verdict(report).scope = 'partial';
+    const c = conclude(report);
+    expect(c.kind).toBe('unusable');
+    expect(c.operational.join(' ')).toContain('连接层');
+    expect(c.protocol).toHaveLength(0);
+    expect(c.headline).toContain('不能用');
+    expect(c.next).not.toContain(FINISH_FIRST);
   });
 });
 
@@ -259,5 +298,19 @@ describe('how the page presents it', () => {
     const html = page(JSON.stringify(report));
     expect(html).toContain('class="panel conclusion not-measured tone-skip"');
     expect(html).toContain('没测到的部分');
+  });
+
+  it('presents the archived tool-call sample as 不能用, not as an unfinished run', () => {
+    /*
+     * Freeze §二 R12-1 / §四 B2–B3: the archived sample is level NOT-READY with one critical
+     * failure and `incomplete: true`. Its failing row is a missing tool call rather than a
+     * dialect mismatch, so it never entered the protocol list — and the earlier ladder reached
+     * 「没测完」 before deciding on the critical failure, so the page told the reader the run had
+     * learned nothing. A critical failure is a verdict even when the run is partial.
+     */
+    const html = page(sample(FAIL_NO_TOOLS));
+    expect(html).toContain('class="panel conclusion unusable tone-fail"');
+    expect(html).toContain('不能用');
+    expect(html).not.toContain('panel conclusion not-measured');
   });
 });

@@ -68,7 +68,16 @@
   transition: color var(--transition-fast);
 }
 
+/*
+ * R12-2: a label that names a field is a finger target too — tapping it focuses the input — so it
+ * carries the same 44px minimum as the controls. Measured before this rule at 390px: every field
+ * label was 19.5px tall, i.e. 24px short of the floor. The label is a grid item here, so the
+ * height is real layout height, not the padding trick used for inline prose links.
+ */
 .page.flow .form-grid label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   margin-top: var(--space-3);
 }
 
@@ -86,6 +95,11 @@
 .form-grid select {
   width: 100%;
   min-width: 200px;
+  /* R12-1: measured at 390px, `width: 100%` under the default content-box sizing added the 24px
+     of horizontal padding on top of the column, so the right edge of every field landed 11px past
+     the viewport (document scrollWidth 419 before, 385 after). The control sizes from its border
+     box; nothing else about the sizing model changes. */
+  box-sizing: border-box;
   padding: 10px 12px;
   font: inherit;
   color: var(--color-text);
@@ -197,7 +211,15 @@
   align-items: stretch;
 }
 
-.action-bar button {
+/*
+ * R11: the control spec lives on the element, not on the container. It used to hang off
+ * `.action-bar button`, so a button that happened to sit outside an action bar — the DEMO button
+ * in its own form — measured radius 0px and transition 0s while every action-bar button measured
+ * 10px and 200ms. Every button now starts from this one spec (10px corner, 44px minimum height
+ * from tokens.css, 200ms colour, 100ms press at scale .98) and the modifiers below only change
+ * colour. Measured after: DEMO 10px / 0.2s / scale .98, identical to the main button.
+ */
+button {
   padding: 11px 18px;
   font: inherit;
   font-weight: 500;
@@ -214,15 +236,15 @@
     transform var(--transition-press);
 }
 
-.action-bar button:hover {
+button:hover {
   background: var(--color-accent-pressed);
 }
 
-.action-bar button:active {
+button:active {
   transform: scale(0.98);
 }
 
-.action-bar button[disabled] {
+button[disabled] {
   /* Measured: --color-text-faint on --color-skip-soft is 3.25:1, below the 4.5:1 floor for a
      14px label. --color-text-muted measures 4.54:1 on the same fill, so a disabled button still
      says why it is disabled to anyone who can read the rest of the page. */
@@ -233,14 +255,12 @@
   transform: none;
 }
 
-.action-bar button.secondary,
 button.secondary {
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
 }
 
-.action-bar button.secondary:hover,
 button.secondary:hover {
   background: var(--color-surface-alt);
 }
@@ -306,6 +326,8 @@ details[open] > summary::before {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  /* R12-2: the checkbox is 13px; the row around it is the hit area and carries the 44px minimum. */
+  min-height: 44px;
   font-size: var(--text-xs);
   color: var(--color-text);
   cursor: pointer;

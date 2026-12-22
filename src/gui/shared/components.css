@@ -101,6 +101,10 @@
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   font-family: var(--font-mono);
+  /* R12-1: this line can carry a long machine-shaped token (an endpoint, a session label). It
+     wraps inside its own box instead of widening the document. */
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .sample-picker {
@@ -500,9 +504,11 @@ table.detail tr.dup td {
   font-style: italic;
 }
 
-/* §2 of the segment order: the three-class conclusion at the top of the result page, and the
-   evidence a failure row now folds away. Colour repeats the class, but the words carry it:
-   the headline always says 能用 / 不能用 / 没测出来 before any accent is read. */
+/* §2 of the segment order: the conclusion at the top of the result page, and the evidence a
+   failure row now folds away. Colour repeats the class, but the words carry it: the headline
+   always says 能用 / 不能用 / 没测出来 before any accent is read. Four classes, four stories
+   (R12-3): usable, unusable (protocol), operational (the endpoint or the account refused), and
+   not-measured (nothing was measured). */
 .panel.conclusion {
   border-left: 4px solid var(--color-accent);
 }
@@ -520,6 +526,19 @@ table.detail tr.dup td {
 .panel.conclusion.not-measured {
   border-left-color: var(--color-not-tested-fill);
   background: var(--color-not-tested-soft);
+}
+
+/*
+ * R12-3: an operational refusal (401/402/403/404/429/5xx) used to render as the same grey
+ * not-measured panel as a run that simply stopped early — measured before this rule: both
+ * `panel conclusion not-measured tone-skip`, border-left rgb(142,142,147), background
+ * rgb(242,242,247). A protocol failure wearing 「没测出来」 misreads the report: nothing about the
+ * dialect was tested because the account was refused. The class and the warning colour are the
+ * second channel; the tone line and the headline are the first.
+ */
+.panel.conclusion.operational {
+  border-left-color: var(--color-warn-fill);
+  background: var(--color-warn-soft);
 }
 
 /* The polish work-order's fourth tone: a class can be "usable with a caveat" or "unusable for

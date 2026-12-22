@@ -151,14 +151,19 @@ summary {
 }
 
 /* A link that acts as a control (a row action, a back button, a jump to details) needs the
-   same hit area. */
+   same hit area in both axes: R12-2 measured 「工作区」 at 39×45 and 「项目」 at 26×45 — the height
+   was there, the width was the text's own. The box is now at least 44×44 and the text sits in
+   the middle of it. */
 a.link,
 .action-bar a,
 .page td a,
 .footer a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 44px;
+  min-width: 44px;
+  padding-inline: var(--space-1);
 }
 
 /* Links that live inside prose widen their hit area with vertical padding instead of a box:
@@ -167,8 +172,14 @@ a.link,
 .page p a:not(.link),
 .page li a:not(.link),
 .page .note a:not(.link) {
-  /* R12: an inline link is a finger target too. 14px of vertical padding on a 16px line box
-     measures 44px of border box (measured: 40px at 12px), and vertical padding on an inline
-     box does not move the paragraph's rhythm. */
-  padding-block: 14px;
+  /* R12-2 (second visual-gate round): the freeze asks for ≥44px in *both* directions, and the
+     top nav links measured 39x44 (「工作区」) and 26x44 (「项目」) — the width was the short side.
+     inline-flex plus min-width gives the box the target without changing the sentence's rhythm;
+     the earlier padding-only shape (40px measured, then 44px) covered height and nothing else. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: var(--space-1);
 }

@@ -135,7 +135,7 @@
     const levelText = verdictLevel ?? MISSING_TEXT;
     const boundaryBits = [];
     if (scopeRaw !== null && scopeRaw !== "complete") boundaryBits.push(`\u672C\u6B21\u8FD0\u884C\u8303\u56F4\uFF1A${scopeRaw}`);
-    if (incomplete === true) boundaryBits.push("\u672C\u6B21\u8FD0\u884C\u4E0D\u5B8C\u6574\uFF08incomplete=true\uFF09");
+    if (incomplete === true) boundaryBits.push("\u672C\u6B21\u8FD0\u884C\u6CA1\u8DD1\u5B8C\uFF1A\u62A5\u544A\u6807\u4E3A\u4E0D\u5B8C\u6574");
     if (completenessNote !== null) boundaryBits.push(completenessNote);
     if (realCliTested !== true) boundaryBits.push("\u771F\u5B9E Codex CLI \u672A\u9A8C\u8BC1");
     const boundary = boundaryBits.length > 0 ? boundaryBits.join("\uFF1B") : null;
@@ -180,6 +180,7 @@
           id: detail.id,
           level: detail.level,
           status: detail.status,
+          httpStatus: detail.httpStatus,
           expected: detail.expected,
           actual: detail.actual,
           cause: detail.evidence === MISSING_TEXT ? "\u539F\u56E0\u672A\u786E\u5B9A\uFF1A\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u53EF\u4EE5\u6838\u5BF9\u7684\u4F9D\u636E\u3002" : detail.evidence,
@@ -351,7 +352,6 @@
     const rank = ladderIndex(input.level);
     const scopeUnfinished = input.scope !== null && input.scope !== "complete";
     const unfinished = input.incomplete === true || scopeUnfinished;
-    const kind = rank === null ? "not-measured" : unfinished ? "not-measured" : rank >= 1 ? "usable" : "unusable";
     const operational = [];
     const protocol = [];
     const connectionRun = input.failureLayer === "connection";
@@ -374,6 +374,9 @@
         `\u534F\u8BAE\u5C42\uFF1A${fact.httpStatus === null ? "\u7AEF\u70B9\u6CA1\u6709\u7ED9\u51FA\u53EF\u7528\u7684 HTTP \u72B6\u6001" : `HTTP ${fact.httpStatus}`}\uFF0C\u54CD\u5E94\u4E0D\u7B26\u5408 Responses \u534F\u8BAE\u7684\u5F62\u72B6\u3002`
       );
     }
+    const reachable = rank !== null && rank >= 1 && !unfinished;
+    const kind = reachable ? "usable" : firstOperationalStatus !== null ? "operational" : protocol.length > 0 || rank === 0 ? "unusable" : "not-measured";
+    const operationalCause = firstOperationalStatus !== null && firstOperationalReason !== null ? `${firstOperationalStatus} ${firstOperationalReason}` : null;
     const modelRow = input.failureFacts.find((fact) => fact.httpStatus === "404");
     let next;
     if (kind === "usable") {
@@ -386,13 +389,19 @@
       } else if (modelRow !== void 0) next = "\u4E0B\u4E00\u6B65\uFF1A\u5148\u6362\u6A21\u578B\uFF0C\u5E76\u67E5\u4E00\u6B21 /v1/models \u518D\u51B3\u5B9A\u5730\u5740\u8981\u4E0D\u8981\u6539\u3002";
       else if (firstFix === void 0) next = "\u4E0B\u4E00\u6B65\uFF1A\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5904\u7F6E\u6761\u76EE\uFF1B\u6309\u4E0A\u9762\u7B2C\u4E00\u6761\u5931\u8D25\u7684\u8BC1\u636E\u81EA\u67E5\u3002";
       else next = `\u4E0B\u4E00\u6B65\uFF1A${firstFix.action}`;
+    } else if (kind === "operational") {
+      const advice = firstOperationalStatus === null ? null : operationalNext(firstOperationalStatus);
+      const lead = advice ?? "\u5148\u786E\u8BA4\u7AEF\u70B9\u4E0E\u8D26\u53F7\u7684\u72B6\u6001\uFF08\u4F59\u989D\u3001\u989D\u5EA6\u3001\u9650\u6D41\uFF09\uFF0C\u518D\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002";
+      next = `\u4E0B\u4E00\u6B65\uFF1A${lead}`;
+      if (protocol.length > 0) next += "\u53E6\u5916\uFF0C\u534F\u8BAE\u5C42\u8FD8\u6709\u5931\u8D25\u884C\u8981\u5355\u72EC\u4FEE\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u3002";
+      if (unfinished) next += "\uFF08\u8FD9\u6B21\u6CA1\u8DD1\u5B8C\uFF1A\u5148\u628A\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\u7684\u90E8\u5206\u8DD1\u5B8C\u3002\uFF09";
     } else {
-      const operationalLead = protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
-      const finishFirst = "\u5148\u628A\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\u7684\u90E8\u5206\u8DD1\u5B8C\uFF0C\u518D\u4E0B\u7ED3\u8BBA\u3002";
-      next = operationalLead === null ? `\u4E0B\u4E00\u6B65\uFF1A${finishFirst}` : `\u4E0B\u4E00\u6B65\uFF1A${operationalLead}\uFF08\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\uFF1A${finishFirst}\uFF09`;
+      next = "\u4E0B\u4E00\u6B65\uFF1A\u5148\u628A\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\u7684\u90E8\u5206\u8DD1\u5B8C\uFF0C\u518D\u4E0B\u7ED3\u8BBA\u3002";
     }
     let why;
-    if (kind === "not-measured") {
+    if (kind === "operational") {
+      why = `\u7B49\u7EA7\u662F ${input.levelText}\uFF1A\u8FD9\u6B21\u6CA1\u8DD1\u51FA\u5224\u5B9A\uFF0C\u539F\u56E0\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7\uFF08${operationalCause ?? "\u62A5\u544A\u8BB0\u5F55\u7684\u5931\u8D25\u72B6\u6001"}\uFF09\uFF0C\u4E0D\u662F\u534F\u8BAE\u4E0D\u517C\u5BB9\u3002`;
+    } else if (kind === "not-measured") {
       why = rank === null ? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5224\u5B9A\u7B49\u7EA7\uFF1A\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u5F97\u51FA\u5224\u5B9A\u3002" : `\u8FD9\u6B21\u8FD0\u884C\u6CA1\u8DD1\u5B8C\uFF08${input.completenessNote ?? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5B8C\u6574\u6027\u8BF4\u660E"}\uFF09\uFF0C\u7B49\u7EA7 ${input.levelText} \u53EA\u8986\u76D6\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
     } else if (kind === "usable") {
       why = `\u534F\u8BAE\u65B9\u8A00\u5728\u8FD9\u6B21\u8FD0\u884C\u91CC\u4FDD\u6301\u4E00\u81F4\uFF1A\u7B49\u7EA7 ${input.levelText} \u5DF2\u8FBE\u5230\u53EF\u7528\u95E8\u69DB\uFF08\u7B49\u7EA7\u53EA\u770B\u62A5\u544A\u81EA\u5E26\u7684\u7ED3\u8BBA\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\uFF09\u3002`;
@@ -403,13 +412,14 @@
     const demoTag = input.mock ? "\uFF08\u6A21\u62DF\uFF09" : "";
     if (kind === "usable") {
       headline = `\u80FD\u7528${demoTag}\uFF1A\u7B49\u7EA7 ${input.levelText} \u5DF2\u8FBE\u5230\u53EF\u7528\u95E8\u69DB\uFF0C\u800C\u4E14\u8FD9\u6B21\u8FD0\u884C\u662F\u5B8C\u6574\u7684\u3002`;
+    } else if (kind === "operational") {
+      headline = `\u6CA1\u6D4B\u51FA\u7ED3\u679C${demoTag}\uFF1A\u5361\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7\uFF08${operationalCause ?? "\u62A5\u544A\u8BB0\u5F55\u4E86\u5931\u8D25\u72B6\u6001"}\uFF09\u2014\u2014\u5148\u628A\u8FD9\u4E00\u5C42\u89E3\u51B3\uFF0C\u518D\u8C08\u534F\u8BAE\u517C\u5BB9\u6027\u3002`;
     } else if (kind === "unusable") {
       headline = `\u4E0D\u80FD\u7528${demoTag}\uFF1A\u7B49\u7EA7\u662F ${input.levelText}\uFF0C\u4E0B\u9762\u662F\u62A5\u544A\u8BB0\u5F55\u7684\u539F\u56E0\u3002`;
     } else {
-      const operationalCause = unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null ? `${firstOperationalStatus} ${firstOperationalReason}` : null;
-      headline = operationalCause !== null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u7AEF\u70B9\u5DF2\u7ECF\u7ED9\u51FA\u539F\u56E0\uFF08${operationalCause}\uFF09\uFF0C\u5269\u4E0B\u7684\u573A\u666F\u6CA1\u6D4B\u5B8C\u2014\u2014\u7B49\u7EA7 ${input.levelText} \u53EA\u8986\u76D6\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002` : rank === null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u62A5\u544A\u91CC\u6CA1\u6709\u5224\u5B9A\u3002` : `\u6CA1\u6D4B\u51FA\u6765\uFF08\u6CA1\u6D4B\u5B8C\uFF09${demoTag}\uFF1A\u7B49\u7EA7 ${input.levelText} \u53EA\u662F\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
+      headline = rank === null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u62A5\u544A\u91CC\u6CA1\u6709\u5224\u5B9A\u3002` : `\u6CA1\u6D4B\u5B8C${demoTag}\uFF1A\u7B49\u7EA7 ${input.levelText} \u53EA\u662F\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
     }
-    const warning = kind !== "unusable" && input.warned > 0 ? `\u9876\u5C42\u7ED3\u8BBA\u4E4B\u5916\u8FD8\u6709 ${input.warned} \u6761\u8B66\u544A\u7EA7\u65AD\u8A00\u6CA1\u6709\u901A\u8FC7\uFF1A\u53EA\u770B\u9876\u5C42\u7ED3\u8BBA\u4E0D\u7B49\u4E8E\u5168\u7EFF\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u91CC\u5E26\u300C\u6CE8\u610F\u300D\u7684\u6761\u76EE\u3002` : null;
+    const warning = (kind === "usable" || kind === "not-measured") && input.warned > 0 ? `\u9876\u5C42\u7ED3\u8BBA\u4E4B\u5916\u8FD8\u6709 ${input.warned} \u6761\u8B66\u544A\u7EA7\u65AD\u8A00\u6CA1\u6709\u901A\u8FC7\uFF1A\u53EA\u770B\u9876\u5C42\u7ED3\u8BBA\u4E0D\u7B49\u4E8E\u5168\u7EFF\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u91CC\u5E26\u300C\u6CE8\u610F\u300D\u7684\u6761\u76EE\u3002` : null;
     let notMeasured = [];
     if (unfinished) {
       notMeasured = input.notTested.length > 0 ? input.notTested : ["\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\u3002"];
@@ -599,10 +609,10 @@ ${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u676
     return `<section class="panel">
   <h3>\u56DB\u7C7B\u8BA1\u6570\uFF08\u6309\u65AD\u8A00\u884C\u81EA\u8EAB\u7684 status\uFF09</h3>
   <div class="counts">
-    ${countCell("\u901A\u8FC7 pass", c.passed, "pass", "\u2713")}
-    ${countCell("\u6CE8\u610F warn", c.warned, "warn", "!")}
-    ${countCell("\u5931\u8D25 fail", c.failed, "fail", "\u2715")}
-    ${countCell("\u8DF3\u8FC7 skip", c.skipped, "skip", `\u4E0D\u9002\u7528 ${c.skippedNotApplicable ?? MISSING_TEXT2} / \u672A\u9A8C\u8BC1 ${c.skippedUnverified ?? MISSING_TEXT2}`)}
+    ${countCell("\u901A\u8FC7", c.passed, "pass", "\u2713")}
+    ${countCell("\u6CE8\u610F", c.warned, "warn", "!")}
+    ${countCell("\u5931\u8D25", c.failed, "fail", "\u2715")}
+    ${countCell("\u8DF3\u8FC7", c.skipped, "skip", `\u4E0D\u9002\u7528 ${c.skippedNotApplicable ?? MISSING_TEXT2} / \u672A\u9A8C\u8BC1 ${c.skippedUnverified ?? MISSING_TEXT2}`)}
   </div>
   <p class="note">${esc(c.note)} \u540C\u4E00\u62A5\u544A\u5185\u91CD\u590D\u51FA\u73B0\u7684\u68C0\u67E5\u9879\u884C\u6570\uFF1A${scalar(c.duplicateIdRows.value, { mono: true })}\uFF08\u6765\u6E90 <code>${esc(
       c.duplicateIdRows.source
@@ -617,11 +627,11 @@ ${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u676
 </section>`;
     }
     return `<section class="panel not-tested">
-  <h3>\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08${view.notTested.items.length} \u6761\uFF0C\u4E0E skipped \u5206\u5F00\u5448\u73B0\uFF09</h3>
+  <h3>\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08${view.notTested.items.length} \u6761\uFF0C\u4E0E\u300C\u8DF3\u8FC7\u300D\u90A3\u4E00\u680F\u5206\u5F00\u5448\u73B0\uFF09</h3>
   <ul class="list">
 ${view.notTested.items.map((item) => `    <li>${esc(item)}</li>`).join("\n")}
   </ul>
-  <p class="note">\u8FD9\u4E00\u680F\u4E0D\u662F\u7B2C\u4E94\u79CD\u8BA1\u6570\uFF0C\u4E5F\u4E0D\u7B49\u4E8E skipped\uFF1A\u5B83\u8BF4\u660E"\u672C\u6B21\u8FD0\u884C\u6839\u672C\u6CA1\u6709\u8986\u76D6\u8FD9\u4EF6\u4E8B"\u3002</p>
+  <p class="note">\u8FD9\u4E00\u680F\u4E0D\u662F\u7B2C\u4E94\u79CD\u8BA1\u6570\uFF0C\u4E5F\u4E0E\u300C\u8DF3\u8FC7\u300D\u4E0D\u662F\u4E00\u56DE\u4E8B\uFF1A\u5B83\u8BF4\u660E"\u672C\u6B21\u8FD0\u884C\u6839\u672C\u6CA1\u6709\u8986\u76D6\u8FD9\u4EF6\u4E8B"\u3002</p>
 </section>`;
   }
   function unverifiedBlock(view) {
@@ -672,12 +682,14 @@ ${c.notMeasured.map((item) => `      <li>${esc(item)}</li>`).join("\n")}
     </ul>
   </details>
 `;
-    const tone = c.kind === "not-measured" ? "tone-skip" : c.kind === "unusable" ? c.protocol.length === 0 ? "tone-warn" : "tone-fail" : c.warning !== null || c.operational.length > 0 ? "tone-warn" : "tone-pass";
+    const tone = c.kind === "operational" ? "tone-warn" : c.kind === "not-measured" ? "tone-skip" : c.kind === "unusable" ? c.protocol.length === 0 ? "tone-warn" : "tone-fail" : c.warning !== null || c.operational.length > 0 ? "tone-warn" : "tone-pass";
     const toneWord = {
       "tone-pass": "\u80FD\u7528",
-      "tone-warn": c.kind === "usable" ? "\u80FD\u7528\uFF0C\u4F46\u6709\u4FDD\u7559" : "\u4E0D\u80FD\u7528\uFF1A\u539F\u56E0\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7",
+      "tone-warn": c.kind === "operational" ? "\u672A\u901A\u8FC7\uFF1A\u5361\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7" : c.kind === "usable" ? "\u80FD\u7528\uFF0C\u4F46\u6709\u4FDD\u7559" : "\u4E0D\u80FD\u7528\uFF1A\u539F\u56E0\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7",
       "tone-fail": "\u4E0D\u80FD\u7528\uFF1A\u534F\u8BAE\u5C42\u4E0D\u517C\u5BB9",
-      "tone-skip": "\u6CA1\u6D4B\u51FA\u6765"
+      // R12-3: 「没测完」 and 「没测出来」 are told apart by the same words the headline uses, so
+      // class, tone word and headline never disagree about which of the two this page is.
+      "tone-skip": c.headline.startsWith("\u6CA1\u6D4B\u5B8C") ? "\u6CA1\u6D4B\u5B8C" : "\u6CA1\u6D4B\u51FA\u6765"
     };
     return `<section class="panel conclusion ${c.kind} ${tone}">
   <span class="conclusion-tone">${esc(toneWord[tone])}</span>
@@ -740,12 +752,17 @@ ${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join("\n")}
   <p class="note assumption">${esc(snippet.assumption)}</p>
 </section>`;
   }
+  var maskStepIds = (text2) => text2.replace(/\bscenario-[A-Za-z0-9-]+\/[A-Za-z0-9-]+\b/g, "\u8BE5\u573A\u666F\u6B65\u9AA4");
   function failureBlock(failure, ordinal) {
     const status = statusDisplay(failure.status);
     const unknown = (value, prefix) => value.startsWith(prefix);
     const part = (label, value, unknownFlag) => `      <div class="part${unknownFlag ? " unknown" : ""}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
-    const happened = `\u9884\u671F ${failure.expected}\uFF1B\u5B9E\u9645 ${failure.actual}`;
+    const happened = `\u9884\u671F ${maskStepIds(failure.expected)}\uFF1B\u5B9E\u9645 ${maskStepIds(failure.actual)}`;
     const happenedUnknown = unknown(failure.expected, MISSING_TEXT2) && unknown(failure.actual, MISSING_TEXT2);
+    const operationalReasonText = operationalReason(failure.httpStatus);
+    const operationalNextText = operationalReasonText === null ? null : operationalNext(failure.httpStatus);
+    const cause = operationalReasonText === null ? maskStepIds(failure.cause) : `\u7AEF\u70B9\u56DE\u7B54 ${failure.httpStatus}\uFF1A${operationalReasonText}\uFF0C\u4E0D\u662F\u534F\u8BAE\u4E0D\u517C\u5BB9\u3002`;
+    const remediation = operationalReasonText === null ? maskStepIds(failure.remediation) : operationalNextText ?? "\u5148\u786E\u8BA4\u7AEF\u70B9\u4E0E\u8D26\u53F7\u7684\u72B6\u6001\uFF08\u4F59\u989D\u3001\u989D\u5EA6\u3001\u9650\u6D41\uFF09\uFF0C\u518D\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002";
     return `  <article class="failure ${status.tone}">
     <div class="head">
       <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
@@ -753,8 +770,8 @@ ${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join("\n")}
     </div>
     <div class="parts">
 ${part("\u53D1\u751F\u4E86\u4EC0\u4E48", happened, happenedUnknown)}
-${part("\u4E3A\u4EC0\u4E48", failure.cause, unknown(failure.cause, "\u539F\u56E0\u672A\u786E\u5B9A"))}
-${part("\u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48", failure.remediation, unknown(failure.remediation, "\u590D\u73B0\u5EFA\u8BAE\u672A\u63D0\u4F9B"))}
+${part("\u4E3A\u4EC0\u4E48", cause, unknown(cause, "\u539F\u56E0\u672A\u786E\u5B9A"))}
+${part("\u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48", remediation, unknown(remediation, "\u590D\u73B0\u5EFA\u8BAE\u672A\u63D0\u4F9B"))}
     </div>
     <details class="evidence">
       <summary>\u67E5\u770B\u8BC1\u636E</summary>
@@ -762,6 +779,9 @@ ${part("\u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48", failure.remediation, unknown(fail
       <div class="part"><span class="k">\u68C0\u67E5\u9879</span>${esc(failure.id)}</div>
       <div class="part"><span class="k">\u7B49\u7EA7</span>${esc(failure.level)}</div>
       <div class="part"><span class="k">\u5904\u7F6E\u6761\u76EE</span>${esc(failure.impact)}</div>
+      <div class="part"><span class="k">\u62A5\u544A\u539F\u6587</span>\u9884\u671F ${esc(failure.expected)}\uFF1B\u5B9E\u9645 ${esc(failure.actual)}</div>
+      <div class="part"><span class="k">\u539F\u56E0\u539F\u6587</span>${esc(failure.cause)}</div>
+      <div class="part"><span class="k">\u5904\u7F6E\u539F\u6587</span>${esc(failure.remediation)}</div>
     </details>
   </article>`;
   }
@@ -769,7 +789,7 @@ ${part("\u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48", failure.remediation, unknown(fail
     if (view.failures.length === 0) {
       return `<section class="panel">
   <h3>\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879</h3>
-  <p class="note">\u672C\u6B21\u6CA1\u6709\u4EFB\u4F55 fail \u6216 warn \u884C\u3002</p>
+  <p class="note">\u672C\u6B21\u6CA1\u6709\u4EFB\u4F55\u300C\u5931\u8D25\u300D\u6216\u300C\u6CE8\u610F\u300D\u884C\u3002</p>
 </section>`;
     }
     return `<section class="panel">
@@ -867,9 +887,14 @@ ${view.warnings.map((warning) => `    <li>${esc(warning)}</li>`).join("\n")}
   }
   function renderD03Page(view, manifest) {
     const entry = manifest?.samples?.[manifest.active ?? ""] ?? null;
-    const provenance = entry === null ? `<p class="note">\u6837\u672C\u6765\u6E90\uFF1A\u89C1\u6784\u5EFA\u6E05\u5355\uFF08\u672A\u968F\u6B64\u9875\u7ED9\u51FA\uFF09\u3002</p>` : `<p class="note">\u6837\u672C\u6765\u6E90\uFF08\u6784\u5EFA\u65F6\u8BB0\u5F55\uFF09\uFF1A<code>${esc(entry.path)}</code><br>SHA-256\uFF1A<code>${esc(
-      entry.sha256
-    )}</code></p>`;
+    const provenance = entry === null ? `<details class="panel advanced fold-inline">
+  <summary>\u6280\u672F\u8BE6\u60C5\uFF1A\u8FD9\u4E2A\u6837\u672C\u7684\u6765\u6E90</summary>
+  <p class="note">\u6837\u672C\u6765\u6E90\uFF1A\u89C1\u6784\u5EFA\u6E05\u5355\uFF08\u672A\u968F\u6B64\u9875\u7ED9\u51FA\uFF09\u3002</p>
+</details>` : `<details class="panel advanced fold-inline">
+  <summary>\u6280\u672F\u8BE6\u60C5\uFF1A\u8FD9\u4E2A\u6837\u672C\u7684\u6765\u6E90\u4E0E\u6821\u9A8C\u503C</summary>
+  <p class="note">\u6837\u672C\u6765\u6E90\uFF08\u6784\u5EFA\u65F6\u8BB0\u5F55\uFF09\u4E0E SHA-256\uFF1A\u6784\u5EFA\u4FE1\u606F\uFF0C\u7559\u5728\u6280\u672F\u8BE6\u60C5\u91CC\uFF0C\u4E0D\u5360\u4E3B\u533A\u3002</p>
+  <p class="note"><code>${esc(entry.path)}</code><br>SHA-256\uFF1A<code>${esc(entry.sha256)}</code></p>
+</details>`;
     return `${headerBlock(view, manifest?.samples !== void 0)}
 ${bannerFor(view)}
 ${conclusionBlock(view)}

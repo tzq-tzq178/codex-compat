@@ -254,4 +254,51 @@ describe('the main area of every page state', { timeout: 180_000 }, () => {
     }
     expect(hits.join('\n')).toBe('');
   });
+
+  const archivedRaw = (): unknown =>
+    JSON.parse(readFileSync(join(REPO, 'gui', 'd03', 'samples', 'example-fail-no-tools.report.json'), 'utf8'));
+
+  /** The same archived protocol report with every failed row answering 402: the operational page. */
+  const refusedRaw = (): unknown => {
+    const copy = JSON.parse(JSON.stringify(archivedRaw())) as { assertions?: Array<Record<string, unknown>> };
+    for (const row of copy.assertions ?? []) {
+      if (row.status === 'fail') row.httpStatus = '402';
+    }
+    return copy;
+  };
+
+  /*
+   * §五.1 of the frozen round: the scan has to cover the two pages a real run actually leaves —
+   * an operational refusal (a gateway answering 402 to every scenario) and a protocol failure —
+   * not only the mock run the six-state scan above starts. Both are rendered through the server's
+   * own renderer, and the payload allowance still comes from the report that produced the page:
+   * the report may quote its own assertion ids, the page may not add them.
+   */
+  it('sees the same frozen words on the real 402 page and the protocol-failure page', () => {
+    const refused = refusedRaw();
+    const refusedHtml = renderD03Page(buildD03ViewFromReport(refused), { samples: undefined });
+    const hits = [
+      ...scanAgainstPayload('protocol failure', renderD03Page(buildD03ViewFromReport(archivedRaw()), { samples: undefined }), archivedRaw()),
+      ...scanAgainstPayload('operational 402', refusedHtml, refused),
+    ];
+    // The two pages must not read as the same story either (R12-3's first channel).
+    expect(refusedHtml).toMatch(/class="panel conclusion operational tone-warn"/);
+    expect(hits.join('\n')).toBe('');
+  });
+
+  it('reads a 402 failure card as an account step and keeps the report’s own remedy in the fold', () => {
+    const html = renderD03Page(buildD03ViewFromReport(refusedRaw()), { samples: undefined });
+    const visible = visibleText(html);
+    // R10-2: the part a reader acts on names the account, never a base path.
+    expect(visible).toContain('先充值或换一个有余额的账号');
+    expect(visible).not.toContain('does not expose the Responses route');
+    expect(visible).not.toContain('/v1/responses route');
+    // The report's own remedy is not deleted — it moves into the fold, beside the assertion id.
+    expect(html).toContain('处置条目');
+
+    // 反向: a protocol failure keeps its own remedy and never gets the account step.
+    const protocolHtml = renderD03Page(buildD03ViewFromReport(archivedRaw()), { samples: undefined });
+    expect(visibleText(protocolHtml)).toContain('不能用');
+    expect(visibleText(protocolHtml)).not.toContain('先充值或换一个有余额的账号');
+  });
 });

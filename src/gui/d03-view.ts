@@ -82,6 +82,12 @@ export interface D03Failure {
   id: string;
   level: string;
   status: string;
+  /**
+   * The row's HTTP status as the report records it (empty when the report carries none). The
+   * failure card uses it to tell an account-side refusal apart from a protocol failure, so a 402
+   * gets the account step instead of the report's routing advice (R10-2).
+   */
+  httpStatus: string;
   /** Fixed five-part block: expected / actual / cause / impact / remediation. */
   expected: string;
   actual: string;
@@ -111,18 +117,25 @@ export interface D03Scenario {
 }
 
 /**
- * The one sentence the result page exists to deliver. Three classes, never merged:
+ * The one sentence the result page exists to deliver. Four classes, never merged:
  * `usable` (the run finished and the level is RESPONSES-COMPATIBLE or above),
- * `unusable` (the run finished and the level is below that), and `not-measured`
- * (the run carried no level at all, or it was stopped before it finished).
+ * `unusable` (the run finished and the level is below that), `operational` (the endpoint
+ * or the account refused — a 402/401/403/404/429/5xx is a state on their side, not a gap
+ * in what this run measured) and `not-measured` (the run carried no level, or it stopped
+ * before it finished with nothing recorded against it).
  *
  * WHY the split is here and not in the page: "the gateway has no balance" and "this
  * endpoint does not speak the dialect" reach a reader as two different facts, and a
  * run that stopped early reaches them as a third. Deriving that from the report's own
  * fields — `verdict.level`, `verdict.incomplete`, `scope`, each failing row's
  * `httpStatus`, and the fix layer the ground round added — keeps the page a shell.
+ *
+ * Second visual-gate round: `operational` is its own class because reading a 402 as
+ * 「没测出来」 told the operator to re-run a run that could only fail the same way, and
+ * because the class is also the colour and the tone word (色 + 文案双通道) the reviewer
+ * asked the three failure stories to be distinguishable by.
  */
-export type D03ConclusionKind = 'usable' | 'unusable' | 'not-measured';
+export type D03ConclusionKind = 'usable' | 'unusable' | 'not-measured' | 'operational';
 
 export interface D03Conclusion {
   kind: D03ConclusionKind;
@@ -367,7 +380,9 @@ export function buildD03ViewFromReport(input: unknown): D03View {
   const levelText = verdictLevel ?? MISSING_TEXT;
   const boundaryBits: string[] = [];
   if (scopeRaw !== null && scopeRaw !== 'complete') boundaryBits.push(`本次运行范围：${scopeRaw}`);
-  if (incomplete === true) boundaryBits.push('本次运行不完整（incomplete=true）');
+  // The report's own field name is not a sentence a reader should meet in the main area. The
+  // meaning stays the same and the raw `incomplete` field is still listed in the technical fold.
+  if (incomplete === true) boundaryBits.push('本次运行没跑完：报告标为不完整');
   if (completenessNote !== null) boundaryBits.push(completenessNote);
   if (realCliTested !== true) boundaryBits.push('真实 Codex CLI 未验证');
   const boundary = boundaryBits.length > 0 ? boundaryBits.join('；') : null;
@@ -421,6 +436,7 @@ export function buildD03ViewFromReport(input: unknown): D03View {
         id: detail.id,
         level: detail.level,
         status: detail.status,
+        httpStatus: detail.httpStatus,
         expected: detail.expected,
         actual: detail.actual,
         cause: detail.evidence === MISSING_TEXT ? '原因未确定：报告没有给出可以核对的依据。' : detail.evidence,
@@ -608,7 +624,7 @@ const OPERATIONAL_BY_STATUS: Record<string, string> = {
   '429': '端点限流',
 };
 
-function operationalReason(status: string): string | null {
+export function operationalReason(status: string): string | null {
   const named = OPERATIONAL_BY_STATUS[status];
   if (named !== undefined) return named;
   const code = Number(status);
@@ -621,7 +637,7 @@ function operationalReason(status: string): string | null {
  * to fix at all. These deliberately never name the address: a 402 or a 503 is an account or
  * upstream state, and rewriting a base path cannot change either.
  */
-function operationalNext(status: string): string | null {
+export function operationalNext(status: string): string | null {
   const named: Record<string, string> = {
     '401': '确认这份 Key 有效、没有过期或被撤销，然后重跑一次；地址不用改。',
     '402': '先充值或换一个有余额的账号，再重跑一次；地址不用改。',
@@ -641,8 +657,6 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   const rank = ladderIndex(input.level);
   const scopeUnfinished = input.scope !== null && input.scope !== 'complete';
   const unfinished = input.incomplete === true || scopeUnfinished;
-  const kind: D03ConclusionKind =
-    rank === null ? 'not-measured' : unfinished ? 'not-measured' : rank >= 1 ? 'usable' : 'unusable';
 
   const operational: string[] = [];
   const protocol: string[] = [];
@@ -672,6 +686,36 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
     );
   }
 
+  /*
+   * R12-3 (second visual-gate round): the ways a run ends without a usable verdict are different
+   * stories, so each gets its own class. Operational first — when the endpoint or the account
+   * refused (a 402 balance, a 403 quota, a 5xx upstream), the report is about their side, and
+   * reading it as 「没测出来」 sent the operator to re-run something that could only fail the same
+   * way. Protocol second: failures whose evidence says the response is not the dialect are a
+   * verdict, not a gap. Only then 「not measured」, which now means one thing: the run stopped
+   * early with nothing recorded against it.
+   */
+  const reachable = rank !== null && rank >= 1 && !unfinished;
+  /*
+   * R12-3 (freeze §二): 「真未测完」 means exactly one thing — the run stopped early and nothing
+   * decisive was recorded against it. A critical failure is a verdict even when the run is
+   * partial: the archived tool-call sample (NOT-READY, one critical failure, incomplete=true)
+   * was read as 「没测完」, which hides that the endpoint already failed a required check. So
+   * `rank === 0` (a critical failure, or a level below the usable gate) reaches `unusable`
+   * before the `unfinished` fallback does; only `rank >= 1 && unfinished` stays not-measured.
+   */
+  const kind: D03ConclusionKind = reachable
+    ? 'usable'
+    : firstOperationalStatus !== null
+      ? 'operational'
+      : protocol.length > 0 || rank === 0
+        ? 'unusable'
+        : 'not-measured';
+  const operationalCause =
+    firstOperationalStatus !== null && firstOperationalReason !== null
+      ? `${firstOperationalStatus} ${firstOperationalReason}`
+      : null;
+
   const modelRow = input.failureFacts.find((fact) => fact.httpStatus === '404');
   let next: string;
   if (kind === 'usable') {
@@ -697,28 +741,35 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
     } else if (modelRow !== undefined) next = '下一步：先换模型，并查一次 /v1/models 再决定地址要不要改。';
     else if (firstFix === undefined) next = '下一步：报告没有给出处置条目；按上面第一条失败的证据自查。';
     else next = `下一步：${firstFix.action}`;
+  } else if (kind === 'operational') {
+    /*
+     * R10-2 (second visual-gate round): an operational failure leads with the account step. The
+     * report's own fix entry for such a row is routing advice («the /v1/responses route is not
+     * mounted…»), which is the wrong instruction for a 402 — refilling a balance is not a base-path
+     * edit — so this line and the failure card both use the operational step instead. Nothing about
+     * the verdict or the failure set changes; only which sentence leads.
+     */
+    const advice = firstOperationalStatus === null ? null : operationalNext(firstOperationalStatus);
+    const lead = advice ?? '先确认端点与账号的状态（余额、额度、限流），再重跑一次；地址不用改。';
+    next = `下一步：${lead}`;
+    if (protocol.length > 0) next += '另外，协议层还有失败行要单独修，明细见下面「失败与注意事项」。';
+    if (unfinished) next += '（这次没跑完：先把这次没测完的部分跑完。）';
   } else {
     /*
-     * P0-6 (real-stub round): "finish the run first" is true but useless when the gateway has
-     * already refused for an operational reason. With no protocol defect recorded at all, the
-     * operational step is the *first* step and the unfinished part is a caveat after it — the
-     * reverse order is what told a reader with a 402 account to re-run a run that could only fail
-     * the same way again. The run is still unfinished, so the level stays a lower bound and the
-     * not-measured wording stays; only the order changes.
+     * The genuine 「stopped early」 case, and the only story this branch tells now: the run is
+     * incomplete and nothing was recorded against it. An operational refusal has its own class
+     * above, so this branch no longer has to lead with account advice; the level stays a lower
+     * bound and the sentence says exactly that.
      */
-    const operationalLead =
-      protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
-    // One sentence, one source: the caveat behind the advice is the same sentence the run gets
-    // when there is no advice to lead with, so a reader greps the same words in both states.
-    const finishFirst = '先把这次没测完的部分跑完，再下结论。';
-    next =
-      operationalLead === null
-        ? `下一步：${finishFirst}`
-        : `下一步：${operationalLead}（这次没测完：${finishFirst}）`;
+    next = '下一步：先把这次没测完的部分跑完，再下结论。';
   }
 
   let why: string;
-  if (kind === 'not-measured') {
+  if (kind === 'operational') {
+    why = `等级是 ${input.levelText}：这次没跑出判定，原因在端点或账号侧（${
+      operationalCause ?? '报告记录的失败状态'
+    }），不是协议不兼容。`;
+  } else if (kind === 'not-measured') {
     why =
       rank === null
         ? '报告没有给出判定等级：这次运行没有得出判定。'
@@ -735,23 +786,24 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   const demoTag = input.mock ? '（模拟）' : '';
   if (kind === 'usable') {
     headline = `能用${demoTag}：等级 ${input.levelText} 已达到可用门槛，而且这次运行是完整的。`;
+  } else if (kind === 'operational') {
+    headline = `没测出结果${demoTag}：卡在端点或账号侧（${
+      operationalCause ?? '报告记录了失败状态'
+    }）——先把这一层解决，再谈协议兼容性。`;
   } else if (kind === 'unusable') {
     headline = `不能用${demoTag}：等级是 ${input.levelText}，下面是报告记录的原因。`;
   } else {
-    const operationalCause =
-      unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null
-        ? `${firstOperationalStatus} ${firstOperationalReason}`
-        : null;
     headline =
-      operationalCause !== null
-        ? `没测出来${demoTag}：端点已经给出原因（${operationalCause}），剩下的场景没测完——等级 ${input.levelText} 只覆盖跑到的那部分。`
-        : rank === null
-          ? `没测出来${demoTag}：报告里没有判定。`
-          : `没测出来（没测完）${demoTag}：等级 ${input.levelText} 只是已经跑到的那部分。`;
+      rank === null
+        ? `没测出来${demoTag}：报告里没有判定。`
+        : `没测完${demoTag}：等级 ${input.levelText} 只是已经跑到的那部分。`;
   }
 
+  // The warning line is for the two states that still invite a caveat: a usable run with warnings
+  // above it, and a run that stopped early. A protocol failure and an operational refusal already
+  // carry their own reason, so a second sentence there would only compete with it.
   const warning =
-    kind !== 'unusable' && input.warned > 0
+    (kind === 'usable' || kind === 'not-measured') && input.warned > 0
       ? `顶层结论之外还有 ${input.warned} 条警告级断言没有通过：只看顶层结论不等于全绿，明细见下面「失败与注意事项」里带「注意」的条目。`
       : null;
 

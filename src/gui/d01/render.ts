@@ -38,8 +38,14 @@ export interface D01RenderOptions {
   runAction: string;
   /** Where the page asks the execution side for the endpoint's model list. */
   modelsAction: string;
-  /** What the execution side is, printed in the page meta. */
+  /** What the execution side is, printed in the page meta. Never an absolute path (R10-3). */
   serveNote: string;
+  /**
+   * The execution side's own directory. It belongs to the technical fold: the header line must not
+   * carry a local absolute path (R10-3), and the fold is where a reader who wants to know which
+   * checkout is serving the page goes looking.
+   */
+  servePath: string;
   /** Identifies this precheck round; the start form carries it back so the run reuses the parsed config. */
   runId: string;
   values: D01Values;
@@ -89,15 +95,24 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
     demo: '<span class="glyph">▶</span> DEMO 离线演示：本次运行使用内置假端点，<strong>不发出任何网络请求</strong>，结果只说明检测流程本身可用，不构成任何真实兼容性结论。',
     live: '<span class="glyph">●</span> 真实检测：点「开始检测」后会向你填写的地址发出真实请求。',
     unset:
-      '<span class="glyph">?</span> 尚未选择检测方式：填写地址与 Key 后点「开始检测」（真实请求），或使用下面的离线演示（不发请求）。',
+      '<span class="glyph">?</span> 尚未选择检测方式：还没选，所以「开始检测」暂时不可用。选「模拟（不外发）」用内置假端点跑一遍，或选「真实端点」并填地址与 Key——真实端点会发出真实请求。',
   } as const;
   const bannerClasses = { demo: 'banner demo', live: 'banner live', unset: 'banner unknown' } as const;
   const bannerKey = view.isDemo ? 'demo' : view.mode === 'real' ? 'live' : 'unset';
   const banner = `<p class="${bannerClasses[bannerKey]}" id="modeBanner">${bannerTexts[bannerKey]}</p>`;
 
-  const blockers = view.blockers.length === 0
+  /*
+   * R10-3: one state, one line. 尚未选择模式 used to be printed twice — the yellow banner said it
+   * and the red 「尚不能启动」 line repeated it right below — so the first screen opened with two
+   * versions of the same sentence. The mode requirement is the banner's own subject and stays
+   * there, once; the red line is now reserved for the blockers that stop a run the operator
+   * believes they have already set up. The server's 400 body still lists every blocker verbatim.
+   */
+  const MODE_BLOCKER = '尚未选择模式：模拟（不外发）或真实端点（会外发请求）';
+  const otherBlockers = view.blockers.filter((entry) => entry !== MODE_BLOCKER);
+  const blockers = otherBlockers.length === 0
     ? ''
-    : `<p class="banner error"><span class="glyph">!</span> 尚不能启动：${esc(view.blockers.join('；'))}</p>`;
+    : `<p class="banner error"><span class="glyph">!</span> 尚不能启动：${esc(otherBlockers.join('；'))}</p>`;
 
   const rows = view.rows
     .map(
@@ -268,6 +283,7 @@ ${rows}
   <section>
     <h3>相关页面</h3>
     <p class="note">已有运行记录：<a href="/runs">工作区</a> · 项目视图：<a href="/projects">项目</a> · 导出与隐私：<a href="/r06">导出确认</a> · 只读报告页：<a href="./d03/index.html">检测结果</a>。</p>
+    <p class="note">本地执行侧路径（只在这里显示，主区不再出现本机绝对路径）：<code>${esc(options.servePath)}</code></p>
     <p class="note">页面代号（只出现在技术详情与验收记录里）：D01 首次流程 · D02 运行 · D03 结果 · R01 工作区 · R02 导入确认 · R03 处理与恢复 · R04 文档编辑器 · R06 导出 · D04 报告历史。</p>
   </section>
     </details>

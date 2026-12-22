@@ -54,6 +54,7 @@
     "inventory": "node scripts/inventory.mjs",
     "check:placeholders": "node scripts/check-placeholders.mjs",
     "check:pack": "node scripts/check-pack.mjs",
+    "check:gui-acceptance": "node scripts/gui-acceptance-probe.mjs",
     "build:gui": "node scripts/build-gui.mjs",
     "build:gui-server": "node scripts/build-gui-server.mjs",
     "snapshot:projects": "node scripts/project-snapshot.mjs",

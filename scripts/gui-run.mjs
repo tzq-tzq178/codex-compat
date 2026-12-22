@@ -140,6 +140,31 @@ const PORT = Number(argValue('--port', '4517'));
 // directory and then assert the workspace's own history was never touched.
 const REPORT_ROOT = process.env.GUI_REPORT_ROOT ? resolve(process.env.GUI_REPORT_ROOT) : join(REPO, 'gui-reports');
 
+/**
+ * R10-3 / §三.3: the main area names a record by where it sits *inside the report root*, never by
+ * an absolute path. A record outside that root (a run recorded under a different root) shows its
+ * file name only; the absolute path itself stays reachable in the technical fold.
+ */
+function shownRecordPath(absolutePath) {
+  const absolute = String(absolutePath).replace(/\\/g, '/');
+  const rel = relative(REPORT_ROOT, String(absolutePath)).replace(/\\/g, '/');
+  const inside = rel !== '' && !rel.startsWith('..') && !rel.startsWith('/') && !rel.includes(':');
+  return inside ? rel : absolute.slice(absolute.lastIndexOf('/') + 1);
+}
+
+/**
+ * R10-3 / §三.1 (second visual-gate round): the lifecycle log quotes the argv the child actually
+ * runs, and that argv carries the absolute `--out` directory — the run page printed it in the main
+ * area. Arguments pointing inside the report root are shown the way the result page shows the
+ * report file (relative to the root); anything else is left untouched, because the log is the
+ * execution record, not a rewritten story.
+ */
+function shownArgs(args) {
+  return args.map((argument) =>
+    typeof argument === 'string' && argument.includes(REPORT_ROOT) ? shownRecordPath(argument) : argument,
+  );
+}
+
 /** Everything the page needs, read once at startup. */
 const CSS = [
   join(CSS_DIR, 'tokens.css'),
@@ -312,7 +337,11 @@ function renderD01(config, options = {}) {
     runAction: '/run',
     modelsAction: '/api/models',
     runId: config.runId,
-    serveNote: `本地执行侧 · ${REPO}`,
+    // R10-3: the first screen's header line used to print the execution side's own absolute path,
+    // which both leaks a local path into the main area and was (measured at 390px) the widest
+    // thing on the page. The session path is still on the page — inside the technical fold.
+    serveNote: '本地执行侧 · 本机 CLI',
+    servePath: REPO,
     keyProvided: config.keySource === 'value',
     values: {
       mode: config.mode ?? '',
@@ -695,7 +724,7 @@ ${rows}
 <div class="page">
   <header class="header">
     <h2>工作区</h2>
-    <p class="source-line">只读列出 ${REPORT_ROOT.replace(REPO, '.').replace(/\\/g, '/')} 下的运行记录；本页不启动、不重跑任何检测。</p>
+    <p class="source-line">只读列出 ${escapeHtml(shownRecordPath(REPORT_ROOT))} 下的运行记录；本页不启动、不重跑任何检测。</p>
   </header>
 ${unreadableNote}${body}
   <div class="action-bar">
@@ -814,7 +843,7 @@ function spawnRun(run) {
   const invocation = cliInvocation(parsed.args);
   run.state = 'running';
   run.startedAt = now();
-  note(run, `开始执行：codex-compat ${parsed.args.join(' ')}`);
+  note(run, `开始执行：codex-compat ${shownArgs(parsed.args).join(' ')}`);
   note(run, `报告目录：gui-reports/${run.id}/`);
   for (const id of run.selection) run.scenarioStatus[id] = 'running';
 
@@ -1277,7 +1306,13 @@ const server = createServer(async (request, response) => {
       if (record === null) {
         return send(response, 404, 'text/plain; charset=utf-8', '没有这次运行，磁盘上也没有它的记录。\n');
       }
-      const view = buildD02View(record, { connected: true });
+      // R10-3 / §三.3: the run page names the report the same way the result page does — relative
+      // to the report root — so the main area never prints an absolute path (the record keeps it).
+      const shownRecord =
+        typeof record.reportPath === 'string' && record.reportPath !== ''
+          ? { ...record, reportPath: shownRecordPath(record.reportPath) }
+          : record;
+      const view = buildD02View(shownRecord, { connected: true });
       const page = renderD02Page(view, {
         css: CSS,
         // A record read from disk has no live process to poll or to stop, so the page
@@ -1330,7 +1365,8 @@ const server = createServer(async (request, response) => {
           codexConfigReason: codexConfig.reason,
         });
       })();
-      const relativeReportPath = String(record.reportPath).replace(REPO, '.').replace(/\\/g, '/');
+      const relativeReportPath = shownRecordPath(record.reportPath);
+      const absoluteReportPath = String(record.reportPath);
       const document = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -1343,6 +1379,10 @@ const server = createServer(async (request, response) => {
 <div class="page result">
   <header class="header">
     <p class="source-line">运行 <code>${escapeHtml(reportMatch[1])}</code> 的报告，直接读取 <code>${escapeHtml(relativeReportPath)}</code>；本页不改写结论、不重新判定。</p>
+    <details class="panel advanced fold-inline">
+      <summary>技术详情：这份报告文件的完整位置</summary>
+      <p class="note"><code>${escapeHtml(absoluteReportPath)}</code>（主区只显示报告根目录下的相对位置，便于截图与回件。）</p>
+    </details>
   </header>
 ${fragment}
   <div class="action-bar">
