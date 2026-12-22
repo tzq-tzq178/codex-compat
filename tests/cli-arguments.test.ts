@@ -70,6 +70,14 @@ describe('argument parse errors are infrastructure failures, not verdicts', () =
     const help = await run(['check', '--help']);
     expect(help.code).toBe(EXIT_OK);
     expect(help.stdout).toContain('--min-level');
+
+    // The gui subcommand is how a published package starts the local page, so it has to be
+    // discoverable from the bare help output — a reader with only the tarball has no other
+    // place to learn the command exists.
+    const rootHelp = await run(['--help']);
+    expect(rootHelp.code).toBe(EXIT_OK);
+    expect(rootHelp.stdout).toContain('gui');
+    expect(rootHelp.stdout).toContain('start the local page');
   });
 });
 
