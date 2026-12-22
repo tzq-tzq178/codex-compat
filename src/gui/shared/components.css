@@ -659,12 +659,21 @@ table.detail tr.dup td {
   top: var(--space-2);
   right: var(--space-2);
   padding: 0.25rem 0.6rem;
+  min-height: 44px;
   font-size: var(--text-sm);
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
+  /* A button is a button: same 10px corner and same press feedback as the action bar
+     (work-order §四 — press is 100ms, scale .98, transform/opacity only). */
+  transition: background-color var(--transition-press),
+    transform var(--transition-press);
+}
+
+.panel.config-handover .copy:active {
+  transform: scale(0.98);
 }
 
 .panel.config-handover .placement {

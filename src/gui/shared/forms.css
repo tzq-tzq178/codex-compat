@@ -438,7 +438,8 @@ details[open] > summary::before {
   /* Press feedback is a transform; with motion off it would still move, so
      the colour change carries the feedback on its own. */
   .page button:active,
-  .page.flow button:active {
+  .page.flow button:active,
+  .page .panel.config-handover .copy:active {
     transform: none;
   }
 }
