@@ -468,10 +468,17 @@ const scenarioC = {
 };
 
 /* ------------------------------------------------------------------ */
-/* Scenario D: tool round trip                                         */
+/* Scenario D: the tool round trip over HTTP                           */
 /* ------------------------------------------------------------------ */
 
-const continuationTranscript = (answerText, { echoPreviousId, consumeToolOutput, terminal = 'completed' } = {}) =>
+const D_INSTRUCTIONS = 'You are a helpful weather assistant. Call get_weather before answering a weather question.';
+const D_QUESTION = 'What is the weather in Beijing?';
+const D_ASSISTANT_PROMISE = 'Let me check the weather first.';
+const D_FOLLOW_UP = 'Now answer the question using what the tool returned.';
+const D_ANSWER = 'Beijing is 7 degrees and clear.';
+const D_SECOND_RESPONSE_ID = 'resp_fixture_round2';
+
+const continuationTranscript = (answerText, { consumeToolOutput }) =>
   [
     frame('response.created', { type: 'response.created', sequence_number: 0, response: baseResponse() }),
     frame('response.output_item.added', {
@@ -494,26 +501,61 @@ const continuationTranscript = (answerText, { echoPreviousId, consumeToolOutput,
       output_index: 0,
       item: messageItem(answerText, 'msg_fixture_round2'),
     }),
-    frame(terminal === 'completed' ? 'response.completed' : 'response.incomplete', {
-      type: terminal === 'completed' ? 'response.completed' : 'response.incomplete',
+    frame('response.completed', {
+      type: 'response.completed',
       sequence_number: 4,
       response: baseResponse({
-        id: 'resp_fixture_round2',
-        status: terminal,
+        id: D_SECOND_RESPONSE_ID,
+        status: 'completed',
         output: [messageItem(answerText, 'msg_fixture_round2')],
         output_text: answerText,
-        ...(echoPreviousId ? { previous_response_id: RESPONSE_ID } : {}),
         ...(consumeToolOutput ? { metadata: { fixture_consumed_call_ids: ['call_fixture_0001'] } } : {}),
         usage: { input_tokens: 40, output_tokens: 16, total_tokens: 56 },
       }),
     }),
   ].join('');
 
+const continuationJsonBody = (answerText, { consumeToolOutput }) => ({
+  id: D_SECOND_RESPONSE_ID,
+  object: 'response',
+  created_at: 1_700_000_000,
+  status: 'completed',
+  model: 'gpt-5-codex',
+  output: [messageItem(answerText, 'msg_fixture_round2')],
+  output_text: answerText,
+  ...(consumeToolOutput ? { metadata: { fixture_consumed_call_ids: ['call_fixture_0001'] } } : {}),
+  usage: { input_tokens: 40, output_tokens: 16, total_tokens: 56 },
+});
+
 const TOOL_OUTPUT_ITEM = {
   type: 'function_call_output',
   call_id: 'call_fixture_0001',
   output: JSON.stringify({ temperature_c: 7, conditions: 'clear' }),
 };
+
+/*
+ * The full ordered input Codex replays over HTTP: store:false, no
+ * previous_response_id, the system instructions, then user → assistant →
+ * function_call → function_call_output → further user. The function_call and
+ * function_call_output carry the placeholders a run replaces with the ids its
+ * own first leg created.
+ */
+const replayInput = () => [
+  { role: 'user', content: D_QUESTION },
+  { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: D_ASSISTANT_PROMISE }] },
+  functionCallItem({ id: 'fc_fixture_0001', callId: 'call_fixture_0001', name: 'get_weather', args: argsJson }),
+  TOOL_OUTPUT_ITEM,
+  { role: 'user', content: D_FOLLOW_UP },
+];
+
+const replayRequest = (stream) => ({
+  model: 'gpt-5-codex',
+  stream,
+  store: false,
+  instructions: D_INSTRUCTIONS,
+  input: replayInput(),
+  tools: [WEATHER_TOOL],
+});
 
 const scenarioD = {
   $schema: SCHEMA,
@@ -523,17 +565,18 @@ const scenarioD = {
   'hand-crafted': true,
   recorded: false,
   note:
-    'Hand-crafted round-trip transcripts. Two continuation styles are exercised independently: (1) previous_response_id, ' +
-    '(2) stateless replay of the full input array. Each style is reported separately; a PASS on either one is enough to ' +
-    'say tool-using sessions work, and one failing style is never generalised into "all tool workflows are broken".',
+    'Hand-crafted round-trip transcripts. Leg 1 produces the tool call. Legs 2 and 3 continue it over HTTP the way ' +
+    'Codex does: store:false, no previous_response_id, and the whole ordered input replayed (instructions, user, ' +
+    'assistant, function_call, function_call_output, further user). One leg is streamed and one is not; each is ' +
+    'reported separately and a PASS on either one is enough to say HTTP tool-using sessions work.',
   traces: [
     {
       name: 'd0-first-leg-tool-call',
-      description: 'First leg: produce the tool call whose output is then fed back.',
+      description: 'First leg: produce the tool call whose output is then replayed.',
       stream: true,
       'request-body': {
         model: 'gpt-5-codex',
-        input: [{ role: 'user', content: 'What is the weather in Beijing?' }],
+        input: [{ role: 'user', content: D_QUESTION }],
         stream: true,
         tools: [WEATHER_TOOL],
         tool_choice: { type: 'function', name: 'get_weather' },
@@ -566,6 +609,7 @@ const scenarioD = {
             id: RESPONSE_ID,
             status: 'completed',
             output: [functionCallItem({ id: 'fc_fixture_0001', callId: 'call_fixture_0001', name: 'get_weather', args: argsJson })],
+            usage: { input_tokens: 30, output_tokens: 12, total_tokens: 42 },
           }),
         }),
       ].join(''),
@@ -574,37 +618,23 @@ const scenarioD = {
       'modelled-after': 'OpenAI Responses API (documented function_call items)',
     },
     {
-      name: 'd1-stateful-continuation',
-      description: 'Second leg using previous_response_id plus a function_call_output item.',
+      name: 'd1-streaming-replay',
+      description: 'Second leg: the full ordered input replayed over HTTP, streamed.',
       stream: true,
-      'request-body': {
-        model: 'gpt-5-codex',
-        stream: true,
-        previous_response_id: RESPONSE_ID,
-        input: [TOOL_OUTPUT_ITEM],
-      },
-      'sse-body': continuationTranscript('Beijing is 7 degrees and clear.', { echoPreviousId: true, consumeToolOutput: true }),
+      'request-body': replayRequest(true),
+      'sse-body': continuationTranscript(D_ANSWER, { consumeToolOutput: true }),
       'sse-frame-delay-ms': 0,
       'expect-status': 200,
-      'modelled-after': 'OpenAI Responses API (documented previous_response_id continuation)',
+      'modelled-after': 'OpenAI Responses API (documented store:false replay, SSE response)',
     },
     {
-      name: 'd2-stateless-continuation',
-      description: 'Second leg replaying the whole conversation plus the function_call_output, with no stored state.',
-      stream: true,
-      'request-body': {
-        model: 'gpt-5-codex',
-        stream: true,
-        input: [
-          { role: 'user', content: 'What is the weather in Beijing?' },
-          functionCallItem({ id: 'fc_fixture_0001', callId: 'call_fixture_0001', name: 'get_weather', args: argsJson }),
-          TOOL_OUTPUT_ITEM,
-        ],
-      },
-      'sse-body': continuationTranscript('Beijing is 7 degrees and clear.', { echoPreviousId: false, consumeToolOutput: true }),
-      'sse-frame-delay-ms': 0,
+      name: 'd2-nonstream-replay',
+      description: 'Third leg: the full ordered input replayed over HTTP, non-streaming.',
+      stream: false,
+      'request-body': replayRequest(false),
+      'response-body': continuationJsonBody(D_ANSWER, { consumeToolOutput: true }),
       'expect-status': 200,
-      'modelled-after': 'OpenAI Responses API (documented stateless input array)',
+      'modelled-after': 'OpenAI Responses API (documented store:false replay, JSON response)',
     },
   ],
 };

@@ -296,24 +296,20 @@ describe('the fail modes each end below the floor with real evidence', () => {
         expect(envelope.verdict.reasons[0]).toContain('the endpoint answered the request with a refusal');
     });
 
-    it('fail-streaming-continuation ends at NOT-READY even though the stateless replay works', async () => {
+    it('fail-streaming-continuation ends at NOT-READY even though the non-streaming replay works', async () => {
         const envelope = JSON.parse(readFileSync(join(workDir, 'fail-streaming-continuation', 'report.json'), 'utf8')) as ReportEnvelope;
 
-        // 0.1.4 recorded a refused streaming continuation as an unverified skip on a warning-level id,
-        // so a gateway that answered every streamed continuation with 400 still came out
-        // RESPONSES-COMPATIBLE as long as the stateless replay worked. That is the false negative this
-        // mode pins down: the failure is critical now, and the passing style no longer rescues it.
-        const streaming = envelope.assertions.find((assertion) => assertion.id === 'D-STATEFUL-CONTINUE');
-        expect(streaming?.status).toBe('fail');
-        // P2-2 moved this id to warning level; the mode still lands on NOT-READY because
-        // the critical D-HTTP-STATUS check recorded the 400 on that leg.
-        expect(streaming?.level).toBe('warning');
-        expect(streaming?.actual).toContain('400');
+        // 0.2.1: the two HTTP replay legs are streaming and non-streaming; the mode
+        // refuses the streaming one with 400. That is a rejection by the endpoint and
+        // a critical D-HTTP-STATUS failure — the passing non-streaming leg no longer
+        // rescues it.
+        const refused = envelope.assertions.find((assertion) => assertion.id === 'D-HTTP-STATUS' && assertion.status === 'fail');
+        expect(refused?.level).toBe('critical');
+        expect(refused?.actual).toContain('400');
         expect(envelope.verdict.criticalFailures).toContain('D-HTTP-STATUS');
-        expect(envelope.verdict.criticalFailures).not.toContain('D-STATEFUL-CONTINUE');
 
-        const stateless = envelope.assertions.find((assertion) => assertion.id === 'D-STATELESS-CONTINUE');
-        expect(stateless?.status).toBe('pass');
+        const stateless = envelope.assertions.find((assertion) => assertion.id === 'D-STATELESS-CONTINUE' && assertion.skipKind === 'unverified');
+        expect(stateless?.status).toBe('skip');
         expect(envelope.verdict.level).toBe('NOT-READY');
     });
 });

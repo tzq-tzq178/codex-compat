@@ -103,6 +103,28 @@ function answerStream(responseId: string, text: string, terminal: 'response.comp
   ].join('');
 }
 
+/** A non-streaming replay answer: a JSON Response with a message item. */
+function replayJson(responseId: string, text: string, consumedCallId?: string): string {
+  return JSON.stringify({
+    id: responseId,
+    object: 'response',
+    created_at: 1,
+    status: 'completed',
+    model: 'gpt-5-codex',
+    output: [
+      {
+        id: 'msg_gate_1',
+        type: 'message',
+        status: 'completed',
+        role: 'assistant',
+        content: [{ type: 'output_text', text, annotations: [] }],
+      },
+    ],
+    usage: { input_tokens: 41, output_tokens: 12, total_tokens: 53 },
+    metadata: consumedCallId === undefined ? {} : { fixture_consumed_call_ids: [consumedCallId] },
+  });
+}
+
 /** A forced tool call that ends in the terminal event the test chooses. */
 function toolCallStream(terminal: 'response.completed' | 'response.failed' | 'response.incomplete'): string {
   const itemId = 'fc_gate_1';
@@ -206,66 +228,77 @@ describe('scenario terminal gate', () => {
     expect(terminal?.level).toBe('critical');
     expect(terminal?.actual).toContain('response.failed');
 
-    // The call itself was well formed. The point is that a protocol PASS is not
-    // a working tool call.
-    expect(assertion(result, 'C-FUNCTION-CALL-ITEM')?.status).toBe('pass');
+    // The call was announced, streamed and closed — but the closed item says
+    // `incomplete`, so it is not an executable tool call. 0.2.1 reads the done
+    // item's status, not just its presence.
+    const call = assertion(result, 'C-FUNCTION-CALL-ITEM');
+    expect(call?.status).toBe('fail');
+    expect(call?.actual).toContain('incomplete');
     expect(result.status).toBe('fail');
   });
 
-  it('grades a refused streaming leg as a rejection without judging the stateless replay', async () => {
+  it('grades a refused streaming replay as a rejection and keeps the non-streaming replay graded on its own', async () => {
     const gateway = await withGateway((_body, index) => {
       if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLeg('resp_gate_1', 'call_gate_1') };
-      if (index === 1) return { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'no state store' } }) };
-      return { status: 200, contentType: 'text/event-stream', body: answerStream('resp_gate_2', 'Beijing is 7 degrees.', 'response.completed') };
+      if (index === 1) return { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'no stream store' } }) };
+      return { status: 200, contentType: 'application/json', body: replayJson('resp_gate_2', 'Beijing is 7 degrees.', 'call_gate_1') };
     });
 
     const result = await runScenario('d', tracesOf('scenario-d.json'), contextFor('d', gateway.url));
 
-    // The ids were linked and the endpoint refused the streaming continuation, so
-    // that leg is a rejection — not an unverifiable no-op (which is what 0.1.4
-    // recorded, and how a 400 on the streaming path stayed RESPONSES-COMPATIBLE).
-    const streaming = assertion(result, 'D-STATEFUL-CONTINUE');
-    expect(streaming?.status).toBe('fail');
-    // P2-2: a refused continuation style is a warning; the leg is still graded as a
-    // rejection, and the run is held by D-AT-LEAST-ONE-CONTINUATION when no style works.
-    expect(streaming?.level).toBe('warning');
-    expect(streaming?.actual).toContain('500');
-    expect(streaming?.evidence).toContain('HTTP 500');
-
-    // What a body-less refusal genuinely cannot judge stays unverified, not failed.
-    for (const id of ['D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT']) {
+    // The stateful ids belong to a WebSocket session, which this scenario never opens.
+    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT']) {
       const skipped = assertion(result, id);
       expect(skipped?.status).toBe('skip');
-      expect(skipped?.skipKind).toBe('unverified');
+      expect(skipped?.skipKind).toBe('not-applicable');
     }
 
-    // The stateless replay was answered normally and is still graded on its own.
-    expect(assertion(result, 'D-STATELESS-CONTINUE')?.status).toBe('pass');
+    // The wire shape is graded before the status gate: both legs sent the same
+    // complete ordered stateless replay, whatever the endpoint answered.
+    const replayRows = result.assertions.filter((entry) => entry.id === 'D-HTTP-STATELESS-REPLAY');
+    expect(replayRows).toHaveLength(2);
+    for (const row of replayRows) expect(row.status).toBe('pass');
+
+    // A 500 on the streaming leg is a rejection by the endpoint, carried by D-HTTP-STATUS.
+    const refused = result.assertions.find((entry) => entry.id === 'D-HTTP-STATUS' && entry.status === 'fail');
+    expect(refused).toBeDefined();
+    expect(refused?.actual).toContain('replay-streaming');
+
+    // What the refused leg could not judge stays unverified for that leg ...
+    const continueRows = result.assertions.filter((entry) => entry.id === 'D-STATELESS-CONTINUE');
+    const streamingSkip = continueRows.find((entry) => entry.status === 'skip');
+    expect(streamingSkip?.skipKind).toBe('unverified');
+    // ... while the non-streaming replay was answered normally and graded on its own.
+    const nonStream = continueRows.find((entry) => entry.status === 'pass');
+    expect(nonStream?.actual).toContain('replay-nonstream');
+    expect(result.assertions.some((entry) => entry.id === 'D-STATELESS-INPUT-ECHO' && entry.status === 'pass')).toBe(true);
+    expect(result.assertions.some((entry) => entry.id === 'D-TERMINAL-STATE' && entry.status === 'pass')).toBe(true);
     expect(assertion(result, 'D-AT-LEAST-ONE-CONTINUATION')?.status).toBe('pass');
 
-    expect(result.assertions.some((entry) => entry.id === 'D-HTTP-STATUS' && entry.status === 'fail')).toBe(true);
     expect(result.status).toBe('fail');
   });
 
-  it('fails a continuation leg that ended in response.incomplete', async () => {
+  it('fails a replay leg that ended in response.incomplete', async () => {
     const gateway = await withGateway((_body, index) => {
       if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLeg('resp_gate_1', 'call_gate_1') };
       if (index === 1) return { status: 200, contentType: 'text/event-stream', body: answerStream('resp_gate_2', 'Beijing is 7 degrees.', 'response.incomplete') };
-      return { status: 200, contentType: 'text/event-stream', body: answerStream('resp_gate_3', 'Beijing is 7 degrees.', 'response.completed') };
+      return { status: 200, contentType: 'application/json', body: replayJson('resp_gate_2', 'Beijing is 7 degrees.', 'call_gate_1') };
     });
 
     const result = await runScenario('d', tracesOf('scenario-d.json'), contextFor('d', gateway.url));
 
-    const terminal = assertion(result, 'D-TERMINAL-STATE');
-    expect(terminal?.status).toBe('fail');
+    const terminal = result.assertions.find((entry) => entry.id === 'D-TERMINAL-STATE' && entry.status === 'fail');
+    expect(terminal).toBeDefined();
     expect(terminal?.level).toBe('critical');
     expect(terminal?.actual).toContain('response.incomplete');
 
     // An answer arrived, so the acceptance half of the leg held; what failed is
-    // the terminal state, and the leg is not reported as a working continuation.
-    const stateful = assertion(result, 'D-STATEFUL-CONTINUE');
-    expect(stateful?.status).toBe('fail');
-    expect(stateful?.actual).toContain('response.incomplete');
+    // the terminal state, and the streaming leg is not reported as a working replay.
+    const streaming = result.assertions.find((entry) => entry.id === 'D-STATELESS-CONTINUE' && entry.status === 'fail');
+    expect(streaming?.actual).toContain('replay-streaming');
+    expect(streaming?.actual).toContain('response.incomplete');
+    // The non-streaming replay is still graded on its own and passes.
+    expect(result.assertions.some((entry) => entry.id === 'D-STATELESS-CONTINUE' && entry.status === 'pass')).toBe(true);
     expect(result.status).toBe('fail');
   });
 });
@@ -300,26 +333,26 @@ describe('continuation legs are reported inside the scenario', () => {
       // A well-formed stream that ends well but carries no assistant answer: the
       // request was accepted, the turn closed, and there is still nothing to read.
       if (index === 1) return { status: 200, contentType: 'text/event-stream', body: toolCallStream('response.completed') };
-      return { status: 200, contentType: 'text/event-stream', body: answerStream('resp_gate_3', 'Beijing is 7 degrees.', 'response.completed') };
+      return { status: 200, contentType: 'application/json', body: replayJson('resp_gate_2', 'Beijing is 7 degrees.', 'call_gate_1') };
     });
 
     const result = await runScenario('d', tracesOf('scenario-d.json'), contextFor('d', gateway.url));
 
-    const row = mode(result, 'd/streaming-stateful');
-    // P2-2: nothing critical failed on this leg (both requests were answered 2xx), so
+    const row = mode(result, 'd/replay-streaming');
+    // Nothing critical failed on this leg (both requests were answered 2xx), so
     // the leg's own verdict word is "warn" while the scenario stays graded.
     expect(row?.status).toBe('warn');
-    expect(row?.assertionIds).toContain('D-STATEFUL-CONTINUE');
+    expect(row?.assertionIds).toContain('D-STATELESS-CONTINUE');
 
-    const streaming = assertion(result, 'D-STATEFUL-CONTINUE');
-    expect(streaming?.status).toBe('fail');
-    // P2-2: one refused continuation style is a warning; the leg still fails the
-    // scenario through the critical D-HTTP-STATUS check above.
+    const streaming = result.assertions.find((entry) => entry.id === 'D-STATELESS-CONTINUE' && entry.status === 'fail');
+    expect(streaming).toBeDefined();
     expect(streaming?.level).toBe('warning');
+    expect(streaming?.actual).toContain('no usable second answer');
 
     // The terminal state held, so the failure is about the leg, not the stream.
-    expect(assertion(result, 'D-TERMINAL-STATE')?.status).toBe('pass');
-    // P2-2: with only a warning-level check failing, the scenario is not a failure.
+    const terminal = result.assertions.find((entry) => entry.id === 'D-TERMINAL-STATE');
+    expect(terminal?.status).toBe('pass');
+    // With only a warning-level check failing, the scenario is not a failure.
     expect(result.status).toBe('pass');
   });
 });
@@ -419,10 +452,12 @@ describe('stream deviations (BUGHUNT B3/B4/B5)', () => {
     const result = await runScenario('b', tracesOf('scenario-b.json'), contextFor('b', gateway.url));
 
     const row = worstRow(result, 'B-OUTPUT-ITEM-DONE');
-    expect(row?.status).toBe('warn');
+    expect(row?.status).toBe('fail');
+    expect(row?.level).toBe('critical');
     expect(row?.actual).toContain('never closed');
-    // An unclosed item is common on some servers, so the scenario stays usable.
-    expect(result.status).toBe('pass');
+    // 0.2.1: Codex dispatches items from output_item.done, so an unclosed item
+    // is a critical break, not a warning the run can carry.
+    expect(result.status).toBe('fail');
   });
 
   it('reports a stream that carried two terminal events', async () => {

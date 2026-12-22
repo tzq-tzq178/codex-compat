@@ -33,8 +33,8 @@ describe('fail-streaming-continuation', () => {
     if (config.kind !== 'fail') return;
     expect(config.status).toBe(400);
     const body = JSON.parse(config.body) as { error: { code: string; param: string } };
-    expect(body.error.code).toBe('unsupported_stateful_continuation');
-    expect(body.error.param).toBe('previous_response_id');
+    expect(body.error.code).toBe('unsupported_streaming_continuation');
+    expect(body.error.param).toBe('stream');
   });
 
   it('leaves the first leg and the stateless replay alone', () => {
@@ -47,7 +47,7 @@ describe('fail-streaming-continuation', () => {
   });
 
   it('names the trace it touches', () => {
-    expect(FAIL_MODE_TARGETS['fail-streaming-continuation']).toEqual([{ scenario: 'd', trace: 'd1-stateful-continuation' }]);
+    expect(FAIL_MODE_TARGETS['fail-streaming-continuation']).toEqual([{ scenario: 'd', trace: 'd1-streaming-replay' }]);
   });
 });
 

@@ -7,6 +7,7 @@ import type { ExecutionFailureKind, HttpCapture, ScenarioModeResult, ScenarioRes
 import { Runner, RunnerError } from './runner.js';
 import { Redactor } from './security/redact.js';
 import { BudgetExceededError, type Limits } from './security/limits.js';
+import { enforceHttpBoundary } from './http-boundary.js';
 import type { FixtureScenario } from './types.js';
 
 /**
@@ -119,8 +120,8 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
   {
     id: 'd',
     title: 'Tool round trip',
-    goal: 'A function_call_output can be fed back, both with previous_response_id and as a stateless replay of the input array, with each style reported separately.',
-    liveTraces: ['d0-first-leg-tool-call', 'd1-stateful-continuation', 'd2-stateless-continuation'],
+    goal: 'A function_call_output can be fed back over HTTP by replaying the complete ordered input (store:false, no previous_response_id), both streamed and non-streaming, with each leg reported separately.',
+    liveTraces: ['d0-first-leg-tool-call', 'd1-streaming-replay', 'd2-nonstream-replay'],
   },
   {
     id: 'e',
@@ -516,7 +517,7 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
   const envelope = parseResponseEnvelope(capture.jsonBody);
   if (!envelope.ok) {
     collector.fail('A-JSON-ENVELOPE', 'the body is not a Responses envelope', `${envelope.error}; ${summariseBody(capture)}`);
-    for (const id of ['A-OUTPUT-ITEM-TYPE', 'A-TEXT-CONTENT-TYPE', 'A-EMPTY-OUTPUT', 'A-USAGE-PRESENT', 'A-ITEM-ID-STABLE', 'A-REFUSAL-OUTPUT'] as const) {
+    for (const id of ['A-OUTPUT-ITEM-TYPE', 'A-TEXT-CONTENT-TYPE', 'A-EMPTY-OUTPUT', 'A-USAGE-PRESENT', 'A-USAGE-OBJECT-SHAPE', 'A-ITEM-ID-STABLE', 'A-REFUSAL-OUTPUT'] as const) {
       collector.skip(id, `no parseable envelope in ${label} (see A-JSON-ENVELOPE)`);
     }
     return;
@@ -596,6 +597,8 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
     const usage = envelope.value.usage;
     if (usage && typeof usage === 'object') collector.pass('A-USAGE-PRESENT', `input_tokens=${String((usage as Record<string, unknown>).input_tokens ?? 'n/a')}, output_tokens=${String((usage as Record<string, unknown>).output_tokens ?? 'n/a')}`);
     else collector.warn('A-USAGE-PRESENT', 'no usage block', 'token accounting will read zero; Codex itself still works');
+    checkJsonUsageShape(collector, capture, label);
+    checkJsonTerminalResponseId(collector, capture, label);
 
     const missingIds = output.filter((item) => {
       const record = item as Record<string, unknown>;
@@ -676,7 +679,7 @@ function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace
     collector.fail('B-EMPTY-STREAM', isEventStream ? 'the event-stream response contained no frames' : 'the streaming request was answered without an SSE body', describeNonStream(capture, issues), {
       expected: 'the requested stream arrives as incremental text/event-stream frames',
     });
-    for (const id of ['B-FIRST-EVENT-CREATED', 'B-CREATED-EVENT-MISSING', 'B-AT-LEAST-ONE-OUTPUT-ITEM', 'B-DELTA-ASSEMBLY', 'B-MULTI-BYTE-UTF8', 'B-INTERMEDIATE-EVENTS', 'B-TERMINAL-SUCCESS', 'B-TRUNCATED-STREAM'] as const) {
+    for (const id of ['B-FIRST-EVENT-CREATED', 'B-CREATED-EVENT-MISSING', 'B-AT-LEAST-ONE-OUTPUT-ITEM', 'B-DELTA-ASSEMBLY', 'B-MULTI-BYTE-UTF8', 'B-INTERMEDIATE-EVENTS', 'B-TERMINAL-SUCCESS', 'B-TRUNCATED-STREAM', 'B-TERMINAL-RESPONSE-ID', 'B-OUTPUT-ITEM-DONE'] as const) {
       collector.skip(id, 'no stream frames to inspect (see B-EMPTY-STREAM)');
     }
     return;
@@ -707,6 +710,9 @@ function collectBMain(collector: AssertionCollector, capture: HttpCapture, trace
   if (terminalClass === 'success') collector.pass('B-TERMINAL-SUCCESS', 'response.completed', terminalEvidence);
   else if (terminalClass === 'missing') collector.fail('B-TERMINAL-SUCCESS', 'the stream ended without a terminal event', `${terminalEvidence}; ${describeIssues(issues)}`, { fixId: 'F-TERMINAL-EVENT-MISSING' });
   else collector.fail('B-TERMINAL-SUCCESS', `the terminal event was ${String(facts.terminal?.type)} — an unsuccessful end of turn was reported as success`, terminalEvidence, { fixId: 'F-FAILED-TREATED-AS-SUCCESS' });
+
+  checkStreamTerminalResponseId(collector, facts, 'scenario-b/full-events');
+  checkStreamUsageShape(collector, facts, 'scenario-b/full-events');
 
   const reported = facts.reportedText;
   if (reported === null) {
@@ -744,12 +750,15 @@ function collectBMinimal(collector: AssertionCollector, capture: HttpCapture): v
     // An endpoint that answers a streaming request with zero frames did not
     // stream at all: this id exists to catch exactly that, so it fails.
     collector.fail('B-EMPTY-STREAM', 'the minimal-events variant emitted no frames', 'the endpoint answered with a 2xx and an empty stream');
+    collector.skip('B-TERMINAL-RESPONSE-ID', 'the minimal-events variant emitted no frames (see B-EMPTY-STREAM)');
     return;
   }
   collector.pass('B-EMPTY-STREAM', `${frames.length} frame(s) arrived for the minimal-events variant`);
   const terminalClass = classifyTerminal(facts);
   if (terminalClass === 'success') collector.pass('B-TERMINAL-SUCCESS', 'response.completed (minimal-events variant)');
   else collector.fail('B-TERMINAL-SUCCESS', `terminal was ${String(facts.terminal?.type ?? 'absent')} (minimal-events variant)`, describeIssues(issues));
+  checkStreamTerminalResponseId(collector, facts, 'scenario-b/minimal-events');
+  checkStreamUsageShape(collector, facts, 'scenario-b/minimal-events');
 
   const reported = facts.reportedText;
   if (reported === null || reported === facts.assembledText) collector.pass('B-DELTA-ASSEMBLY', 'delta assembly matches the reported text (minimal-events variant)');
@@ -768,9 +777,25 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   else collector.pass('B-DUPLICATE-EVENTS', 'no repeated events');
 
   // An item that was announced and never closed used to be invisible: the state
-  // machine counted it and then decided nothing (BUGHUNT B3).
-  if (facts.itemsWithoutDone === 0) collector.pass('B-OUTPUT-ITEM-DONE', `${facts.outputItemAddedCount} item(s) opened and closed`);
-  else collector.warn('B-OUTPUT-ITEM-DONE', `${facts.itemsWithoutDone} of ${facts.outputItemAddedCount} item(s) were never closed with output_item.done`, 'some servers omit the close event; the report says so rather than guessing');
+  // machine counted it and then decided nothing (BUGHUNT B3). Since 0.2.1 the
+  // whole lifecycle is graded: announced → closed exactly once, no delta after
+  // the close, and every close before the terminal event. Codex dispatches and
+  // caches items from `output_item.done`, so a stream that breaks this order
+  // loses tool results or the whole turn, not just an optional event.
+  if (facts.outputItemAddedCount === 0) {
+    collector.skip('B-OUTPUT-ITEM-DONE', 'no output items were announced, so there is no lifecycle to grade', 'not-applicable');
+  } else if (facts.lifecycleViolations.length === 0) {
+    collector.pass(
+      'B-OUTPUT-ITEM-DONE',
+      `${facts.itemLifecycle.length} item(s) added → done exactly once, in order, with no delta after done (${facts.outputItemAddedCount} added, ${facts.outputItemDoneCount} done)`,
+    );
+  } else {
+    collector.fail(
+      'B-OUTPUT-ITEM-DONE',
+      `item lifecycle broken: ${facts.lifecycleViolations.slice(0, 4).join('; ')}`,
+      `${facts.itemLifecycle.length} item(s), added=${facts.outputItemAddedCount}, done=${facts.outputItemDoneCount}`,
+    );
+  }
 
   // A second terminal event used to overwrite the first, so a stream that
   // reported failure and then success read as a success (BUGHUNT B4).
@@ -851,6 +876,9 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
   if (statusGate(collector, 'c', singleCapture, 'scenario-c/single')) {
     collectCToolCall(collector, single, singleCapture);
     collectTerminal(collector, 'C-TERMINAL-STATE', singleCapture, 'scenario-c/single');
+    const singleFacts = analyzeStream(singleCapture.frames ?? []);
+    checkStreamTerminalResponseId(collector, singleFacts, 'scenario-c/single');
+    checkStreamUsageShape(collector, singleFacts, 'scenario-c/single');
   } else {
     skipUnverified(collector, C_SINGLE_LEG_IDS, 'scenario-c/single: the status precondition failed, so this stream was not graded');
   }
@@ -865,6 +893,9 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
     if (statusGate(collector, 'c', parallelCapture, 'scenario-c/parallel')) {
       collectCMultiTool(collector, parallelCapture);
       collectTerminal(collector, 'C-TERMINAL-STATE', parallelCapture, 'scenario-c/parallel');
+      const parallelFacts = analyzeStream(parallelCapture.frames ?? []);
+      checkStreamTerminalResponseId(collector, parallelFacts, 'scenario-c/parallel');
+      checkStreamUsageShape(collector, parallelFacts, 'scenario-c/parallel');
     } else {
       skipUnverified(collector, C_PARALLEL_LEG_IDS, 'scenario-c/parallel: the status precondition failed, so this stream was not graded');
     }
@@ -891,18 +922,57 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
   const expectedTool = expectedToolName(trace);
   const evidence = `${summarizeToolCalls(facts)} | ${describeFrameTypes(facts)}`;
 
-  const callItem = facts.toolCalls.find((call) => isFunctionCallItem(call));
+  /*
+   * Codex dispatches tools from `response.output_item.done` and caches a tool
+   * call for the next turn only once that event carried it: an item that was
+   * announced with output_item.added and never closed is not executable, and a
+   * message that happens to contain the tool's name is not a tool call. So the
+   * item this assertion grades has to be the closed one.
+   */
+  const callItem = facts.toolCalls.find((call) => isFunctionCallItem(call) && call.sawDone === true);
   if (!callItem) {
-    collector.fail('C-FUNCTION-CALL-ITEM', 'no function_call item was emitted', evidence, {
-      expected: `output item of type function_call for tool "${String(expectedTool)}"`,
-    });
+    const announced = facts.toolCalls.find((call) => isFunctionCallItem(call));
+    if (announced) {
+      collector.fail(
+        'C-FUNCTION-CALL-ITEM',
+        'a function_call item was announced with output_item.added but never closed with output_item.done — Codex only dispatches items from output_item.done',
+        evidence,
+        { expected: `output_item.done of type function_call for tool "${String(expectedTool)}"` },
+      );
+    } else {
+      const answer = facts.reportedText ?? facts.assembledText;
+      collector.fail(
+        'C-FUNCTION-CALL-ITEM',
+        answer.length > 0
+          ? `no function_call item was emitted — the model answered with output text instead: ${truncateForEvidence(answer, 80)}`
+          : 'no function_call item was emitted',
+        evidence,
+        { expected: `output_item.done of type function_call for tool "${String(expectedTool)}"` },
+      );
+    }
     for (const id of ['C-TOOL-NAME', 'C-CALL-ID-PRESENT', 'C-ARGUMENTS-JSON', 'C-ARGUMENTS-INCREMENTAL', 'C-ARGUMENTS-AGREE', 'C-MISSING-CALL-ID', 'C-INVALID-JSON-ARGS', 'C-MISSING-TOOL-NAME'] as const) {
-      collector.skip(id, 'no function_call item to inspect (see C-FUNCTION-CALL-ITEM)');
+      collector.skip(id, 'no function_call item closed with output_item.done (see C-FUNCTION-CALL-ITEM)');
     }
     return;
   }
 
-  collector.pass('C-FUNCTION-CALL-ITEM', `output item type="function_call", name="${String(callItem.name)}"`);
+  const doneItem = callItem.doneItem ?? {};
+  const doneStatus = typeof doneItem['status'] === 'string' ? (doneItem['status'] as string) : null;
+  if (doneStatus !== null && doneStatus !== 'completed') {
+    // A function_call that the item itself marks as incomplete/cancelled is
+    // not an executable tool call, however well-formed its arguments are.
+    collector.fail(
+      'C-FUNCTION-CALL-ITEM',
+      `the closed function_call carries status="${doneStatus}" — only a completed tool call is executable`,
+      evidence,
+      { expected: 'output_item.done of type function_call with status="completed"' },
+    );
+  } else {
+    collector.pass(
+      'C-FUNCTION-CALL-ITEM',
+      `output_item.done item type="function_call"${doneStatus === null ? '' : ` status="${doneStatus}"`}, name="${String(callItem.name)}"`,
+    );
+  }
 
   if (typeof callItem.name === 'string' && callItem.name.length > 0) {
     if (expectedTool === null || callItem.name === expectedTool) collector.pass('C-TOOL-NAME', `name="${callItem.name}"`);
@@ -1021,66 +1091,224 @@ function expectedToolName(trace: FixtureScenario): string | null {
 }
 
 /* ------------------------------------------------------------------ */
-/* Scenario D: tool round trip                                         */
+/* Scenario D: the tool round trip over HTTP                           */
 /* ------------------------------------------------------------------ */
 
 /*
- * The ids each continuation leg owns. The two legs are graded independently, so
- * a gate on one must not touch the other: a streaming leg answered with a 500
- * says nothing about the stateless replay, and keeping those two readings apart
- * is what scenario d exists for.
- *
- * The part a body-less refusal genuinely cannot judge is listed separately:
- * `D-STATEFUL-CONTINUE` is not in it, because it is the id that says the leg was
- * accepted at all, and a 400 answers exactly that question.
+ * Over HTTP the tool result is continued by replaying the whole input array:
+ * `store:false`, no `previous_response_id`, system instructions, the earlier
+ * turns, the function_call and the function_call_output with the ids this run
+ * created, then a further user turn. Codex never sends `previous_response_id`
+ * over HTTP (the request boundary strips it); the stateful incremental shape
+ * lives on a WebSocket session, which this scenario does not open. The three
+ * stateful ids are therefore recorded as not-applicable so their silence
+ * is a stated fact rather than a gap.
  */
-const D_STREAMING_LEG_UNJUDGEABLE: readonly CheckId[] = ['D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-TERMINAL-STATE'];
+const D_HTTP_STATEFUL_NOT_APPLICABLE: readonly CheckId[] = [
+  'D-STATEFUL-CONTINUE',
+  'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
+  'D-STATEFUL-PREVIOUS-ID-ECHOED',
+];
 
-const D_STATELESS_LEG_IDS: readonly CheckId[] = ['D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO', 'D-TERMINAL-STATE'];
+/** Ids both HTTP replay legs share; a leg that was not graded leaves all of them unverified. */
+const D_REPLAY_LEG_IDS: readonly CheckId[] = ['D-STATELESS-CONTINUE', 'D-STATELESS-INPUT-ECHO', 'D-TERMINAL-STATE'];
+
+function markStatefulNotApplicable(collector: AssertionCollector): void {
+  for (const id of D_HTTP_STATEFUL_NOT_APPLICABLE) {
+    collector.skip(
+      id,
+      'HTTP requests never carry previous_response_id (the boundary strips it); the stateful incremental shape belongs to a WebSocket session, which this scenario does not exercise',
+      'not-applicable',
+    );
+  }
+}
+
+interface ReplayIds {
+  callId: string;
+  itemId?: string;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function messageTextOf(item: Record<string, unknown>): string {
+  const content = item['content'];
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  const parts: string[] = [];
+  for (const part of content) {
+    const record = recordOf(part);
+    const text = record?.['text'];
+    if (typeof text === 'string') parts.push(text);
+  }
+  return parts.join('');
+}
+
+function isMessageWithRole(item: Record<string, unknown>, role: 'user' | 'assistant'): boolean {
+  if (item['role'] !== role) return false;
+  if (item['type'] !== undefined && item['type'] !== 'message') return false;
+  return messageTextOf(item).trim().length > 0;
+}
+
+function parsesAsJsonObject(value: unknown): boolean {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) return true;
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the replay body is not the complete, ordered conversation Codex sends, or
+ * an empty list when it is.
+ *
+ * The body checked is the post-boundary body — the same object the request
+ * builder hands to the runner — not the fixture template: the template carries
+ * placeholder ids, and the run's real ids are injected on a copy at send time.
+ */
+function replayShapeViolations(body: Record<string, unknown>, ids: ReplayIds): string[] {
+  const violations: string[] = [];
+  if (body['store'] !== false) violations.push(`store is ${body['store'] === undefined ? 'missing' : JSON.stringify(body['store'])}, not false`);
+  if (body['previous_response_id'] !== undefined && body['previous_response_id'] !== null) {
+    violations.push('previous_response_id is on the HTTP wire');
+  }
+  if (typeof body['instructions'] !== 'string' || (body['instructions'] as string).trim().length === 0) {
+    violations.push('system instructions are missing');
+  }
+  const rawInput = body['input'];
+  if (!Array.isArray(rawInput)) return [...violations, 'input is not an array'];
+  const input = rawInput.map(recordOf);
+  const item = (index: number): Record<string, unknown> | undefined => (index >= 0 ? input[index] : undefined);
+
+  const userIndexes: number[] = [];
+  input.forEach((entry, index) => {
+    if (entry !== undefined && isMessageWithRole(entry, 'user')) userIndexes.push(index);
+  });
+  const assistantIndex = input.findIndex((entry) => entry !== undefined && isMessageWithRole(entry, 'assistant'));
+  const firstCallIndex = input.findIndex((entry) => entry !== undefined && entry['type'] === 'function_call');
+  const firstOutputIndex = input.findIndex((entry) => entry !== undefined && entry['type'] === 'function_call_output');
+
+  if (userIndexes.length === 0) violations.push('the input carries no user turn');
+  if (assistantIndex === -1) violations.push('the input carries no assistant message');
+  if (firstCallIndex === -1) violations.push('the input carries no function_call item');
+  if (firstOutputIndex === -1) violations.push('the input carries no function_call_output item');
+  if (userIndexes.length < 2) violations.push('the input carries no further user turn after the tool output');
+
+  const call = item(firstCallIndex);
+  if (call !== undefined) {
+    if (call['call_id'] !== ids.callId) {
+      violations.push(`function_call.call_id is ${JSON.stringify(call['call_id'] ?? null)}, not this run's ${ids.callId}`);
+    }
+    if (ids.itemId !== undefined && call['id'] !== ids.itemId) {
+      violations.push(`function_call.id is ${JSON.stringify(call['id'] ?? null)}, not this run's ${ids.itemId}`);
+    }
+    if (typeof call['name'] !== 'string' || (call['name'] as string).trim().length === 0) violations.push('the replayed function_call names no tool');
+    if (!parsesAsJsonObject(call['arguments'])) violations.push('the replayed function_call arguments are not a JSON object');
+    if (call['status'] !== undefined && call['status'] !== 'completed') {
+      violations.push(`the replayed function_call carries status=${JSON.stringify(call['status'])}, not completed`);
+    }
+  }
+  const output = item(firstOutputIndex);
+  if (output !== undefined) {
+    if (output['call_id'] !== ids.callId) {
+      violations.push(`function_call_output.call_id is ${JSON.stringify(output['call_id'] ?? null)}, not this run's ${ids.callId}`);
+    }
+    const value = output['output'];
+    const hasOutput = (typeof value === 'string' && value.trim().length > 0) || (typeof value === 'object' && value !== null);
+    if (!hasOutput) violations.push('the replayed function_call_output carries no output');
+  }
+  if (assistantIndex !== -1 && firstCallIndex !== -1 && firstOutputIndex !== -1 && userIndexes.length >= 2) {
+    const furtherUser = userIndexes[userIndexes.length - 1];
+    const sequence: number[] = [userIndexes[0] as number, assistantIndex, firstCallIndex, firstOutputIndex, furtherUser as number];
+    const ordered = sequence.every((value, position) => position === 0 || value > (sequence[position - 1] as number));
+    if (!ordered) {
+      violations.push(
+        `turns are out of order (user@${sequence[0]}, assistant@${sequence[1]}, function_call@${sequence[2]}, function_call_output@${sequence[3]}, further user@${sequence[4]})`,
+      );
+    }
+  }
+  const callCount = input.filter((entry) => entry !== undefined && entry['type'] === 'function_call').length;
+  if (callCount > 1) violations.push(`the input replays ${callCount} function_call items, not one`);
+  const outputCount = input.filter((entry) => entry !== undefined && entry['type'] === 'function_call_output').length;
+  if (outputCount > 1) violations.push(`the input replays ${outputCount} function_call_output items, not one`);
+  return violations;
+}
+
+/** `response.status` of a non-streaming body, or `missing`. */
+function jsonResponseStatus(capture: HttpCapture): string {
+  const status = envelopeOf(capture)['status'];
+  return typeof status === 'string' ? status : 'missing';
+}
+
+/** Whether a leg's terminal is a success, in the shape that leg actually spoke. */
+function replayTerminalSuccess(capture: HttpCapture, streaming: boolean): boolean {
+  return streaming ? terminalIsSuccess(capture) : jsonResponseStatus(capture) === 'completed';
+}
+
+function describeReplayTerminal(capture: HttpCapture, streaming: boolean): string {
+  return streaming ? describeTerminal(capture) : `response.status=${jsonResponseStatus(capture)}`;
+}
+
+/** D-TERMINAL-STATE for a leg that may speak SSE or plain JSON. */
+function collectReplayTerminal(collector: AssertionCollector, capture: HttpCapture, streaming: boolean, label: string): void {
+  if (streaming) {
+    collectTerminal(collector, 'D-TERMINAL-STATE', capture, label);
+    return;
+  }
+  const status = jsonResponseStatus(capture);
+  collector.expect(
+    'D-TERMINAL-STATE',
+    status === 'completed',
+    `terminal=response.status=${status}`,
+    `${label} ended with response.status=${status} instead of a successful terminal event`,
+    `HTTP ${capture.status ?? 'no response'}`,
+  );
+}
+
+function pushSkippedReplayModes(modes: ScenarioModeResult[]): void {
+  modes.push({ id: 'd/replay-streaming', title: 'Streaming replay of the full ordered input', status: 'skip', assertionIds: [] });
+  modes.push({ id: 'd/replay-nonstream', title: 'Non-streaming replay of the full ordered input', status: 'skip', assertionIds: [] });
+}
+
+interface ReplayLegOutcome {
+  leg: 'streaming' | 'non-streaming';
+  /** The leg answered with a usable second answer and a successful terminal. */
+  ok: boolean;
+  /** The leg reached a gradable response (status gate passed). */
+  graded: boolean;
+  note: string;
+}
 
 async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, definition: ScenarioDefinition, started: number): Promise<ScenarioResult> {
   const collector = new AssertionCollector('d', context.collectors);
   const modes: ScenarioModeResult[] = [];
   const firstLeg = traces[0];
-  const streaming = traces[1];
-  const stateless = traces[2];
-  if (!firstLeg || !streaming || !stateless) {
-    return skippedResult('d', definition.title, 'the fixture is missing one of the three required legs (d0/d1/d2)', started, context);
+  const streamingReplay = traces[1];
+  const nonStreamingReplay = traces[2];
+  if (!firstLeg || !streamingReplay || !nonStreamingReplay) {
+    return skippedResult('d', definition.title, 'the fixture is missing one of the three required legs (first leg, streaming replay, non-streaming replay)', started, context);
+  }
+  if (!streamingReplay.stream || nonStreamingReplay.stream) {
+    return skippedResult('d', definition.title, 'scenario d needs a streaming replay leg followed by a non-streaming replay leg', started, context);
   }
 
-  // Whether each continuation leg was actually graded. A leg that could not be
-  // linked to a real first leg is unverified; a leg that was attempted and
-  // refused is a rejection and is graded as one.
-  let streamingGraded = false;
-  let statelessGraded = false;
-
-  // Leg 1: produce the tool call. Both continuation styles branch from it.
+  // Leg 1: produce the tool call. Both replay legs continue from it by carrying
+  // the ids this run created; neither carries previous_response_id.
   const beforeLeg1 = collector.all.length;
   const leg1 = await postStream(context, firstLeg, 'scenario-d/first-leg');
   if (!statusGate(collector, 'd', leg1, 'scenario-d/first-leg')) {
-    /*
-     * There is no body to link a continuation to. Sending the fixture's
-     * placeholder anyway is what produced the two false readings this scenario
-     * used to give (a 400 from a strict gateway read as "no stateful support", a
-     * 200 from a lenient one read as support), so nothing is continued and the
-     * continuation ids are recorded as unverified rather than failed.
-     */
     skipUnverified(
       collector,
-      [
-        'D-STATELESS-INPUT-ECHO',
-        'D-STATEFUL-CONTINUE',
-        'D-STATELESS-CONTINUE',
-        'D-STATEFUL-PREVIOUS-ID-ECHOED',
-        'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
-        'D-AT-LEAST-ONE-CONTINUATION',
-        'D-TERMINAL-STATE',
-      ],
+      [...D_REPLAY_LEG_IDS, 'D-HTTP-STATELESS-REPLAY', 'D-AT-LEAST-ONE-CONTINUATION'],
       'scenario-d/first-leg: the status precondition failed, so no continuation could be linked',
     );
-    collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
-    modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
-    modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
+    markStatefulNotApplicable(collector);
+    collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'the replay legs are reported separately');
+    pushSkippedReplayModes(modes);
     tagLegRows(collector, beforeLeg1, leg1);
     return finish('d', definition.title, collector, started, context, modes);
   }
@@ -1088,17 +1316,14 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
   const leg1Call = leg1Facts.toolCalls.find((call) => typeof call.callId === 'string' && call.callId.length > 0);
   if (!leg1Call) {
     collector.fail('D-STATELESS-INPUT-ECHO', 'the first leg produced no call_id, so no continuation can be linked', summarizeToolCalls(leg1Facts));
-    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATELESS-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-AT-LEAST-ONE-CONTINUATION'] as const) {
-      collector.skip(id, 'the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)', 'unverified');
-    }
-    collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'continuation styles were reported separately');
-    /*
-     * Both style rows are recorded even though neither was attempted: an omitted
-     * row reads as "scenario d has no continuation data", which is exactly the
-     * kind of silence this scenario exists to avoid.
-     */
-    modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: 'skip', assertionIds: [] });
-    modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: 'skip', assertionIds: [] });
+    skipUnverified(
+      collector,
+      [...D_REPLAY_LEG_IDS, 'D-HTTP-STATELESS-REPLAY', 'D-AT-LEAST-ONE-CONTINUATION'],
+      'the first leg produced no call_id (see D-STATELESS-INPUT-ECHO)',
+    );
+    markStatefulNotApplicable(collector);
+    collector.pass('D-NO-FALSE-GLOBAL-FAILURE', 'the replay legs are reported separately');
+    pushSkippedReplayModes(modes);
     tagLegRows(collector, beforeLeg1, leg1);
     return finish('d', definition.title, collector, started, context, modes);
   }
@@ -1108,173 +1333,131 @@ async function scenarioD(traces: FixtureScenario[], context: ScenarioContext, de
    * continuation leg appends rows of its own.
    */
   tagLegRows(collector, beforeLeg1, leg1);
-  /*
-   * The ids the continuation legs must carry.
-   *
-   * The first leg is the only source of truth for them: whatever the fixture's
-   * placeholders say, a continuation has to reference the response and the tool
-   * call this run actually created.
-   */
   const callId = leg1Call.callId as string;
   const itemId = typeof leg1Call.itemId === 'string' && leg1Call.itemId.length > 0 ? leg1Call.itemId : undefined;
-  const responseId = terminalResponseId(leg1);
+  const replayIds: ReplayIds = itemId !== undefined ? { callId, itemId } : { callId };
+  markStatefulNotApplicable(collector);
 
-  // Style 1: previous_response_id.
-  const beforeStreaming = collector.all.length;
-  if (responseId === undefined) {
-    // Nothing to continue from. Sending the fixture's placeholder here is what
-    // produced both false readings this scenario used to give: a 400 from a
-    // strict gateway read as "no stateful support", a 200 from a lenient one
-    // read as support. An unlinkable continuation is unverified, not a pass.
-    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT'] as const) {
-      collector.skip(id, 'the first leg returned no response id, so previous_response_id could not be linked to a real response', 'unverified');
-    }
-  } else {
+  const legs: ReadonlyArray<{ key: 'streaming' | 'non-streaming'; trace: FixtureScenario; label: string; modeId: string; modeTitle: string }> = [
+    { key: 'streaming', trace: streamingReplay, label: 'scenario-d/replay-streaming', modeId: 'd/replay-streaming', modeTitle: 'Streaming replay of the full ordered input' },
+    { key: 'non-streaming', trace: nonStreamingReplay, label: 'scenario-d/replay-nonstream', modeId: 'd/replay-nonstream', modeTitle: 'Non-streaming replay of the full ordered input' },
+  ];
+  const outcomes: ReplayLegOutcome[] = [];
+
+  for (const leg of legs) {
+    const before = collector.all.length;
+    const streaming = leg.key === 'streaming';
+
     /*
-     * O-A: this leg's capture, tagged once the leg has finished rather than
-     * where the headers arrive. The gate writes `D-HTTP-STATUS` inside the call
-     * below, so a tag applied before it would leave that row — the one that
-     * carries the status — without a status in the report.
+     * The request shape is graded on the post-boundary body the request builder
+     * hands to the runner — the body that actually goes on the wire. It is a
+     * separate claim from whether the endpoint answered it: a 400 still leaves
+     * the wire shape measurable, and the status gate below owns the answer.
      */
-    let streamingCapture: HttpCapture | undefined;
+    const body = requestBodyFor(context, leg.trace, replayIds);
+    const violations = replayShapeViolations(body, replayIds);
+    if (violations.length === 0) {
+      const idNote = itemId !== undefined ? `call_id ${callId} and item id ${itemId}` : `call_id ${callId}`;
+      collector.pass(
+        'D-HTTP-STATELESS-REPLAY',
+        `${leg.label}: complete ordered replay on the wire (store:false, no previous_response_id, instructions, user → assistant → function_call → function_call_output → further user, ${idNote})`,
+      );
+    } else {
+      collector.fail(
+        'D-HTTP-STATELESS-REPLAY',
+        `${leg.label}: the HTTP request is not the full ordered replay: ${violations.join('; ')}`,
+        'the request body the tool built differs from the replay Codex sends; a gateway graded on that body was tested with the wrong shape',
+      );
+    }
+
+    let capture: HttpCapture | undefined;
     try {
-      const capture = await postStream(context, streaming, 'scenario-d/streaming-stateful', { callId, itemId, previousResponseId: responseId });
-      streamingCapture = capture;
-      if (!statusGate(collector, 'd', capture, 'scenario-d/streaming-stateful')) {
-        /*
-         * This branch is only reached after a healthy first leg handed over a
-         * real response id and call id, so a refusal here is a refusal of the
-         * streaming continuation itself — the shape Codex sends. 0.1.4 recorded
-         * exactly this as an unverified skip, which is why a gateway that
-         * answered every streamed continuation with 400 still came out
-         * RESPONSES-COMPATIBLE. Only the ids a body-less refusal genuinely
-         * cannot judge stay unverified; that is the same two-way split the
-         * other legs use.
-         */
-        const refusal = evidenceFor(capture);
-        collector.fail('D-STATEFUL-CONTINUE', `the streaming continuation was refused: ${refusal}`, refusal);
-        skipUnverified(collector, D_STREAMING_LEG_UNJUDGEABLE, 'scenario-d/streaming-stateful: the status precondition failed, so consumption and the linkage echo could not be judged');
+      capture = streaming
+        ? await postStream(context, leg.trace, leg.label, replayIds)
+        : await postJson(context, leg.trace, leg.label, replayIds);
+      if (!statusGate(collector, 'd', capture, leg.label)) {
+        skipUnverified(collector, D_REPLAY_LEG_IDS, `${leg.label}: the status precondition failed, so the leg was not graded`);
+        outcomes.push({ leg: leg.key, ok: false, graded: false, note: `HTTP ${capture.status ?? 'no response'}` });
       } else {
         const answer = answerText(capture);
-        // A successful terminal event is part of the leg being usable: a stream
-        // that ends in response.failed delivered no second answer, however well
-        // shaped the events before it were.
-        const ok = is2xx(capture) && answer !== null && answer.trim().length > 0 && terminalIsSuccess(capture);
-        if (ok) collector.pass('D-STATEFUL-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
-        else {
-          const answerNote = answer !== null && answer.trim().length > 0 ? `a second answer of ${answer.length} chars` : 'no usable second answer';
-          collector.fail('D-STATEFUL-CONTINUE', `HTTP ${capture.status ?? 'no response'}; ${answerNote}; terminal: ${describeTerminal(capture)}`, evidenceFor(capture));
+        const hasAnswer = answer !== null && answer.trim().length > 0;
+        const terminalOk = replayTerminalSuccess(capture, streaming);
+        const ok = hasAnswer && terminalOk;
+        if (ok) {
+          collector.pass(
+            'D-STATELESS-CONTINUE',
+            `${leg.label}: HTTP ${capture.status} and a second answer of ${answer.length} chars; terminal=${describeReplayTerminal(capture, streaming)}`,
+          );
+        } else {
+          const answerNote = hasAnswer ? `a second answer of ${answer.length} chars` : 'no usable second answer';
+          collector.fail(
+            'D-STATELESS-CONTINUE',
+            `${leg.label}: HTTP ${capture.status ?? 'no response'}; ${answerNote}; terminal: ${describeReplayTerminal(capture, streaming)}`,
+            evidenceFor(capture),
+          );
         }
 
-        const envelope = terminalEnvelope(capture);
-        const echoed = typeof envelope?.previous_response_id === 'string' && envelope.previous_response_id.length > 0 ? envelope.previous_response_id : null;
-        if (echoed === responseId) collector.pass('D-STATEFUL-PREVIOUS-ID-ECHOED', `previous_response_id="${echoed}" is the response id this run sent`);
-        else if (echoed !== null) collector.fail('D-STATEFUL-PREVIOUS-ID-ECHOED', `the response echoed previous_response_id="${echoed}" instead of the id sent (${responseId})`, 'the continuation was linked to a different response than the one this run created');
-        else collector.warn('D-STATEFUL-PREVIOUS-ID-ECHOED', 'the response does not echo previous_response_id', 'optional, but it is what makes a link bug diagnosable');
-
         const consumed = consumedCallIds(capture);
-        if (consumed.includes(callId)) collector.pass('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects the tool output for ${callId}`);
-        else if (consumed.length > 0) collector.warn('D-STATEFUL-CONSUMES-TOOL-OUTPUT', `the answer reflects ${consumed.join(', ')} but not the call_id sent (${callId})`, 'the wrong output was paired with the tool call');
-        else collector.skip('D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'the endpoint signalled no tool-output consumption, so consumption could not be proven; only acceptance was checked', 'unverified');
+        if (consumed.includes(callId)) {
+          collector.pass('D-STATELESS-INPUT-ECHO', `${leg.label}: the replayed function_call_output was consumed for ${callId}`);
+        } else if (consumed.length > 0) {
+          collector.fail(
+            'D-STATELESS-INPUT-ECHO',
+            `${leg.label}: the answer reflects ${consumed.join(', ')} instead of the replayed call_id (${callId})`,
+            'the linkage between function_call and function_call_output did not survive the replay',
+          );
+        } else {
+          collector.skip(
+            'D-STATELESS-INPUT-ECHO',
+            `${leg.label}: the endpoint signalled no consumption of the replayed call_id, so consumption could not be proven; only acceptance was checked`,
+            'unverified',
+          );
+        }
 
-        collectTerminal(collector, 'D-TERMINAL-STATE', capture, 'scenario-d/streaming-stateful');
-        streamingGraded = true;
+        collectReplayTerminal(collector, capture, streaming, leg.label);
+        outcomes.push({ leg: leg.key, ok, graded: true, note: ok ? 'pass' : 'fail' });
       }
     } catch (error) {
-      /*
-       * A budget stop is not this leg's failure: it is the run's. Rethrowing lets
-       * `runScenario` record the stop once, keep what was observed so far, and
-       * stop asking for further legs instead of reporting endpoint failures the
-       * endpoint never caused (work order: D budget stop).
-       */
+      // A budget stop is not this leg's failure: it is the run's. Rethrowing
+      // lets `runScenario` record the stop once, keep what was observed so far,
+      // and stop asking for further legs.
       if (isBudgetStop(error)) throw error;
       const reason = describeRunnerError(error);
       const facts = failureFactsOf(error);
       if (facts.capture) context.captures.push(facts.capture);
-      streamingCapture = facts.capture;
-      /*
-       * P0-2: a leg that threw keeps its execution facts. The row used to be
-       * written with the reason text alone, so this leg's failure carried no
-       * status and no kind, and the verdict had to guess which of them it was.
-       */
-      collector.fail('D-STATEFUL-CONTINUE', `the continuation request failed: ${reason}`, reason, {
+      capture = facts.capture;
+      collector.fail('D-STATELESS-CONTINUE', `the ${leg.key} replay request failed: ${reason}`, reason, {
         ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
         ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
         ...(facts.capture
           ? { responseBodyBytes: facts.capture.responseBodyBytes, responseBodyIncomplete: facts.capture.responseBodyIncomplete === true }
           : {}),
       });
-      collector.tagHttpStatus(beforeStreaming, facts.httpStatus ?? null);
+      collector.tagHttpStatus(before, facts.httpStatus ?? null);
+      skipUnverified(collector, ['D-STATELESS-INPUT-ECHO', 'D-TERMINAL-STATE'], `${leg.label}: the request failed before the response could be graded`);
+      outcomes.push({ leg: leg.key, ok: false, graded: false, note: `request failed (${facts.failureKind ?? 'error'})` });
     }
-    if (streamingCapture) tagLegRows(collector, beforeStreaming, streamingCapture);
+    if (capture) tagLegRows(collector, before, capture);
+    const run = slice(collector, before);
+    modes.push({ id: leg.modeId, title: leg.modeTitle, status: modeStatus(run), assertionIds: run.ids });
   }
-  const streamingRun = slice(collector, beforeStreaming);
-  modes.push({ id: 'd/streaming-stateful', title: 'Streaming continuation with previous_response_id', status: modeStatus(streamingRun), assertionIds: streamingRun.ids });
 
-  // Style 2: stateless replay of the full input array.
-  const beforeStateless = collector.all.length;
-  // O-A: same rule as the streaming leg — tag this leg's rows once it has finished.
-  let statelessCapture: HttpCapture | undefined;
-  try {
-    const capture = await postStream(context, stateless, 'scenario-d/stateless', { callId, itemId });
-    statelessCapture = capture;
-    if (!statusGate(collector, 'd', capture, 'scenario-d/stateless')) {
-      skipUnverified(collector, D_STATELESS_LEG_IDS, 'scenario-d/stateless: the status precondition failed, so this leg was not graded');
-    } else {
-      const answer = answerText(capture);
-      const ok = is2xx(capture) && answer !== null && answer.trim().length > 0 && terminalIsSuccess(capture);
-      if (ok) collector.pass('D-STATELESS-CONTINUE', `HTTP ${capture.status} and a second answer of ${answer.length} chars`);
-      else {
-        const answerNote = answer !== null && answer.trim().length > 0 ? `a second answer of ${answer.length} chars` : 'no usable second answer';
-        collector.fail('D-STATELESS-CONTINUE', `HTTP ${capture.status ?? 'no response'}; ${answerNote}; terminal: ${describeTerminal(capture)}`, evidenceFor(capture), {
-          fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
-        });
-      }
-
-      const consumed = consumedCallIds(capture);
-      if (consumed.includes(callId)) collector.pass('D-STATELESS-INPUT-ECHO', `the replayed function_call_output was consumed for ${callId}`);
-      else if (consumed.length > 0) collector.fail('D-STATELESS-INPUT-ECHO', `the replay was answered using ${consumed.join(', ')} instead of the replayed call_id (${callId})`, 'the linkage between function_call and function_call_output did not survive the replay');
-      else collector.skip('D-STATELESS-INPUT-ECHO', 'the endpoint signalled no consumption of the replayed call_id', 'unverified');
-
-      collectTerminal(collector, 'D-TERMINAL-STATE', capture, 'scenario-d/stateless');
-      statelessGraded = true;
-    }
-  } catch (error) {
-    // A budget stop belongs to the run, not to this leg: rethrow it so the stop
-    // is recorded once, with everything the earlier legs already established.
-    if (isBudgetStop(error)) throw error;
-    const reason = describeRunnerError(error);
-    const facts = failureFactsOf(error);
-    if (facts.capture) context.captures.push(facts.capture);
-    statelessCapture = facts.capture;
-    // Same rule as the stateful leg: the row keeps the execution facts.
-    collector.fail('D-STATELESS-CONTINUE', `the continuation request failed: ${reason}`, reason, {
-      ...(facts.httpStatus !== undefined ? { httpStatus: facts.httpStatus } : {}),
-      ...(facts.failureKind !== undefined ? { failureKind: facts.failureKind } : {}),
-      ...(facts.capture
-        ? { responseBodyBytes: facts.capture.responseBodyBytes, responseBodyIncomplete: facts.capture.responseBodyIncomplete === true }
-        : {}),
-    });
-    collector.tagHttpStatus(beforeStateless, facts.httpStatus ?? null);
-  }
-  if (statelessCapture) tagLegRows(collector, beforeStateless, statelessCapture);
-  const statelessRun = slice(collector, beforeStateless);
-  modes.push({ id: 'd/stateless', title: 'Continuation by replaying the full input array', status: modeStatus(statelessRun), assertionIds: statelessRun.ids });
-
-  const streamingResult = collector.all.find((result) => result.id === 'D-STATEFUL-CONTINUE');
-  const statelessResult = collector.all.find((result) => result.id === 'D-STATELESS-CONTINUE');
-  const streamingPassed = streamingResult?.status === 'pass';
-  const statelessPassed = statelessResult?.status === 'pass';
-  const details = `streaming continuation=${streamingPassed ? 'pass' : String(streamingResult?.status)}; stateless replay=${statelessPassed ? 'pass' : String(statelessResult?.status)}`;
-
-  if (streamingPassed || statelessPassed) collector.pass('D-AT-LEAST-ONE-CONTINUATION', `at least one continuation style works (${details})`);
-  else if (!streamingGraded && !statelessGraded) {
+  const passedLegs = outcomes.filter((outcome) => outcome.ok).length;
+  const gradedLegs = outcomes.filter((outcome) => outcome.graded).length;
+  const details = outcomes.map((outcome) => `${outcome.leg} replay=${outcome.note}`).join('; ');
+  if (passedLegs > 0) collector.pass('D-AT-LEAST-ONE-CONTINUATION', `at least one HTTP replay leg works (${details})`);
+  else if (gradedLegs === 0) {
     // Neither leg was measured. Reporting that as "both were rejected" would
     // turn a status problem into a verdict about continuation support.
-    collector.skip('D-AT-LEAST-ONE-CONTINUATION', `neither continuation leg could be graded (${details})`, 'unverified');
-  } else collector.fail('D-AT-LEAST-ONE-CONTINUATION', `neither continuation style produced a usable second answer (${details})`, 'both the streaming and the stateless continuation of the same tool call were rejected');
-
-  collector.pass('D-NO-FALSE-GLOBAL-FAILURE', `the two continuation styles were reported independently (${details})`);
+    collector.skip('D-AT-LEAST-ONE-CONTINUATION', `neither HTTP replay leg could be graded (${details})`, 'unverified');
+  } else {
+    collector.fail(
+      'D-AT-LEAST-ONE-CONTINUATION',
+      `neither HTTP replay leg produced a usable second answer (${details})`,
+      'the full-input replay of the same tool call was rejected in both streaming and non-streaming form',
+    );
+  }
+  collector.pass('D-NO-FALSE-GLOBAL-FAILURE', `the two replay legs were reported separately (${details})`);
   return finish('d', definition.title, collector, started, context, modes);
 }
 
@@ -1445,12 +1628,130 @@ function collectE(collector: AssertionCollector, trace: FixtureScenario, capture
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-async function postJson(context: ScenarioContext, trace: FixtureScenario, label: string): Promise<HttpCapture> {
+/**
+ * Why a `usage` object is malformed, or an empty list when it is well-shaped.
+ *
+ * Codex deserialises the terminal `usage` block with required fields: a
+ * half-written object (`input_tokens: 12` and nothing else, or a string where a
+ * number belongs) makes the *whole* completed event fail to parse, so the turn
+ * is lost even though the model answered. "No usage at all" is a separate,
+ * softer question graded by A-USAGE-PRESENT.
+ */
+function usageShapeViolations(usage: unknown): string[] {
+  if (usage === null || typeof usage !== 'object' || Array.isArray(usage)) return ['usage is not an object'];
+  const record = usage as Record<string, unknown>;
+  const issues: string[] = [];
+  for (const field of ['input_tokens', 'output_tokens', 'total_tokens'] as const) {
+    const value = record[field];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      issues.push(`${field} is ${value === undefined ? 'missing' : `not a number (${typeof value})`}`);
+    }
+  }
+  for (const field of ['input_tokens_details', 'output_tokens_details'] as const) {
+    const value = record[field];
+    if (value !== undefined && value !== null && (typeof value !== 'object' || Array.isArray(value))) {
+      issues.push(`${field} is not an object`);
+    }
+  }
+  return issues;
+}
+
+/** Grade A-USAGE-OBJECT-SHAPE for a usage block that was (or was not) present. */
+function checkUsageShape(collector: AssertionCollector, present: boolean, usage: unknown, label: string): void {
+  if (!present) {
+    collector.skip('A-USAGE-OBJECT-SHAPE', `${label}: no usage block to check (see A-USAGE-PRESENT)`);
+    return;
+  }
+  const issues = usageShapeViolations(usage);
+  if (issues.length === 0) {
+    const record = usage as Record<string, unknown>;
+    collector.pass(
+      'A-USAGE-OBJECT-SHAPE',
+      `${label}: usage input_tokens=${String(record.input_tokens)}, output_tokens=${String(record.output_tokens)}, total_tokens=${String(record.total_tokens)}`,
+    );
+  } else {
+    collector.fail(
+      'A-USAGE-OBJECT-SHAPE',
+      `${label}: usage is present but malformed: ${issues.join('; ')}`,
+      'a partial usage block makes the whole completed event unparseable',
+      { fixId: 'F-USAGE-MISSING' },
+    );
+  }
+}
+
+/**
+ * Grade B-TERMINAL-RESPONSE-ID on an SSE stream's facts.
+ *
+ * Every terminal shape — completed, failed, incomplete, error, or a stream cut
+ * off with none of them — has to leave a usable response envelope with a
+ * non-empty `response.id`. Codex parses `ResponseCompleted.id` as a required
+ * string and fails the turn otherwise; a failed or cancelled turn whose
+ * envelope arrived without that id is reported the same way.
+ */
+function checkStreamTerminalResponseId(collector: AssertionCollector, facts: StreamFacts, label: string): void {
+  const terminal = facts.terminal;
+  if (!terminal) {
+    collector.fail(
+      'B-TERMINAL-RESPONSE-ID',
+      `${label}: the stream ended without a terminal envelope, so no response id was reported`,
+      `terminal=none; ${facts.frames} frame(s) received`,
+      { fixId: 'F-TERMINAL-EVENT-MISSING' },
+    );
+    return;
+  }
+  if (terminal.responseId !== undefined) {
+    collector.pass('B-TERMINAL-RESPONSE-ID', `${label}: ${terminal.type} response.id="${terminal.responseId}"${terminal.status ? ` status=${terminal.status}` : ''}`);
+    return;
+  }
+  const why = terminal.hasResponseEnvelope === true ? 'response.id is missing or not a non-empty string' : 'the terminal event carried no response envelope';
+  collector.fail('B-TERMINAL-RESPONSE-ID', `${label}: ${terminal.type} — ${why}`, `${label}; terminal=${terminal.type}${terminal.status ? ` status=${terminal.status}` : ''}`, {
+    fixId: 'F-TERMINAL-EVENT-MISSING',
+  });
+}
+
+/** Grade A-USAGE-OBJECT-SHAPE against the terminal envelope of an SSE stream. */
+function checkStreamUsageShape(collector: AssertionCollector, facts: StreamFacts, label: string): void {
+  const terminal = facts.terminal;
+  if (!terminal || terminal.usagePresent !== true) {
+    collector.skip('A-USAGE-OBJECT-SHAPE', `${label}: the terminal envelope carried no usage block`);
+    return;
+  }
+  checkUsageShape(collector, true, terminal.usage, label);
+}
+
+/** Grade B-TERMINAL-RESPONSE-ID on a non-streaming response body. */
+function checkJsonTerminalResponseId(collector: AssertionCollector, capture: HttpCapture, label: string): void {
+  const body = envelopeOf(capture);
+  const id = body['id'];
+  if (typeof id === 'string' && id.length > 0) {
+    collector.pass('B-TERMINAL-RESPONSE-ID', `${label}: response.id="${id}"${typeof body['status'] === 'string' ? ` status=${body['status']}` : ''}`);
+  } else {
+    collector.fail(
+      'B-TERMINAL-RESPONSE-ID',
+      `${label}: the non-streaming response carries no response.id`,
+      `${label}; status=${typeof body['status'] === 'string' ? body['status'] : 'missing'}`,
+      { fixId: 'F-TERMINAL-EVENT-MISSING' },
+    );
+  }
+}
+
+/** Grade A-USAGE-OBJECT-SHAPE on a non-streaming response body. */
+function checkJsonUsageShape(collector: AssertionCollector, capture: HttpCapture, label: string): void {
+  const body = envelopeOf(capture);
+  const usage = body['usage'];
+  if (usage === undefined || usage === null) {
+    collector.skip('A-USAGE-OBJECT-SHAPE', `${label}: the response carried no usage block`);
+    return;
+  }
+  checkUsageShape(collector, true, usage, label);
+}
+
+async function postJson(context: ScenarioContext, trace: FixtureScenario, label: string, ids?: ContinuationIds): Promise<HttpCapture> {
   const capture = await context.runner.post({
     method: 'POST',
     url: context.endpoint,
     headers: headersFor(context, trace),
-    body: requestBodyFor(context, trace),
+    body: requestBodyFor(context, trace, ids),
     label,
     stream: false,
     includeRawSnippets: context.includeRawSnippets,
@@ -1486,12 +1787,18 @@ async function postStream(context: ScenarioContext, trace: FixtureScenario, labe
 function requestBodyFor(context: ScenarioContext, trace: FixtureScenario, ids?: ContinuationIds): Record<string, unknown> {
   const body: Record<string, unknown> = { ...trace['request-body'], model: context.model };
   if (ids) injectRealIds(body, ids);
-  if (!context.mock) return body;
-  const existing =
-    typeof body['metadata'] === 'object' && body['metadata'] !== null
-      ? (body['metadata'] as Record<string, unknown>)
-      : {};
-  return { ...body, metadata: { ...existing, trace: trace.name } };
+  let candidate = body;
+  if (context.mock) {
+    const existing =
+      typeof body['metadata'] === 'object' && body['metadata'] !== null
+        ? (body['metadata'] as Record<string, unknown>)
+        : {};
+    candidate = { ...body, metadata: { ...existing, trace: trace.name } };
+  }
+  // The same boundary the runner applies at the wire. Applying it here as
+  // well means the body a scenario reasons about and the body that leaves the
+  // process are one object, never two that can drift apart.
+  return enforceHttpBoundary(candidate).body as Record<string, unknown>;
 }
 
 /**
@@ -1511,13 +1818,6 @@ interface ContinuationIds {
   itemId?: string;
   /** Real `response.id` from the first leg. Stateful continuations need it. */
   previousResponseId?: string;
-}
-
-/** The `id` of the response the terminal event closed, when it carried one. */
-function terminalResponseId(capture: HttpCapture): string | undefined {
-  const envelope = terminalEnvelope(capture);
-  const id = envelope?.id;
-  return typeof id === 'string' && id.length > 0 ? id : undefined;
 }
 
 /** Replace the fixture's placeholder ids with the real ones, on the copy being sent. */

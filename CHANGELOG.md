@@ -10,6 +10,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### Contract calibration: HTTP is stateless, and the continuation shape is spelled out (0.2.1, pending release)
+
+- **HTTP requests can no longer carry `previous_response_id`, and always say `store: false`.** A single
+  boundary (`src/http-boundary.ts`) runs inside the only HTTP exit (`Runner.execute`): a non-null
+  `previous_response_id` is stripped on every request path — first request, streaming, non-streaming, tool
+  continuation, retry and anything handed in by hand — and `store: false` is forced. The check-side view of
+  a request goes through the same function, so the report describes the payload that was actually sent.
+  `D-STATEFUL-CONTINUE` keeps its id but drops to **warning**; the three `D-STATEFUL-*` ids are reported as
+  `not-applicable` on HTTP runs, because that shape belongs to WebSocket continuation.
+- **Scenario d replays the full ordered transcript over HTTP, twice.** `D-HTTP-STATELESS-REPLAY`
+  (**critical**) grades the exact shape: `store: false`, no `previous_response_id`, `instructions` before
+  `input`, then user → assistant → `function_call` → `function_call_output` → further user, with the real
+  ids the first leg created. The streaming replay and the non-streaming replay each answer to
+  `D-HTTP-STATUS` (critical); a non-2xx on either leg ends the run at `NOT-READY`.
+- **`B-OUTPUT-ITEM-DONE` is critical** and enforces the lifecycle: `output_item.added` →
+  `output_item.delta`s → `output_item.done` exactly once → no further deltas → `response.completed` not
+  earlier than any `done`; a tool call is only dispatchable from its `output_item.done`.
+- **`C-FUNCTION-CALL-ITEM` is separated from text**: the function call is read from the
+  `output_item.done` item (status `completed`, `name`, `call_id`, arguments JSON; partial deltas tracked
+  separately), and an `output_text` message can no longer stand in for it.
+- **`B-TERMINAL-RESPONSE-ID` (critical)** requires a non-empty `response.id` on the terminal event,
+  across success, tool, failed, cancelled, timeout and broken-stream endings.
+- **`A-USAGE-OBJECT-SHAPE` (critical)** grades the usage object on both non-streaming and streaming paths:
+  missing policy, type requirements for `input_tokens`/`output_tokens`/`total_tokens`, `details` as objects
+  or absent, and the streaming `usage` block.
+- **The registry now holds 68 assertion ids** (36 critical, 32 warning); a healthy mock run reports 67 of
+  them and 77 rows, reading `RESPONSES-COMPATIBLE (58/77 assertions, 7/8 requests)`. README (EN/ZH),
+  `docs/how-it-works.md`, `docs/limitations.md` and `docs/assertion-policy.md` were regenerated from the
+  same source; the registry/docs/pipeline/scenario tests carry the new red-then-green pins.
+
 ## [0.2.0] — 2026-12-22
 
 Release round: the local GUI ships inside the npm package, the result page speaks in four
@@ -218,7 +248,7 @@ result page say what its conclusion is.
   by the probe, which is how `#0062CC` for links, `#1a7a35` for the pass word, `#67676c` for secondary text and
   `#616168` for the "not measured" family got their values (the earlier claim of "link/accent contrast at least
   4.5:1" was false for accent-as-text and for the not-measured word on the failure card's tint). Pinned by
-  `tests/gui-styles.test.ts` and the packaged-page probe (`npm run check:gui-acceptance`, 39 browser checks).
+  `tests/gui-styles.test.ts` and the packaged-page probe (`npm run check:gui-acceptance`, 45 browser checks).
 - **README and `docs/gui-local.md` tell the same story as the code**: starting from a checkout or from the
   packaged CLI, loopback binding, the DEMO run, what a live run costs, and how a key is handed over — into the
   child's environment, never the command line, a log, a response or a run snapshot.

@@ -54,6 +54,12 @@ export interface ToolCallAccumulator {
   annotatedArgs?: string;
   /** Set when the annotated string and the deltas disagree. */
   argumentsDisagree?: boolean;
+  /** True when `output_item.added` announced this item. */
+  sawAdded: boolean;
+  /** True when `output_item.done` closed this item. */
+  sawDone: boolean;
+  /** The finished item exactly as `output_item.done` delivered it, when it arrived. */
+  doneItem?: Record<string, unknown>;
 }
 
 export interface TerminalOutcome {
@@ -65,6 +71,38 @@ export interface TerminalOutcome {
   /** Text reported by the terminal envelope, when present. */
   outputText?: string;
   raw: string;
+  /** `response.id` from the terminal envelope, when it was a non-empty string. */
+  responseId?: string;
+  /** True when the terminal envelope carried an object `response`. */
+  hasResponseEnvelope?: boolean;
+  /** `response.usage` exactly as the terminal envelope reported it. */
+  usage?: unknown;
+  /** True when the terminal envelope carried a `usage` key at all. */
+  usagePresent?: boolean;
+}
+
+/**
+ * One output item's lifecycle, tracked across added / delta / done events.
+ *
+ * Codex builds its continuation cache and dispatches tool calls from
+ * `response.output_item.done`, so the order of these events — add, deltas,
+ * exactly one done, nothing after done, completed last — is a contract, not a
+ * style preference.
+ */
+export interface ItemLifecycle {
+  /** Join key: `id:<item id>` when the item carried one, else `index:<output_index>`. */
+  key: string;
+  itemId?: string;
+  itemType?: string;
+  outputIndex?: number;
+  /** Decoded-event index of `response.output_item.added`, when it arrived. */
+  addedAt?: number;
+  /** Decoded-event index of the first `response.output_item.done`, when it arrived. */
+  doneAt?: number;
+  /** How many `output_item.done` events arrived for this item. */
+  doneCount: number;
+  /** Delta events that referenced this item after its first `output_item.done`. */
+  deltasAfterDone: number;
 }
 
 export interface StreamFacts {
@@ -85,6 +123,10 @@ export interface StreamFacts {
   outputItemDoneCount: number;
   /** Items that were added and never closed. */
   itemsWithoutDone: number;
+  /** Per-item lifecycle, in the order the items first appeared. */
+  itemLifecycle: ItemLifecycle[];
+  /** Everything wrong with item lifecycle order, one entry per defect. */
+  lifecycleViolations: string[];
   textDeltas: string[];
   textDeltaCount: number;
   /** Text reconstructed by concatenating deltas. */
@@ -183,6 +225,52 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   let replacementCharacters = 0;
 
   const itemByOutputIndex = new Map<number, ToolCallAccumulator>();
+  const lifecycles: ItemLifecycle[] = [];
+  const lifecycleByItemId = new Map<string, ItemLifecycle>();
+  const lifecycleByOutputIndex = new Map<number, ItemLifecycle>();
+
+  /** Find or create the lifecycle record for an item event (added or done). */
+  const lifecycleFor = (payload: Record<string, unknown>, item: Record<string, unknown> | undefined, eventIndex: number): ItemLifecycle => {
+    const outputIndex = typeof payload.output_index === 'number' ? (payload.output_index as number) : null;
+    const itemId = typeof item?.id === 'string' && item.id.length > 0 ? item.id : undefined;
+    const existing =
+      (itemId !== undefined ? lifecycleByItemId.get(itemId) : undefined) ??
+      (outputIndex !== null ? lifecycleByOutputIndex.get(outputIndex) : undefined);
+    if (existing) {
+      if (itemId !== undefined && existing.itemId === undefined) {
+        existing.itemId = itemId;
+        lifecycleByItemId.set(itemId, existing);
+      }
+      if (outputIndex !== null && existing.outputIndex === undefined) {
+        existing.outputIndex = outputIndex;
+        lifecycleByOutputIndex.set(outputIndex, existing);
+      }
+      return existing;
+    }
+    const lc: ItemLifecycle = {
+      key: itemId !== undefined ? `id:${itemId}` : outputIndex !== null ? `index:${outputIndex}` : `event:${eventIndex}`,
+      itemId,
+      outputIndex: outputIndex === null ? undefined : outputIndex,
+      doneCount: 0,
+      deltasAfterDone: 0,
+    };
+    if (itemId !== undefined) lifecycleByItemId.set(itemId, lc);
+    if (outputIndex !== null) lifecycleByOutputIndex.set(outputIndex, lc);
+    lifecycles.push(lc);
+    return lc;
+  };
+
+  /** Resolve the lifecycle record a delta event points at, if any item exists. */
+  const lifecycleForDelta = (payload: Record<string, unknown>): ItemLifecycle | undefined => {
+    const itemId = typeof payload.item_id === 'string' && payload.item_id.length > 0 ? payload.item_id : undefined;
+    if (itemId !== undefined) {
+      const byId = lifecycleByItemId.get(itemId);
+      if (byId) return byId;
+    }
+    const outputIndex = typeof payload.output_index === 'number' ? (payload.output_index as number) : null;
+    if (outputIndex !== null) return lifecycleByOutputIndex.get(outputIndex);
+    return undefined;
+  };
 
   for (const event of decoded) {
     const prev = seenTypes.get(event.type) ?? 0;
@@ -226,8 +314,12 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         const item = asRecord(event.payload.item);
         const itemType = typeof item?.type === 'string' ? (item.type as string) : 'unknown';
         outputItemTypes.push(itemType);
+        const lifecycle = lifecycleFor(event.payload, item, event.index);
+        if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.addedAt === undefined) lifecycle.addedAt = event.index;
         if (itemType === 'function_call' && item) {
-          ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
+          const acc = ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
+          acc.sawAdded = true;
         }
         if (itemType === 'reasoning') reasoningItems += 1;
         break;
@@ -239,11 +331,17 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         if ((itemType === 'function_call' || itemType === 'message') && !outputItemTypes.includes(itemType)) {
           outputItemTypes.push(itemType);
         }
+        const lifecycle = lifecycleFor(event.payload, item, event.index);
+        if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.doneAt === undefined) lifecycle.doneAt = event.index;
+        lifecycle.doneCount += 1;
         if (itemType === 'function_call' && item) {
           // The finished item is a *merge* into whatever the earlier events
           // built, not a new record: a gateway is free to name the call only
           // once it is done, which is exactly what the recorded fixtures do.
           const acc = ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
+          acc.sawDone = true;
+          acc.doneItem = item;
           if (typeof item.name === 'string' && item.name.length > 0) acc.name = item.name;
           if (typeof item.call_id === 'string') acc.callId = item.call_id;
           if (typeof item.arguments === 'string') {
@@ -260,6 +358,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         const delta = typeof event.payload.delta === 'string' ? (event.payload.delta as string) : '';
         if (delta.includes('\uFFFD')) replacementCharacters += 1;
         textDeltas.push(delta);
+        const lifecycle = lifecycleForDelta(event.payload);
+        if (lifecycle && lifecycle.doneAt !== undefined) lifecycle.deltasAfterDone += 1;
         break;
       }
       case 'response.output_text.done': {
@@ -270,6 +370,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         const acc = resolveToolCall(event.payload, itemByOutputIndex, toolOrder);
         const delta = typeof event.payload.delta === 'string' ? (event.payload.delta as string) : '';
         if (delta.includes('\uFFFD')) replacementCharacters += 1;
+        const lifecycle = lifecycleForDelta(event.payload);
+        if (lifecycle && lifecycle.doneAt !== undefined) lifecycle.deltasAfterDone += 1;
         if (acc) {
           acc.argsText += delta;
           acc.deltaCount += 1;
@@ -314,6 +416,14 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
           type: event.type,
           raw: event.raw,
         };
+        if (response) {
+          terminal.hasResponseEnvelope = true;
+          if (typeof response.id === 'string' && response.id.length > 0) terminal.responseId = response.id;
+          if (Object.prototype.hasOwnProperty.call(response, 'usage')) {
+            terminal.usage = response.usage;
+            terminal.usagePresent = true;
+          }
+        }
         if (response && typeof response.status === 'string') terminal.status = response.status;
         const error = asRecord(response?.error) ?? asRecord(event.payload.error);
         if (error) {
@@ -333,6 +443,17 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         terminal = { type: 'error', raw: event.raw };
         if (message) terminal.errorMessage = message;
         if (code) terminal.errorType = code;
+        {
+          const errorEnvelope = asRecord(event.payload.response);
+          if (errorEnvelope) {
+            terminal.hasResponseEnvelope = true;
+            if (typeof errorEnvelope.id === 'string' && errorEnvelope.id.length > 0) terminal.responseId = errorEnvelope.id;
+            if (Object.prototype.hasOwnProperty.call(errorEnvelope, 'usage')) {
+              terminal.usage = errorEnvelope.usage;
+              terminal.usagePresent = true;
+            }
+          }
+        }
         break;
       }
       default:
@@ -362,10 +483,31 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   if (terminalIndex >= 0 && createdIndex >= 0 && terminalIndex < createdIndex) {
     anomalies.push('terminal event arrived before response.created');
   }
-  // Items that were announced and never closed. Common on some servers, and a
-  // protocol hole on others, so it is published as a fact and graded by scenario b
-  // instead of being decided here with an empty branch.
-  const itemsWithoutDone = Math.max(0, outputItemAddedCount - outputItemDoneCount);
+  // Items that were announced and never closed. Counted per item, not as
+  // added-minus-done: a duplicate `done` must not hide an item that was never
+  // closed, and it must not turn into a phantom "open" item either.
+  const itemsWithoutDone = lifecycles.filter((lc) => lc.addedAt !== undefined && lc.doneCount === 0).length;
+
+  const lifecycleViolations: string[] = [];
+  for (const lc of lifecycles) {
+    const label = `${lc.itemType ?? 'output item'}${lc.itemId !== undefined ? ` ${lc.itemId}` : lc.outputIndex !== undefined ? ` #${lc.outputIndex}` : ''}`;
+    if (lc.addedAt !== undefined && lc.doneCount === 0) {
+      lifecycleViolations.push(`${label}: announced with output_item.added but never closed with output_item.done`);
+    }
+    if (lc.doneCount > 1) {
+      lifecycleViolations.push(`${label}: closed with output_item.done ${lc.doneCount} times (exactly one done per item is allowed)`);
+    }
+    if (lc.addedAt !== undefined && lc.doneAt !== undefined && lc.doneAt < lc.addedAt) {
+      lifecycleViolations.push(`${label}: closed with output_item.done before it was added`);
+    }
+    if (lc.deltasAfterDone > 0) {
+      lifecycleViolations.push(`${label}: ${lc.deltasAfterDone} delta event(s) arrived after output_item.done`);
+    }
+    if (terminal?.type === 'response.completed' && lc.doneAt !== undefined && terminalIndex >= 0 && lc.doneAt > terminalIndex) {
+      lifecycleViolations.push(`${label}: closed with output_item.done after response.completed`);
+    }
+  }
+
   if (!terminated && !empty) {
     anomalies.push('stream ended without a terminal event');
   }
@@ -381,6 +523,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
     outputItemTypes,
     outputItemDoneCount,
     itemsWithoutDone,
+    itemLifecycle: lifecycles,
+    lifecycleViolations,
     textDeltas,
     textDeltaCount: textDeltas.length,
     assembledText,
@@ -429,6 +573,8 @@ function makeToolAccumulator(index: number, item: Record<string, unknown>): Tool
     completeWithoutDeltas: true,
     missingName: false,
     missingCallId: false,
+    sawAdded: false,
+    sawDone: false,
   };
   if (typeof item.id === 'string') acc.itemId = item.id;
   if (typeof item.call_id === 'string') acc.callId = item.call_id;

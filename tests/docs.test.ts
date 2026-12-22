@@ -107,6 +107,15 @@ describe('docs/assertion-policy.md keeps its promises', () => {
     expect(librarySection).toContain('scope statement, not an accusation');
   });
 
+  it('documents the WebSocket continuation state matrix', () => {
+    const d = section(doc, '## Tool round trip: the `D-` group');
+    expect(d).toContain('### WebSocket continuation matrix (not exercised by this tool)');
+    expect(d).toContain('first request of a session | not sent');
+    expect(d).toContain('later request on the same session | sent');
+    expect(d).toContain('never reused');
+    expect(d).toContain('off by default (`supports_websockets` defaults to false)');
+  });
+
   it('pins the protocol baseline rather than leaving it implicit', () => {
     const baseline = section(doc, '## Protocol baseline');
     expect(baseline).toContain('response.created');

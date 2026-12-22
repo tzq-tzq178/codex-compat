@@ -429,8 +429,8 @@ function legOneStream(): string {
 }
 
 describe('P0: a budget stop belongs to the run, not to the leg that met it', () => {
-  it('rethrows it out of the stateful leg and keeps what leg 1 established', async () => {
-    // One request allowed: leg 1 spends it, the stateful continuation is refused.
+  it('rethrows it out of the replay leg and keeps what leg 1 established', async () => {
+    // One request allowed: leg 1 spends it, the streaming replay is refused.
     // The run has to report its own stop instead of an endpoint failure it never
     // caused.
     const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
@@ -441,17 +441,23 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
     expect(result.skippedReason).toContain(BUDGET_STOP_PREFIX);
     // Leg 1 was graded before the stop, and the row it produced survives.
     expect(result.assertions.some((row) => row.id === transportFailureId('d') && row.status === 'pass')).toBe(true);
-    // The stop is not restated as a capability failure: neither continuation leg
-    // leaves a row behind.
-    expect(result.assertions.some((row) => row.id === 'D-STATEFUL-CONTINUE' || row.id === 'D-STATELESS-CONTINUE')).toBe(false);
+    // The stop is not restated as a capability failure: neither replay leg
+    // leaves a row behind. The three stateful ids only carry the not-applicable
+    // rows the scenario writes before it asks anything continuable.
+    expect(result.assertions.some((row) => row.id === 'D-STATELESS-CONTINUE')).toBe(false);
+    expect(
+      result.assertions
+        .filter((row) => row.id === 'D-STATEFUL-CONTINUE')
+        .every((row) => row.status === 'skip' && row.skipKind === 'not-applicable'),
+    ).toBe(true);
     // The run stopped asking: never more requests than the budget allowed.
     expect(context.requestsBefore()).toBeLessThanOrEqual(1);
     expect(context.captures.length).toBe(1);
   });
 
-  it('keeps the stateful leg when the stateless one is cut off', async () => {
-    // Two requests allowed: leg 1 and the stateful continuation each spend one, and
-    // the stateless continuation is the leg that meets the stop.
+  it('keeps the streaming replay leg when the non-streaming one is cut off', async () => {
+    // Two requests allowed: leg 1 and the streaming replay each spend one, and
+    // the non-streaming replay is the leg that meets the stop.
     // Both legs answer the same way: the gateway only has to count them.
     const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: legOneStream() }));
     const context = contextWith('d', gateway.url, 2);
@@ -459,21 +465,22 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
 
     expect(result.status).toBe('skipped');
     expect(result.skippedReason).toContain(BUDGET_STOP_PREFIX);
-    // What the stateful leg established is still reported: both legs that ran reached
-    // the endpoint (two D-HTTP-STATUS rows), and the row the stateful leg wrote survives.
+    // What the streaming replay established is still reported: both legs that ran
+    // reached the endpoint (two D-HTTP-STATUS rows), and the row that leg wrote survives.
     expect(result.assertions.filter((row) => row.id === 'D-HTTP-STATUS').length).toBe(2);
     // Stronger than "a row with this id exists": the row has to be the failure it is,
     // at its registry level, and without facts the leg never established. The stop
     // belongs to the run, so no transport kind may be pasted onto this row.
-    const stateful = result.assertions.find((row) => row.id === 'D-STATEFUL-CONTINUE');
-    expect(stateful, 'the stateful leg has to leave its own row behind').toBeDefined();
-    expect(stateful?.status).toBe('fail');
-    expect(stateful?.level).toBe('warning');
-    expect(stateful?.skipKind).toBeUndefined();
-    expect(stateful?.failureKind).toBeUndefined();
+    const streaming = result.assertions.filter((row) => row.id === 'D-STATELESS-CONTINUE');
+    expect(streaming.length, 'the streaming replay leg has to leave its own row behind').toBe(1);
+    expect(streaming[0]?.actual).toContain('scenario-d/replay-streaming');
+    expect(streaming[0]?.status).toBe('fail');
+    expect(streaming[0]?.level).toBe('warning');
+    expect(streaming[0]?.skipKind).toBeUndefined();
+    expect(streaming[0]?.failureKind).toBeUndefined();
     // The leg that met the stop left no row behind: the stop is the run's fact, not
     // a capability finding about the endpoint.
-    expect(result.assertions.some((row) => row.id === 'D-STATELESS-CONTINUE')).toBe(false);
+    expect(result.assertions.some((row) => row.id === 'D-STATELESS-CONTINUE' && row.actual.includes('replay-nonstream'))).toBe(false);
     expect(context.requestsBefore()).toBeLessThanOrEqual(2);
     expect(context.captures.length).toBe(2);
   });
@@ -496,7 +503,7 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
   });
 
   it('keeps the leg rule for a failure the endpoint did cause', async () => {
-    // The control for the fix: a non-budget failure on the stateful leg is still the
+    // The control for the fix: a non-budget failure on a replay leg is still the
     // leg's failure, recorded with its status and its kind.
     let seen = 0;
     const url = await listen((_request, response) => {
@@ -513,9 +520,9 @@ describe('P0: a budget stop belongs to the run, not to the leg that met it', () 
     const context = contextWith('d', url, 8);
     const result = await runScenario('d', tracesOf('scenario-d.json'), context);
 
-    // The concern is the leg's row, not the scenario's: `D-STATEFUL-CONTINUE` is a
+    // The concern is the leg's row, not the scenario's: `D-STATELESS-CONTINUE` is a
     // warning-level id, so a failed leg does not by itself fail the scenario.
-    const row = result.assertions.find((entry) => entry.id === 'D-STATEFUL-CONTINUE');
+    const row = result.assertions.find((entry) => entry.id === 'D-STATELESS-CONTINUE');
     expect(row?.status).toBe('fail');
     expect(row?.httpStatus).toBe(200);
     expect(row?.failureKind).toBe('transport');

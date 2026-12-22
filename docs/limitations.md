@@ -52,7 +52,7 @@ rank two runs on different rungs for the same reason (`src/verdict.ts:252-265`).
 
 The tool never reports a combined percentage instead of a verdict. The level is one of four words, and
 the counts next to it are counts: `N/M assertions`, requests spent against the budget, warnings raised,
-assertions that could not be evaluated. A "51 of 67 assertions passed" line is a coverage statement, not
+assertions that could not be evaluated. A "58 of 77 assertions passed" line is a coverage statement, not
 a grade, and it cannot be converted into one: `critical` and `warning` assertions do not trade off
 against each other, and a skipped assertion is not a passed one.
 
@@ -121,7 +121,7 @@ The scope list in every report names what a clean run still does not prove
 - tool execution: the tool never runs a tool, it only checks that the protocol hands over a well-formed
   call;
 - streaming shapes only a broken server can produce, as above;
-- stateful continuation beyond the single round scenario d exercises;
+- stateful continuation: the HTTP scenario d only exercises stateless full-transcript replays, and the stateful shape is reported as `not-applicable` (it belongs to WebSocket continuation, which is out of scope here);
 - long-context, truncation and token-limit behaviour: responses are judged by shape, not by size;
 - authentication failures and rate limiting against somebody else's endpoint;
 - endpoints other than the Responses API: Chat Completions, embeddings and Realtime are out of scope.
@@ -215,7 +215,7 @@ came back `RESPONSES-COMPATIBLE` with one warning (`D-STATEFUL-CONTINUE`); and a
 maintainer's local `reports/` folder (ignored by git) and are not committed. No public gateway has passed yet,
 and a green run — mock or live — says nothing about model quality.
 
-**The counts in this file describe the bundled fixture.** "51 of 67 assertions passed, 4 warnings, 12 skipped"
+**The counts in this file describe the bundled fixture.** "58 of 77 assertions passed, 4 warnings, 15 skipped"
 is what the passing mock run produces. A live run has its own counts, because a real endpoint decides which
 checks are even reachable.
 

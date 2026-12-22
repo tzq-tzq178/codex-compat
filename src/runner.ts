@@ -2,6 +2,7 @@ import type { HttpCapture, RawSnippet, SseFrame, SseParseIssue } from './types.j
 import { Redactor } from './security/redact.js';
 import { RequestBudget, type Limits } from './security/limits.js';
 import { SseParser } from './sse.js';
+import { enforceHttpBoundary } from './http-boundary.js';
 
 /**
  * The replay engine.
@@ -110,19 +111,24 @@ export class Runner {
 
   private async execute(request: RunRequest): Promise<HttpCapture> {
     const started = Date.now();
+    // The HTTP boundary: every request body passes through it once, here,
+    // before the bytes are counted or sent. `store` is forced to `false` and a
+    // non-null `previous_response_id` is removed — HTTP continuation is a full
+    // input replay, never a reference to server-side state.
+    const boundary = enforceHttpBoundary(request.body);
+    const requestBodyText = JSON.stringify(boundary.body);
     const capture: HttpCapture = {
       url: this.redactor.url(request.url),
       method: request.method,
       status: null,
       statusText: '',
-      requestBodyBytes: Buffer.byteLength(JSON.stringify(request.body), 'utf8'),
+      requestBodyBytes: Buffer.byteLength(requestBodyText, 'utf8'),
       responseBodyBytes: 0,
       contentType: null,
       responseHeaders: {},
       durationMs: 0,
       redirects: 0,
     };
-    const requestBodyText = JSON.stringify(request.body);
     if (request.includeRawSnippets) {
       // Redacted at the source, not only on the way out: a request built from a
       // fixture carries fixture text today, and this is the one place where the

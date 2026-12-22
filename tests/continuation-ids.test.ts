@@ -1,16 +1,12 @@
 /**
- * Scenario d's continuation legs must carry the ids the first leg really
- * produced (0.1.3, D01).
+ * Scenario d's HTTP replay legs (0.2.1) must carry the ids the first leg really
+ * produced and replay the complete, ordered conversation — never the fixture's
+ * placeholder ids, and never `previous_response_id` (the HTTP boundary strips
+ * it). One leg streams, one does not; each is graded on its own.
  *
- * The defect this pins: both continuation legs sent the fixture's placeholder
- * ids to the endpoint under test. A strict gateway then answered 400 to
- * `previous_response_id: "resp_fixture_0001"` — a response that never existed —
- * and the report read that as "this gateway does not support stateful
- * continuation"; a lenient gateway answered 200 for a link that pointed nowhere
- * and the report read that as support. The evidence was about the fixture in
- * both directions, which is why nothing here is checked through the mock: the
- * mock replays the placeholder ids back, so it cannot tell the two apart. These
- * tests drive scenario d against a gateway that issues ids of its own.
+ * These tests drive scenario d against a gateway that issues ids of its own: the
+ * bundled mock replays placeholder ids back and cannot tell a runtime rewrite
+ * from a fixture template.
  */
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -129,6 +125,25 @@ function continuationStream(echo: string | null, consumedCallId: string | null, 
   ].join('');
 }
 
+/** A non-streaming replay answer: a JSON Response body with a message item. */
+function replayJsonBody(responseId: string, consumedCallId: string | null): string {
+  const text = 'Beijing is 7 degrees and clear.';
+  const message = {
+    id: 'msg_real_2',
+    type: 'message',
+    status: 'completed',
+    role: 'assistant',
+    content: [{ type: 'output_text', text, annotations: [] }],
+  };
+  const body: Record<string, unknown> = {
+    ...responseEnvelope(responseId, 'completed', [message]),
+    output_text: text,
+    usage: { input_tokens: 40, output_tokens: 16, total_tokens: 56 },
+  };
+  if (consumedCallId !== null) body['metadata'] = { fixture_consumed_call_ids: [consumedCallId] };
+  return JSON.stringify(body);
+}
+
 interface StubAnswer {
   status: number;
   contentType: string;
@@ -216,25 +231,27 @@ async function withGateway(handler: (body: Record<string, unknown>, index: numbe
   return gateway;
 }
 
-describe('scenario d continuation ids (D01)', () => {
-  it('sends the first leg\'s real ids instead of the fixture placeholders', async () => {
-    const gateway = await withGateway((body, index) => {
+describe('scenario d HTTP replay legs (0.2.1)', () => {
+  it('sends the first leg\'s real ids and the complete ordered input instead of fixture placeholders', async () => {
+    const gateway = await withGateway((_body, index) => {
       if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLegStream('resp_real_123', 'call_real_456') };
-      const previous = typeof body.previous_response_id === 'string' ? body.previous_response_id : null;
-      return { status: 200, contentType: 'text/event-stream', body: continuationStream(previous, 'call_real_456', 'resp_real_2') };
+      if (index === 1) return { status: 200, contentType: 'text/event-stream', body: continuationStream(null, 'call_real_456', 'resp_real_2') };
+      return { status: 200, contentType: 'application/json', body: replayJsonBody('resp_real_3', 'call_real_456') };
     });
 
     const result = await runScenario('d', scenarioDTraces(), contextFor(gateway.url));
 
     expect(gateway.bodies).toHaveLength(3);
-    const stateful = gateway.bodies[1];
-    expect(stateful?.['previous_response_id']).toBe('resp_real_123');
-    expect(itemOf(stateful ?? {}, 'function_call_output')?.['call_id']).toBe('call_real_456');
-
-    const stateless = gateway.bodies[2];
-    expect(itemOf(stateless ?? {}, 'function_call')?.['call_id']).toBe('call_real_456');
-    expect(itemOf(stateless ?? {}, 'function_call')?.['id']).toBe('fc_real_1');
-    expect(itemOf(stateless ?? {}, 'function_call_output')?.['call_id']).toBe('call_real_456');
+    for (const replay of gateway.bodies.slice(1)) {
+      expect(replay['previous_response_id']).toBeUndefined();
+      expect(replay['store']).toBe(false);
+      expect(typeof replay['instructions']).toBe('string');
+      expect(itemOf(replay, 'function_call')?.['call_id']).toBe('call_real_456');
+      expect(itemOf(replay, 'function_call')?.['id']).toBe('fc_real_1');
+      expect(itemOf(replay, 'function_call_output')?.['call_id']).toBe('call_real_456');
+      const input = replay['input'] as Array<Record<string, unknown>>;
+      expect(input.map((entry) => entry['type'] ?? entry['role'])).toEqual(['user', 'message', 'function_call', 'function_call_output', 'user']);
+    }
 
     for (const body of gateway.bodies) {
       const sent = JSON.stringify(body);
@@ -244,72 +261,78 @@ describe('scenario d continuation ids (D01)', () => {
     }
 
     // The injection is a runtime rewrite: the fixture on disk keeps its template.
-    expect(readFileSync(FIXTURE_PATH, 'utf8')).toContain('"previous_response_id": "resp_fixture_0001"');
+    expect(readFileSync(FIXTURE_PATH, 'utf8')).toContain('"call_fixture_0001"');
 
-    expect(assertion(result, 'D-STATEFUL-CONTINUE')?.status).toBe('pass');
-    expect(assertion(result, 'D-STATEFUL-PREVIOUS-ID-ECHOED')?.status).toBe('pass');
-    expect(assertion(result, 'D-STATELESS-CONTINUE')?.status).toBe('pass');
+    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT']) {
+      expect(assertion(result, id)?.skipKind).toBe('not-applicable');
+    }
+    expect(result.assertions.filter((entry) => entry.id === 'D-HTTP-STATELESS-REPLAY').every((entry) => entry.status === 'pass')).toBe(true);
+    expect(result.assertions.filter((entry) => entry.id === 'D-STATELESS-CONTINUE').every((entry) => entry.status === 'pass')).toBe(true);
     expect(assertion(result, 'D-AT-LEAST-ONE-CONTINUATION')?.status).toBe('pass');
-    expect(mode(result, 'd/streaming-stateful')?.status).toBe('pass');
-    expect(mode(result, 'd/stateless')?.status).toBe('pass');
+    expect(mode(result, 'd/replay-streaming')?.status).toBe('pass');
+    expect(mode(result, 'd/replay-nonstream')?.status).toBe('pass');
   });
 
-  it('fails the echo check when the response continues a different response', async () => {
+  it('strips a hand-written previous_response_id and forces store:false on the wire', async () => {
+    const traces = scenarioDTraces();
+    const streamingReplay = traces[1];
+    if (!streamingReplay) throw new Error('scenario-d fixture is missing the streaming replay leg');
+    streamingReplay['request-body'] = {
+      ...streamingReplay['request-body'],
+      previous_response_id: 'resp_handwritten',
+      store: true,
+    };
     const gateway = await withGateway((_body, index) => {
       if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLegStream('resp_real_123', 'call_real_456') };
-      // A gateway that answers with the wrong link is exactly the case "any id
-      // is fine" used to wave through.
-      return { status: 200, contentType: 'text/event-stream', body: continuationStream('resp_other_999', 'call_real_456', 'resp_real_2') };
+      if (index === 1) return { status: 200, contentType: 'text/event-stream', body: continuationStream(null, 'call_real_456', 'resp_real_2') };
+      return { status: 200, contentType: 'application/json', body: replayJsonBody('resp_real_3', 'call_real_456') };
+    });
+
+    const result = await runScenario('d', traces, contextFor(gateway.url));
+
+    const streaming = gateway.bodies[1];
+    expect(streaming?.['previous_response_id']).toBeUndefined();
+    expect(streaming?.['store']).toBe(false);
+    // The body is graded after the boundary: the replay shape is still complete.
+    expect(result.assertions.filter((entry) => entry.id === 'D-HTTP-STATELESS-REPLAY').every((entry) => entry.status === 'pass')).toBe(true);
+    expect(result.status).toBe('pass');
+  });
+
+  it('replays the whole input by call_id even when the first leg carried no response id', async () => {
+    const gateway = await withGateway((_body, index) => {
+      if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLegStream(null, 'call_real_456') };
+      if (index === 1) return { status: 200, contentType: 'text/event-stream', body: continuationStream(null, 'call_real_456', 'resp_real_2') };
+      return { status: 200, contentType: 'application/json', body: replayJsonBody('resp_real_3', 'call_real_456') };
     });
 
     const result = await runScenario('d', scenarioDTraces(), contextFor(gateway.url));
 
-    const echo = assertion(result, 'D-STATEFUL-PREVIOUS-ID-ECHOED');
-    expect(echo?.status).toBe('fail');
-    expect(echo?.level).toBe('warning');
-    expect(echo?.actual).toContain('resp_other_999');
-    expect(echo?.actual).toContain('resp_real_123');
-    // The wrong echo is a warning-level defect: it must be reported without the
-    // scenario — or the endpoint — being declared dead.
+    // Nothing in an HTTP replay depends on the previous response id: the call_id
+    // links the function_call_output, and the full input carries the history.
+    expect(gateway.bodies).toHaveLength(3);
+    for (const replay of gateway.bodies.slice(1)) {
+      expect(replay['previous_response_id']).toBeUndefined();
+      expect(itemOf(replay, 'function_call')?.['call_id']).toBe('call_real_456');
+      expect(itemOf(replay, 'function_call_output')?.['call_id']).toBe('call_real_456');
+    }
     expect(result.status).toBe('pass');
     expect(assertion(result, 'D-AT-LEAST-ONE-CONTINUATION')?.status).toBe('pass');
   });
 
-  it('leaves the stateful leg unverified when the first leg returns no response id', async () => {
-    const gateway = await withGateway((_body, index) => {
-      if (index === 0) return { status: 200, contentType: 'text/event-stream', body: firstLegStream(null, 'call_real_456') };
-      return { status: 200, contentType: 'text/event-stream', body: continuationStream(null, 'call_real_456', 'resp_real_2') };
-    });
-
-    const result = await runScenario('d', scenarioDTraces(), contextFor(gateway.url));
-
-    // The stateful leg is never sent: there is nothing to continue from, and
-    // inventing an id would manufacture the evidence the scenario exists to collect.
-    expect(gateway.bodies).toHaveLength(2);
-    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-PREVIOUS-ID-ECHOED', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT']) {
-      const skipped = assertion(result, id);
-      expect(skipped?.status).toBe('skip');
-      expect(skipped?.skipKind).toBe('unverified');
-    }
-    expect(mode(result, 'd/streaming-stateful')?.status).toBe('skip');
-
-    // The stateless leg only needs the call_id, so it still runs.
-    expect(assertion(result, 'D-STATELESS-CONTINUE')?.status).toBe('pass');
-    expect(assertion(result, 'D-AT-LEAST-ONE-CONTINUATION')?.status).toBe('pass');
-    expect(JSON.stringify(gateway.bodies[1])).not.toContain('resp_fixture_0001');
-  });
-
-  it('marks both legs unverified when the first leg produces no call_id', async () => {
+  it('leaves both replay legs unverified when the first leg produces no call_id', async () => {
     const gateway = await withGateway(() => ({ status: 200, contentType: 'text/event-stream', body: firstLegStream('resp_real_123', null) }));
 
     const result = await runScenario('d', scenarioDTraces(), contextFor(gateway.url));
 
     expect(gateway.bodies).toHaveLength(1);
     expect(assertion(result, 'D-STATELESS-INPUT-ECHO')?.status).toBe('fail');
-    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATELESS-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED']) {
+    for (const id of ['D-STATELESS-CONTINUE', 'D-HTTP-STATELESS-REPLAY', 'D-AT-LEAST-ONE-CONTINUATION']) {
       expect(assertion(result, id)?.skipKind).toBe('unverified');
     }
-    expect(mode(result, 'd/streaming-stateful')?.status).toBe('skip');
-    expect(mode(result, 'd/stateless')?.status).toBe('skip');
+    for (const id of ['D-STATEFUL-CONTINUE', 'D-STATEFUL-CONSUMES-TOOL-OUTPUT', 'D-STATEFUL-PREVIOUS-ID-ECHOED']) {
+      expect(assertion(result, id)?.skipKind).toBe('not-applicable');
+    }
+    expect(mode(result, 'd/replay-streaming')?.status).toBe('skip');
+    expect(mode(result, 'd/replay-nonstream')?.status).toBe('skip');
   });
 });

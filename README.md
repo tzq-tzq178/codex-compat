@@ -56,7 +56,7 @@ The second command is the whole product: one address, one key, one verdict, one 
 **What you get back** — a report you can archive, and the verdict as one line when you ask for it with `--quiet`:
 
 ```text
-codex-compat: RESPONSES-COMPATIBLE (51/67 assertions, 7/8 requests)
+codex-compat: RESPONSES-COMPATIBLE (58/77 assertions, 7/8 requests)
 ```
 
 The default terminal run prints the whole report on `stdout` — banner, per-scenario progress, the verdict, the
@@ -65,7 +65,7 @@ request budget — and `stderr` carries the `note:` lines (which fake endpoint i
 when `--format json` asks for a document on `stdout`. The line above is a complete mock pass, verbatim.
 
 Read it as three separate statements. `RESPONSES-COMPATIBLE` is the rung the evidence in this run supports — the
-ladder has four rungs and the report always says why it stopped where it stopped ([below](#the-verdict)). `51/67`
+ladder has four rungs and the report always says why it stopped where it stopped ([below](#the-verdict)). `58/77`
 is how much of the graded surface the run spoke about, not a grade. `7/8 requests` is the run's **request budget**
 (`--max-requests`, default 8): the denominator is what the run was allowed to send, so a smaller numerator means
 it stopped earlier and the report says why. `PARTIAL` marks a run that did not measure the whole surface —
@@ -142,7 +142,7 @@ Four rungs, and the report always says why it stopped where it stopped.
 | `CODEX-READY` | The above, against a real endpoint rather than the bundled mock. | a real-endpoint run that also drives the CLI |
 
 A protocol-only run can never print the top two rungs, and it says so in its own report (`protocolCeiling`).
-There is no percentage and no score: `51 of 67 assertions passed` is a coverage statement, not a grade —
+There is no percentage and no score: `58 of 77 assertions passed` is a coverage statement, not a grade —
 `critical` and `warning` assertions do not trade off against each other, and a skipped assertion is not a
 passed one. A verdict is scoped to the model, endpoint and date printed in the report.
 
@@ -188,12 +188,12 @@ from `TRANSPORT_FAILURE_IDS`, not maintained by hand.
 
 ## What it checks
 
-The registry defines **65 assertion ids** (32 `critical`, 33 `warning`); a healthy run reports **64 of them**
-(31 `critical`, 33 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
+The registry defines **68 assertion ids** (36 `critical`, 32 `warning`); a healthy run reports **67 of them**
+(35 `critical`, 32 `warning`). Only `E-HTTP-STATUS` stays out, because scenario e asserts the concrete statuses
 it needs (400/404) instead of a generic 2xx. The three transport ids (`B-`, `C-`, `D-HTTP-STATUS`) now do double
 duty: a non-2xx reply fails the scenario, and the same id stands in for a transport failure when no response
 arrives at all. So the passing mock
-run reads **51 of 67 assertions passed** (51 pass / 4 warn / 12 skip). Levels are per assertion, not per
+run reads **58 of 77 assertions passed** (58 pass / 4 warn / 15 skip). Levels are per assertion, not per
 scenario: a `critical` failure breaks a CLI session, a `warning` is a real difference that does not.
 A critical check is never recorded as a warning: `warn` means "observed and not decision-relevant", so
 the collector files such a call as an `unverified` skip and the verdict counts one arriving from an
@@ -201,21 +201,24 @@ older report as a critical failure (`tests/severity-guard.test.ts`).
 
 | # | Scenario | What it exercises | Assertions (normal run) | Mock `pass` result (p/w/f/s) |
 | --- | --- | --- | --- | --- |
-| a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 10 (4 critical, 6 warning) | 9/0/0/1 |
-| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 24 (12 critical, 12 warning) | 19/1/0/4 |
-| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 13 (10 critical, 3 warning) | 8/1/0/4 |
-| d | Tool round trip | both continuation styles: replaying the transcript, and the streaming `previous_response_id` leg | 12 (7 critical, 5 warning) | 12/0/0/0 |
+| a | Non-streaming text | `POST` returns a Responses envelope with an `output_text` item | 12 (6 critical, 6 warning) | 11/0/0/1 |
+| b | Streaming text | SSE framing, event sequence, terminal event, `[DONE]` | 26 (15 critical, 11 warning) | 21/1/0/4 |
+| c | Tool call | a `function_call` item with `call_id`, valid JSON arguments | 15 (12 critical, 3 warning) | 10/1/0/4 |
+| d | Tool round trip | both HTTP continuation replay legs (streaming and non-streaming full ordered replay) plus the three stateful WebSocket-only ids | 16 (9 critical, 7 warning) | 13/0/0/3 |
 | e | Error shapes | 400/404 shapes, JSON error bodies, status codes | 8 (1 critical, 7 warning) | 3/2/0/3 |
-| | **total** | | **67 reported (34 critical, 33 warning)** | **51/4/0/12**, 7 of 8 requests |
+| | **total** | | **77 reported (43 critical, 34 warning)** | **58/4/0/15**, 7 of 8 requests |
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
-The count above is **rows**: the registry declares 65 assertion ids (32 `critical`, 33 `warning`) and a healthy
-run reports **64 of them** (31 `critical`, 33 `warning`) — only `E-HTTP-STATUS` is never reported, because
-scenario `e` asserts the concrete codes it needs. The report nevertheless lists 67 rows and 34 critical rows,
-because two ids repeat by leg: `D-HTTP-STATUS` up to three times (once per `d` leg) and `D-TERMINAL-STATE` twice.
+The count above is **rows**: the registry declares 68 assertion ids (36 `critical`, 32 `warning`) and a healthy
+run reports **67 of them** (35 `critical`, 32 `warning`) — only `E-HTTP-STATUS` is never reported, because
+scenario `e` asserts the concrete codes it needs. The report nevertheless lists 77 rows and 43 critical rows,
+because several ids repeat by leg or by check: `D-HTTP-STATUS` up to three times (once per `d` leg),
+`D-HTTP-STATELESS-REPLAY`, `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO` and `D-TERMINAL-STATE` twice,
+and `A-USAGE-OBJECT-SHAPE` / `B-TERMINAL-RESPONSE-ID` on the paths that grade a usage block or a terminal
+envelope.
 
 `p/w/f/s` = pass / warn / fail / skipped; a `fail` decides the verdict only when its level is `critical`.
-The 12 skips in a passing run are mostly structurally
+The 15 skips in a passing run are mostly structurally
 unevaluable offline — an endpoint you do not control cannot be asked to return 401 or 429 on demand — and each
 skip carries its reason in the report.
 
@@ -234,7 +237,7 @@ event-light must not be killed by a diagnostic.
 | `fail-no-tools` | `function_call` items, so the round trip has no `call_id` | `NOT-READY` | 1 |
 | `fail-bad-stream` | the Responses envelope (`A-JSON-ENVELOPE`) and the terminal event | `NOT-READY` | 1 |
 | `fail-http` | the request itself (404 on the first call) | `NOT-READY` | 1 |
-| `fail-streaming-continuation` | the streaming continuation (`D-HTTP-STATUS`, `D-STATEFUL-CONTINUE`) | `NOT-READY` | 1 |
+| `fail-streaming-continuation` | the streaming continuation replay (`D-HTTP-STATUS` on the streaming replay leg; the non-streaming replay still passes) | `NOT-READY` | 1 |
 
 Two of the six modes' real reports are checked in under [`examples/verdicts/`](examples/verdicts/) — a
 healthy run and `fail-no-tools`. See [examples/README.md](examples/README.md) for the failing assertion and
@@ -631,7 +634,7 @@ node dist/cli.js check \
   0.1.3 on. The lesson rests on the shape of the failure, not on that one id: a broken second round trip is
   invisible to a single `curl`.
 
-A report is also the only way the 64 assertion levels stop being calibrated against the fixtures and
+A report is also the only way the 67 reported assertion levels stop being calibrated against the fixtures and
 start being calibrated against reality.
 
 ## Repository layout

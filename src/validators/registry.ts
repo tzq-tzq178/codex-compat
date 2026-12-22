@@ -22,6 +22,7 @@ export type CheckId =
   | 'A-EMPTY-OUTPUT'
   | 'A-REFUSAL-OUTPUT'
   | 'A-USAGE-PRESENT'
+  | 'A-USAGE-OBJECT-SHAPE'
   | 'A-ITEM-ID-STABLE'
   // --- scenario b: streaming text ---
   | 'B-CONTENT-TYPE'
@@ -47,6 +48,7 @@ export type CheckId =
   | 'B-OUT-OF-ORDER-EVENTS'
   | 'B-UNKNOWN-EVENT-TOLERATED'
   | 'B-SEQ-INDEX-MONOTONIC'
+  | 'B-TERMINAL-RESPONSE-ID'
   // --- scenario c: forced tool call ---
   | 'C-FUNCTION-CALL-ITEM'
   | 'C-TOOL-NAME'
@@ -67,6 +69,7 @@ export type CheckId =
   | 'D-STATELESS-CONTINUE'
   | 'D-STATELESS-INPUT-ECHO'
   | 'D-TERMINAL-STATE'
+  | 'D-HTTP-STATELESS-REPLAY'
   | 'D-AT-LEAST-ONE-CONTINUATION'
   | 'D-NO-FALSE-GLOBAL-FAILURE'
   // --- scenario e: error shapes ---
@@ -168,6 +171,13 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     expected: 'usage.input_tokens/output_tokens present',
     fixId: 'F-USAGE-MISSING',
   },
+  'A-USAGE-OBJECT-SHAPE': {
+    id: 'A-USAGE-OBJECT-SHAPE',
+    name: 'usage object shape',
+    level: 'critical',
+    statement: 'When a `usage` block is present it has the shape Codex parses: an object whose `input_tokens`, `output_tokens` and `total_tokens` are numbers; optional per-modality details, when present, are objects. "No usage at all" is a warning under A-USAGE-PRESENT; a partial or mistyped usage breaks the whole completed event, so it is critical.',
+    expected: 'usage is an object, input_tokens/output_tokens/total_tokens are numbers, details are objects or absent',
+  },
   'A-ITEM-ID-STABLE': {
     id: 'A-ITEM-ID-STABLE',
     name: 'item ids present',
@@ -234,10 +244,11 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
   },
   'B-OUTPUT-ITEM-DONE': {
     id: 'B-OUTPUT-ITEM-DONE',
-    name: 'items closed',
-    level: 'warning',
-    statement: 'Every output item added to the stream is also closed with `response.output_item.done`.',
-    expected: 'item closes === item opens',
+    name: 'output item lifecycle',
+    level: 'critical',
+    statement:
+      'Each output item is announced with `response.output_item.added`, closed with `response.output_item.done` exactly once, receives no delta after its `done`, and is closed before `response.completed`. Codex builds its continuation cache and dispatches tool calls from `output_item.done`; a missing, duplicated or out-of-order close silently loses the item.',
+    expected: 'added → (deltas) → done exactly once → no later deltas → completed last',
     fixId: 'F-OUTPUT-ITEM-DROPPED',
   },
   'B-TERMINAL-CONFLICT': {
@@ -352,13 +363,23 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     statement: '`sequence_number` is non-decreasing when the server emits it.',
     expected: 'monotonic sequence_number',
   },
+  'B-TERMINAL-RESPONSE-ID': {
+    id: 'B-TERMINAL-RESPONSE-ID',
+    name: 'terminal response id present',
+    level: 'critical',
+    statement:
+      'The terminal envelope carries `response.id` as a non-empty string — on a normal completion, a tool-call turn, a failed, cancelled or incomplete turn, and on any terminal that arrives before an interruption. Codex parses `ResponseCompleted { id: String }`; a missing or mistyped id fails the parse and the stream dies even though the answer arrived.',
+    expected: 'terminal event response.id is a non-empty string',
+    fixId: 'F-TERMINAL-EVENT-MISSING',
+  },
 
   'C-FUNCTION-CALL-ITEM': {
     id: 'C-FUNCTION-CALL-ITEM',
-    name: 'function_call item emitted',
+    name: 'function_call item closed',
     level: 'critical',
-    statement: 'A forced tool call produces a `function_call` output item.',
-    expected: 'output item of type function_call',
+    statement:
+      'A forced tool call produces a `function_call` output item that is closed with `response.output_item.done` carrying a completed status, a name, a call_id and JSON arguments — not merely announced with `output_item.added`, and not an assistant message with output text. The done item is what Codex dispatches on.',
+    expected: 'output_item.done item of type function_call, status completed, name/call_id/arguments present; not an output_text message',
     fixId: 'F-TOOL-PARSER-DISABLED',
   },
   'C-TOOL-NAME': {
@@ -461,22 +482,22 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     id: 'D-STATEFUL-CONTINUE',
     name: 'streaming previous_response_id continuation',
     /*
-     * P2-2 (root-cause order): the streaming and the stateless continuation are two
-     * ways to do the same thing — a session that keeps a tool round trip alive.
-     * Whichever one of them an endpoint supports is enough, so neither leg carries
-     * the critical weight; `D-AT-LEAST-ONE-CONTINUATION` does, and it fails only
-     * when both are refused. A leg that fails is still reported, in its own mode.
+     * 0.2.1: HTTP continuation in Codex is always a full input replay with
+     * `store: false`; `previous_response_id` belongs to a stateful WebSocket
+     * session (custom providers opt in). Over HTTP the field is stripped at the
+     * request boundary, so this leg is a warning and NOT-APPLICABLE in the HTTP
+     * scenario; the critical HTTP claim is D-HTTP-STATELESS-REPLAY.
      */
     level: 'warning',
-    statement: 'The streaming continuation leg — the same stream shape Codex itself sends — carries `previous_response_id` plus the `function_call_output` and is accepted with a second turn.',
-    expected: '2xx on the streaming continuation leg, and a second assistant answer',
+    statement: 'For gateways that implement the stateful shape, a streaming request carrying `previous_response_id` plus the `function_call_output` is accepted with a second turn. HTTP requests from Codex never carry the field (it is stripped at the request boundary); the stateful shape is the WebSocket continuation, not the HTTP one.',
+    expected: '2xx on a stateful streaming continuation, and a second assistant answer',
     fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
   },
   'D-STATEFUL-CONSUMES-TOOL-OUTPUT': {
     id: 'D-STATEFUL-CONSUMES-TOOL-OUTPUT',
-    name: 'tool output consumed (streaming continuation)',
+    name: 'tool output consumed (stateful continuation)',
     level: 'warning',
-    statement: 'The streaming continuation actually consumed the function_call_output, not just accepted the request.',
+    statement: 'A stateful continuation actually consumed the function_call_output, not just accepted the request.',
     expected: 'request echoes the tool output and the response answers it',
     fixId: 'F-FUNCTION-CALL-OUTPUT-DROPPED',
   },
@@ -484,7 +505,7 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     id: 'D-STATEFUL-PREVIOUS-ID-ECHOED',
     name: 'previous_response_id echoed',
     level: 'warning',
-    statement: 'The streaming continuation response echoes which previous response it continued.',
+    statement: 'A stateful continuation response echoes which previous response it continued.',
     expected: 'previous_response_id reflected in the response',
   },
   'D-STATELESS-CONTINUE': {
@@ -510,6 +531,15 @@ export const CHECK_REGISTRY: Record<CheckId, CheckDefinition> = {
     statement: 'In stateless mode the function_call_output keeps the original call_id and is consumed.',
     expected: 'call_id preserved end to end',
     fixId: 'F-CALL-ID-LOST',
+  },
+  'D-HTTP-STATELESS-REPLAY': {
+    id: 'D-HTTP-STATELESS-REPLAY',
+    name: 'HTTP replay is complete and ordered',
+    level: 'critical',
+    statement:
+      'Every HTTP continuation leg (streaming and non-streaming) is a complete, ordered replay of the conversation with `store: false` and no `previous_response_id` on the wire: system instructions, the user turn, the assistant message, the function_call and the function_call_output with the real ids this run created, plus a further user turn — in that order. This is the continuation shape Codex actually sends to a custom provider.',
+    expected: 'store:false, previous_response_id absent, instructions before input, user → assistant → function_call → function_call_output → user, real ids',
+    fixId: 'F-PREVIOUS-RESPONSE-ID-UNAVAILABLE',
   },
   'D-AT-LEAST-ONE-CONTINUATION': {
     id: 'D-AT-LEAST-ONE-CONTINUATION',

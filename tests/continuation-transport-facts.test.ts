@@ -96,6 +96,16 @@ function answerStream(responseId: string, text: string): string {
   ].join('');
 }
 
+/** A non-streaming replay answer: a JSON Response body. */
+function replayReply(responseId: string, text: string): string {
+  const message = { id: 'msg_cont_json', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] };
+  return JSON.stringify({
+    ...responseEnvelope(responseId, 'completed', [message]),
+    output_text: text,
+    usage: { input_tokens: 41, output_tokens: 12, total_tokens: 53 },
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* A server that answers request by request, socket and all             */
 /* ------------------------------------------------------------------ */
@@ -251,6 +261,22 @@ function blockOf(json: string, id: string): string {
   return next === -1 ? json.slice(start) : json.slice(start, next);
 }
 
+/** Every JSON block an assertion id appears in (one per leg row). */
+function blocksOf(json: string, id: string): string[] {
+  const blocks: string[] = [];
+  const marker = `"id": "${id}"`;
+  let at = 0;
+  for (;;) {
+    const start = json.indexOf(marker, at);
+    if (start === -1) break;
+    const next = json.indexOf('"id":', start + marker.length);
+    blocks.push(next === -1 ? json.slice(start) : json.slice(start, next));
+    at = next === -1 ? json.length : next;
+  }
+  if (blocks.length === 0) throw new Error(`no JSON block for ${id}`);
+  return blocks;
+}
+
 /* ------------------------------------------------------------------ */
 /* R1 — the collector keeps every fact an override carries              */
 /* ------------------------------------------------------------------ */
@@ -302,11 +328,11 @@ describe('R1: an override field the collector accepts reaches the row', () => {
 /* ------------------------------------------------------------------ */
 
 describe('R1 + O-A: a continuation leg that died mid-body reports it', () => {
-  it('keeps the status, the bytes and the flag on the streaming leg', async () => {
+  it('keeps the status, the bytes and the flag on the streaming replay leg', async () => {
     const gateway = await startLegs([
       { kind: 'stream', status: 200, body: firstLeg('resp_cont_1', 'call_cont_1') },
       { kind: 'cut', status: 302, declared: 500, bytes: 'y'.repeat(64) },
-      { kind: 'stream', status: 200, body: answerStream('resp_cont_2', 'Beijing is 7 degrees.') },
+      { kind: 'reply', status: 200, body: replayReply('resp_cont_2', 'Beijing is 7 degrees.') },
     ]);
 
     const { code, envelope } = await runD(gateway.url, join(workDir, 'r1-stateful'));
@@ -316,20 +342,20 @@ describe('R1 + O-A: a continuation leg that died mid-body reports it', () => {
     expect(code).toBe(2);
     expect(gateway.seen.length).toBe(3);
 
-    const row = rowsOf(envelope, 'D-STATEFUL-CONTINUE')[0] as AssertionResult;
+    const row = rowsOf(envelope, 'D-STATELESS-CONTINUE').find((assertion) => assertion.status === 'fail') as AssertionResult;
     expect(row.status).toBe('fail');
     expect(row.httpStatus).toBe(302);
     expect(row.responseBodyBytes).toBe(64);
     expect(row.responseBodyIncomplete).toBe(true);
 
     // The channel the defect was found in: the row object is not the claim.
-    const json = blockOf(renderJson(envelope), 'D-STATEFUL-CONTINUE');
+    const json = blocksOf(renderJson(envelope), 'D-STATELESS-CONTINUE').find((block) => block.includes('"status": "fail"')) ?? '';
     expect(json).toContain('"httpStatus": 302');
     expect(json).toContain('"responseBodyBytes": 64');
     expect(json).toContain('"responseBodyIncomplete": true');
   });
 
-  it('keeps them on the stateless leg that died in its own catch', async () => {
+  it('keeps them on the non-streaming replay leg that died in its own catch', async () => {
     const gateway = await startLegs([
       { kind: 'stream', status: 200, body: firstLeg('resp_cont_1', 'call_cont_1') },
       { kind: 'stream', status: 200, body: answerStream('resp_cont_2', 'Beijing is 7 degrees.') },
@@ -339,13 +365,13 @@ describe('R1 + O-A: a continuation leg that died mid-body reports it', () => {
     const { envelope } = await runD(gateway.url, join(workDir, 'r1-stateless'));
     expect(gateway.seen.length).toBe(3);
 
-    const row = rowsOf(envelope, 'D-STATELESS-CONTINUE')[0] as AssertionResult;
+    const row = rowsOf(envelope, 'D-STATELESS-CONTINUE').find((assertion) => assertion.status === 'fail') as AssertionResult;
     expect(row.status).toBe('fail');
     expect(row.httpStatus).toBe(302);
     expect(row.responseBodyBytes).toBe(64);
     expect(row.responseBodyIncomplete).toBe(true);
 
-    const json = blockOf(renderJson(envelope), 'D-STATELESS-CONTINUE');
+    const json = blocksOf(renderJson(envelope), 'D-STATELESS-CONTINUE').find((block) => block.includes('"status": "fail"')) ?? '';
     expect(json).toContain('"httpStatus": 302');
     expect(json).toContain('"responseBodyBytes": 64');
     expect(json).toContain('"responseBodyIncomplete": true');
@@ -399,7 +425,7 @@ describe('R1 + O-A: a continuation leg that died mid-body reports it', () => {
     const gateway = await startLegs([
       { kind: 'stream', status: 200, body: firstLeg('resp_cont_1', 'call_cont_1') },
       { kind: 'cut', status: 302, declared: 500, bytes: 'y'.repeat(64) },
-      { kind: 'stream', status: 200, body: answerStream('resp_cont_2', 'Beijing is 7 degrees.') },
+      { kind: 'reply', status: 200, body: replayReply('resp_cont_2', 'Beijing is 7 degrees.') },
     ]);
 
     const { envelope } = await runD(gateway.url, join(workDir, 'r1-requests'));
@@ -407,6 +433,6 @@ describe('R1 + O-A: a continuation leg that died mid-body reports it', () => {
     // The facts are added to the rows, not to the run: the leg that was cut is
     // still one leg, and the third request still happened.
     expect(envelope.counters.requests).toBe(3);
-    expect(rowsOf(envelope, 'D-STATEFUL-CONTINUE')[0]?.status).toBe('fail');
+    expect(rowsOf(envelope, 'D-STATELESS-CONTINUE').some((assertion) => assertion.status === 'fail')).toBe(true);
   });
 });

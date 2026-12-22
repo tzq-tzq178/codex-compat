@@ -8,7 +8,7 @@ The ids are declared once, in `CHECK_REGISTRY` in `src/validators/registry.ts`. 
 those ids and never construct one inline, and `AssertionCollector.resolve` throws
 `unknown assertion id "<id>" used by scenario "<scenario>"` for anything that is not declared
 (`src/validators/assert.ts:20-24`). That is what makes this document checkable rather than
-aspirational. The registry holds 65 ids: 32 `critical` and 33 `warning`. The two tables at the end of
+aspirational. The registry holds 68 ids: 36 `critical` and 32 `warning`. The two tables at the end of
 this page are generated from the registry and pinned by `tests/docs.test.ts`, so a level change that
 this page does not reflect fails the suite.
 
@@ -130,40 +130,63 @@ exercised; no tool was executed by a model". It exists so a PASS here can never 
 
 ## Tool round trip: the `D-` group
 
-`D-...` assertions describe the two ways a client can feed a tool result back, and they are reported
-independently:
+`D-...` assertions describe how a client feeds a tool result back. In 0.2.1 the HTTP probe sends two
+**complete replay** legs — one streaming, one non-streaming — and both are graded on the wire shape
+and the answer:
 
+- `D-HTTP-STATELESS-REPLAY` (**critical**): every HTTP replay leg is a complete, ordered replay of the
+  conversation with `store: false` and no `previous_response_id` on the wire: system instructions, the
+  user turn, the assistant message, the `function_call` and the `function_call_output` with the real
+  ids this run created, plus a further user turn, in that order. The request boundary enforces this
+  for every HTTP exit (`src/http-boundary.ts`), so a hand-written fixture body cannot smuggle the
+  field onto the wire.
+- `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO` (each **warning**): one leg's answer — a 2xx, a
+  second assistant answer and a successful terminal event; and the replayed `call_id` preserved end to
+  end. Every other leg's row stays separate, so the report shows streaming and non-streaming side by
+  side.
 - `D-STATEFUL-CONTINUE` (**warning**), `D-STATEFUL-CONSUMES-TOOL-OUTPUT`,
-  `D-STATEFUL-PREVIOUS-ID-ECHOED`: the streaming `previous_response_id` style — the leg carries
-  `previous_response_id` plus the `function_call_output` on a stream, which is the shape Codex itself
-  sends. Either leg failing is a warning (P2-2): the two legs are alternative paths, so a gateway that
-  serves one of them is not declared broken, and the aggregate id below carries the critical weight.
-- `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`: the style that replays the whole `input` array.
+  `D-STATEFUL-PREVIOUS-ID-ECHOED`: the stateful `previous_response_id` shape. HTTP requests from Codex
+  never carry the field — it is stripped at the request boundary — so these three ids are recorded as
+  `skip` / `not-applicable` in the HTTP scenario; the stateful shape is the WebSocket continuation,
+  not the HTTP one.
 - `D-AT-LEAST-ONE-CONTINUATION` (**critical**): "at least one continuation style works", expected as
-  "stateful OR stateless continuation passes" (`src/validators/registry.ts:429-435`). It carries the
-  critical weight for the continuation path as a whole, so it fails only when no style works at all.
+  "stateful OR stateless continuation passes". It carries the critical weight for the continuation
+  path as a whole, so it fails only when neither HTTP replay leg works.
 - `D-NO-FALSE-GLOBAL-FAILURE`: the self-check assertion, critical, statement "A failure of one
   continuation mode is not generalised into 'all tool workflows are broken'", expected "per-mode
-  results reported separately" (`src/validators/registry.ts:436-442`).
+  results reported separately".
 
 A continuation leg that was attempted with real ids and answered with a non-2xx status is graded as a
-**rejection** of that style: `D-STATEFUL-CONTINUE` fails and carries the status in its evidence. A leg
-that could not be linked — the first leg returned no response id, or the first leg itself failed — stays
-an `unverified` skip, because a status problem in front of it is not evidence about continuation support.
-That is the same two-way split the transport gates use (`src/scenarios.ts:976-996`).
+**rejection** of that leg: `D-HTTP-STATUS` fails, and the leg's own rows stay `unverified` skips
+because a status problem in front of them is not evidence about continuation support. The two replay
+legs are alternative paths: a gateway that serves one of them keeps `D-AT-LEAST-ONE-CONTINUATION`,
+and the per-leg assertions stay `warning`s.
 
-`D-NO-FALSE-GLOBAL-FAILURE` is also listed in `SELF_CHECK_IDS` in `src/verdict.ts:73`. If it ever
+`D-NO-FALSE-GLOBAL-FAILURE` is also listed in `SELF_CHECK_IDS` in `src/verdict.ts`. If it ever
 fails, the verdict fails closed with "the checker itself reported a self-consistency failure, so no
 verdict about this endpoint can be trusted", and the failure is attributed to the tool rather than to
 the endpoint. A verdict must never be published from an inconsistent checker.
 
-The consequence for a gateway that supports only one style: it loses one of the two continuation
-groups, but keeps `D-AT-LEAST-ONE-CONTINUATION` and, because the two styles are reported separately,
-keeps `D-NO-FALSE-GLOBAL-FAILURE` as well. The levels follow from that — `critical` is reserved for
-`D-AT-LEAST-ONE-CONTINUATION` (both styles failed), `D-NO-FALSE-GLOBAL-FAILURE`, and the
-reach-the-dialect ids; each style's own assertions are `warning`s, so one unsupported style is
-reported inside its own mode instead of ending the verdict. `tests/verdict.test.ts` pins all three
-cases — only stateful passes, only stateless passes, both fail — to exactly that behaviour.
+The critical weight sits on the replay contract itself (`D-HTTP-STATELESS-REPLAY`), the aggregate
+(`D-AT-LEAST-ONE-CONTINUATION`), the self-check, and the reach-the-dialect ids; each leg's own
+answer assertions are `warning`s, so one unsupported style is reported inside its own mode instead of
+ending the verdict.
+
+### WebSocket continuation matrix (not exercised by this tool)
+
+The stateful `previous_response_id` shape belongs to Codex's WebSocket continuation, which this HTTP
+probe does not open. The matrix the `D-STATEFUL-*` ids guard is:
+
+| Case | `previous_response_id` on the wire |
+| --- | --- |
+| first request of a session | not sent |
+| later request on the same session | sent, with the incremental items of that session |
+| another session, or an id from another conversation | never reused — ids do not cross sessions |
+| custom provider | off by default (`supports_websockets` defaults to false) |
+
+Because none of these cases is a plain HTTP request, the three stateful ids are recorded as
+`skip` / `not-applicable` in scenario d, and the HTTP boundary strips any non-null
+`previous_response_id` before a request leaves the process.
 
 ## "We could not even reach the dialect"
 
@@ -228,7 +251,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 
 ## Registry
 
-`critical` (32):
+`critical` (36):
 
 | Id | Expected | Fix |
 | --- | --- | --- |
@@ -236,18 +259,21 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `A-JSON-ENVELOPE` | JSON object with id/object/status | `F-CHAT-COMPLETIONS-ONLY` |
 | `A-OUTPUT-ITEM-TYPE` | `output[0].type` is a known Responses item type | `F-ITEM-TYPES-REWRITTEN` |
 | `A-TEXT-CONTENT-TYPE` | `content[0].type === "output_text"` | `F-ITEM-TYPES-REWRITTEN` |
+| `A-USAGE-OBJECT-SHAPE` | usage is an object, input_tokens/output_tokens/total_tokens are numbers, details are objects or absent | - |
 | `B-CONTENT-TYPE` | `content-type: text/event-stream` | `F-SSE-BUFFERED` |
 | `B-CREATED-EVENT-MISSING` | `response.created` observed somewhere in the stream | `F-CHAT-COMPLETIONS-ONLY` |
 | `B-AT-LEAST-ONE-OUTPUT-ITEM` | `response.output_item.added` observed | `F-OUTPUT-ITEM-DROPPED` |
 | `B-TERMINAL-SUCCESS` | `response.completed` after at least one output item | `F-TERMINAL-EVENT-MISSING` |
 | `B-DELTA-ASSEMBLY` | delta assembly equals the final output text | `F-SSE-BUFFERED` |
+| `B-OUTPUT-ITEM-DONE` | added → (deltas) → done exactly once → no later deltas → completed last | `F-OUTPUT-ITEM-DROPPED` |
 | `B-MULTI-BYTE-UTF8` | no U+FFFD replacement characters | `F-SSE-BUFFERED` |
 | `B-TERMINAL-FAILED-SHAPE` | failed terminal detected with an error payload | `F-FAILED-TREATED-AS-SUCCESS` |
 | `B-TERMINAL-INCOMPLETE-SHAPE` | incomplete terminal detected | `F-FAILED-TREATED-AS-SUCCESS` |
 | `B-ERROR-EVENT-SHAPE` | error event detected | `F-FAILED-TREATED-AS-SUCCESS` |
 | `B-TRUNCATED-STREAM` | missing terminal classified as failure | `F-TERMINAL-EVENT-MISSING` |
 | `B-EMPTY-STREAM` | empty stream classified as failure | `F-TERMINAL-EVENT-MISSING` |
-| `C-FUNCTION-CALL-ITEM` | output item of type `function_call` | `F-TOOL-PARSER-DISABLED` |
+| `B-TERMINAL-RESPONSE-ID` | terminal event response.id is a non-empty string | `F-TERMINAL-EVENT-MISSING` |
+| `C-FUNCTION-CALL-ITEM` | output_item.done item of type function_call, status completed, name/call_id/arguments present; not an output_text message | `F-TOOL-PARSER-DISABLED` |
 | `C-TOOL-NAME` | name equals the tool forced by the fixture | `F-TOOL-PARSER-DISABLED` |
 | `C-CALL-ID-PRESENT` | non-empty `call_id` string | `F-CALL-ID-LOST` |
 | `C-ARGUMENTS-JSON` | `JSON.parse(arguments)` succeeds | `F-ARGUMENTS-NOT-ASSEMBLED` |
@@ -256,20 +282,21 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `C-INVALID-JSON-ARGS` | JSON parse error surfaced | `F-ARGUMENTS-NOT-ASSEMBLED` |
 | `C-MISSING-TOOL-NAME` | detected as protocol failure | `F-TOOL-PARSER-DISABLED` |
 | `C-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
-| `D-AT-LEAST-ONE-CONTINUATION` | stateful or stateless continuation passes | - |
+| `D-AT-LEAST-ONE-CONTINUATION` | at least one HTTP replay leg works | - |
 | `D-NO-FALSE-GLOBAL-FAILURE` | per-mode results reported separately | - |
 | `D-TERMINAL-STATE` | the stream ends in `response.completed` | `F-FAILED-TREATED-AS-SUCCESS` |
+| `D-HTTP-STATELESS-REPLAY` | store:false, previous_response_id absent, instructions before input, user → assistant → function_call → function_call_output → user, real ids | `F-PREVIOUS-RESPONSE-ID-UNAVAILABLE` |
 | `E-ERROR-NOT-LEAKING-SECRETS` | no key material in the error body | `F-ERROR-LEAKS-KEY` |
 | `B-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `C-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `D-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 | `E-HTTP-STATUS` | the scenario can send its request | `F-ENDPOINT-BASE-URL` |
 
-`warning` (33):
+`warning` (32):
 
 | Id | Expected |
 | --- | --- |
-| `D-STATEFUL-CONTINUE` | 2xx on the streaming continuation leg, and a second assistant answer |
+| `D-STATEFUL-CONTINUE` | 2xx on a stateful streaming continuation, and a second assistant answer |
 | `A-RESPONSE-FIELDS` | `model` and `created_at` present |
 | `A-TEXT-NONTRAILING-WHITESPACE-OK` | at least one non-whitespace character |
 | `A-EMPTY-OUTPUT` | empty output produces a warning, not a critical failure |
@@ -286,7 +313,6 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `B-UNKNOWN-EVENT-TOLERATED` | unknown event types do not break the stream |
 | `B-SEQ-INDEX-MONOTONIC` | monotonic `sequence_number` |
 | `B-EVENT-NAME-FIELD` | every data frame carries an `event:` field |
-| `B-OUTPUT-ITEM-DONE` | every added output item is also closed with `output_item.done` |
 | `B-TERMINAL-CONFLICT` | exactly one terminal event, not two different endings |
 | `C-MULTI-TOOL` | two `function_call` items with distinct `call_id`s |
 | `C-PROTOCOL-VS-EXECUTION` | report states that tool execution was not performed |

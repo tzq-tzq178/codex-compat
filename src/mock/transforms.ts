@@ -231,36 +231,31 @@ export function applyHttpFailure(_config: MockConfig): MockConfig {
 }
 
 /**
- * fail-streaming-continuation: the stateful continuation path is refused.
+ * fail-streaming-continuation: the streamed replay of a tool round trip is refused.
  *
- * The first leg streams a tool call normally, and the continuation that carries
- * `previous_response_id` plus the `function_call_output` — the same stream shape
- * Codex sends — comes back `400`. This is the third-party gateway shape seen in
- * the field: streaming first turn fine, streaming continuation refused, while
- * the stateless replay still works. 0.1.4 recorded that as an unverified skip.
+ * The first leg streams a tool call normally, and the continuation — the whole
+ * ordered input replayed over HTTP with `store:false` and no
+ * `previous_response_id` — comes back `400`. That is the gateway shape seen in
+ * the field: the first turn streams fine, the streamed continuation is refused,
+ * while the non-streaming replay still works. Only the streaming leg is broken;
+ * the first leg and the non-streaming replay stay well-formed.
  */
 export function applyStreamingContinuationRefusal(config: MockConfig): MockConfig {
-  /*
-   * The mock applies a failure mode to every trace it serves, so the transform
-   * itself has to recognise the continuation: its terminal envelope is the only
-   * body in the fixture set that echoes previous_response_id.
-   */
   if (config.kind !== 'ok' || !config.contentType.startsWith('text/event-stream')) return config;
-  if (!config.body.includes('"previous_response_id"')) return config;
   return {
     kind: 'fail',
     status: 400,
     contentType: 'application/json; charset=utf-8',
     body: JSON.stringify({
       error: {
-        message: 'previous_response_id is not supported for streaming continuation requests',
+        message: 'streaming continuation of a tool call is not supported by this gateway',
         type: 'invalid_request_error',
-        param: 'previous_response_id',
-        code: 'unsupported_stateful_continuation',
+        param: 'stream',
+        code: 'unsupported_streaming_continuation',
       },
     }),
     splitDelayMs: 0,
-    note: 'injected defect: the streaming continuation (previous_response_id + function_call_output on a stream) is refused with 400; the first leg and the stateless replay stay well-formed',
+    note: 'injected defect: the streamed HTTP replay of a tool round trip is refused with 400; the first leg and the non-streaming replay stay well-formed',
   };
 }
 
@@ -270,7 +265,7 @@ export const FAIL_MODE_TARGETS: Record<string, Array<{ scenario: string; trace: 
   'fail-bad-stream': [{ scenario: 'b', trace: 'b1-stream-text-full-events' }],
   'fail-no-tools': [{ scenario: 'c', trace: 'c1-single-tool-call' }],
   'fail-http': [{ scenario: 'a', trace: 'a1-non-stream-text' }],
-  'fail-streaming-continuation': [{ scenario: 'd', trace: 'd1-stateful-continuation' }],
+  'fail-streaming-continuation': [{ scenario: 'd', trace: 'd1-streaming-replay' }],
 };
 
 /**

@@ -126,7 +126,7 @@ exercised exactly as it would be against a live stream.
 
 `src/validators/schemas.ts` parses the non-streaming envelope and the stream event payloads;
 `src/validators/state.ts` is the event state machine (delta assembly, output items, replacement
-characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 60
+characters, terminal classification, ordering anomalies); `src/validators/registry.ts` holds all 68
 assertion ids with their level, statement, expected value and optional fix id; and
 `src/validators/assert.ts` collects outcomes per scenario.
 
@@ -142,22 +142,30 @@ rather than by pattern-matching a human-readable string (`src/validators/assert.
 | a `Non-streaming text` | does a plain Responses call return the documented envelope and a text item | `a1-non-stream-text` | 1 |
 | b `Streaming text` | does streaming arrive as SSE and assemble across chunk boundaries | `b1-stream-text-full-events` | 1 |
 | c `Tool call` | does a forced tool call produce a well-formed `function_call` item | `c1-single-tool-call` | 1 |
-| d `Tool round trip` | do both continuation styles work: a **streaming** `previous_response_id` leg and a stateless replay | `d0-first-leg-tool-call`, `d1-stateful-continuation`, `d2-stateless-continuation` | 3 |
+| d `Tool round trip` | do both HTTP continuation replay legs work: a **streaming** replay and a plain JSON replay of the full ordered transcript | `d0-first-leg-tool-call`, `d1-streaming-replay`, `d2-nonstream-replay` | 3 |
 | e `Error shapes` | is a deliberately invalid request rejected in a parseable way | `e1-bad-request` | 1 |
 
 That is 7 planned requests against a default ceiling of 8, one request of headroom
 (`src/security/limits.ts:24-34`). The arithmetic is deliberate: a, b, c and e cost one request each, and
-d costs three because it is three genuinely different requests (first leg, stateful continuation,
-stateless continuation), not one request inspected three ways. The extended traces are not replayed live
+d costs three because it is three genuinely different requests (first leg, streaming replay,
+non-streaming replay), not one request inspected three ways. The extended traces are not replayed live
 because a healthy endpoint cannot be asked to lose a `call_id` or truncate a stream, so testing those
 over the wire would test the mock rather than the endpoint.
 
-The stateful leg is sent as a **stream**: it carries `previous_response_id` plus the `function_call_output`
-on a `text/event-stream` request, which is the shape Codex itself uses for a tool round trip. A leg that
-was attempted with real ids and answered with a non-2xx status is graded as a **rejection** of that style
-(`D-STATEFUL-CONTINUE` is critical, so a 400 there ends the run at `NOT-READY` and a passing stateless
-replay cannot average it away). A leg that could not be linked to a real first leg stays an `unverified`
-skip, because a status problem in front of it is not evidence about continuation support.
+Both continuation legs are **stateless** HTTP replay legs: `store: false`, no `previous_response_id`, and the
+full ordered transcript — system instructions, the first user turn, the assistant reply, the `function_call`,
+the `function_call_output`, and a further user turn — with the real ids the first leg created. The streaming
+leg is sent as a `text/event-stream` request, the non-streaming leg as a plain JSON body; each is graded by
+`D-HTTP-STATELESS-REPLAY` and must answer 2xx. A leg answered with a non-2xx status fails `D-HTTP-STATUS`
+(critical), so a 400 there ends the run at `NOT-READY` and a passing second replay cannot average it away.
+Because the HTTP boundary strips any non-null `previous_response_id` and forces `store: false` on every
+outgoing request, the three stateful continuation ids (`D-STATEFUL-*`) are reported as `not-applicable`
+on this scenario: that shape belongs to WebSocket continuation, not to these HTTP requests. The WebSocket
+state matrix those ids document is: the first request of a session does not send `previous_response_id`;
+only a later request on the same session sends it, with the incremental items; an id never crosses to
+another session; and a custom provider defaults to `supports_websockets: false`. A leg that
+could not be linked to a real first leg stays an `unverified` skip, because a status problem in front of it
+is not evidence about continuation support.
 
 A budget stop is detected from the reason a scenario was skipped, not from its status, and is reported
 as a gap in coverage rather than as a defect (`src/cli.ts:277-281`, `src/scenarios.ts:166`).
