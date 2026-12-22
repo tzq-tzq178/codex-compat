@@ -884,7 +884,7 @@ ${technicalFold(view)}
     note.textContent = entry.note;
     const header = document.querySelector(".header");
     if (header !== null) header.insertAdjacentElement("afterend", note);
-    document.title = `D03 \xB7 ${entry.label} \xB7 ${view.verdict.levelLabel}`;
+    document.title = `${entry.label} \xB7 ${view.verdict.levelLabel}`;
   }
   var bundle = readBundle();
   function requestedSample() {

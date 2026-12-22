@@ -91,7 +91,9 @@ function renderSample(bundle: SampleBundle, key: string): void {
   const header = document.querySelector('.header');
   if (header !== null) header.insertAdjacentElement('afterend', note);
 
-  document.title = `D03 · ${entry.label} · ${view.verdict.levelLabel}`;
+  // The tab title is user-facing chrome: the internal page code belongs in the technical
+  // fold, so the title names the sample and the verdict instead of the page's file name.
+  document.title = `${entry.label} · ${view.verdict.levelLabel}`;
 }
 
 const bundle = readBundle();
