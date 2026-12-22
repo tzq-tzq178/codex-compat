@@ -42,7 +42,7 @@
     "CODE_OF_CONDUCT.md"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && npm run build:gui && npm run build:gui-server",
     "dev": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -55,6 +55,7 @@
     "check:placeholders": "node scripts/check-placeholders.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "build:gui": "node scripts/build-gui.mjs",
+    "build:gui-server": "node scripts/build-gui-server.mjs",
     "snapshot:projects": "node scripts/project-snapshot.mjs",
     "gui": "tsx scripts/gui-run.mjs",
     "examples": "node scripts/make-examples.mjs",

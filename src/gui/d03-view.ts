@@ -322,8 +322,13 @@ export function buildD03ViewFromReport(input: unknown): D03View {
     seenIds.set(id, seen);
     if (seen > 1) duplicateIds.add(id);
   }
-  for (const id of duplicateIds) {
-    warnings.push(`检查项 ${id} 在同一份报告里出现多行：本页按行计数并逐行标注，另记去重后的检查项条数。`);
+  /* One sentence for the whole set: the reading note is about counting rows, and naming each id
+   * here would put assertion ids back into the half of the page a person reads first. The ids stay
+   * visible in the table rows and their evidence folds. */
+  if (duplicateIds.size > 0) {
+    warnings.push(
+      `有 ${duplicateIds.size} 个检查项在同一份报告里出现了多行：本页按行计数并逐行标注，另记去重后的检查项条数。`,
+    );
   }
 
   const schemaVersion = asString(report.schemaVersion);
@@ -503,7 +508,6 @@ export function buildD03ViewFromReport(input: unknown): D03View {
     failureLayer: asString(v.failureLayer),
     mock,
     warned: warned ?? 0,
-    warnIds: failures.filter((failure) => failure.status === 'warn').map((failure) => failure.id),
     failureFacts,
     fixes,
     notTested,
@@ -583,7 +587,6 @@ interface ConclusionInput {
   failureLayer: string | null;
   mock: boolean;
   warned: number;
-  warnIds: string[];
   failureFacts: FailureFact[];
   fixes: D03View['fixes'];
   notTested: string[];
@@ -646,7 +649,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   let firstOperationalReason: string | null = null;
   for (const fact of input.failureFacts) {
     if (connectionRun || fact.layer === 'connection') {
-      operational.push(`连接层（${fact.id}）：请求没有到达端点，这一行不是协议兼容性结论。`);
+      operational.push('连接层：请求没有到达端点，这一行不是协议兼容性结论。');
       continue;
     }
     const reason = fact.httpStatus === null ? null : operationalReason(fact.httpStatus);
@@ -657,11 +660,11 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
         fact.httpStatus === '404'
           ? '先换模型并查一次 /v1/models，再考虑地址'
           : '这是端点或账号的状态，不是协议不兼容';
-      operational.push(`${fact.httpStatus} ${reason}（${fact.id}）：${advice}。`);
+      operational.push(`${fact.httpStatus} ${reason}：${advice}。`);
       continue;
     }
     protocol.push(
-      `协议层（${fact.id}）：${
+      `协议层：${
         fact.httpStatus === null ? '端点没有给出可用的 HTTP 状态' : `HTTP ${fact.httpStatus}`
       }，响应不符合 Responses 协议的形状。`,
     );
@@ -713,7 +716,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
             input.levelText
           } 只覆盖已经跑到的那部分。`;
   } else if (kind === 'usable') {
-    why = `协议方言在这次运行里保持一致：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上（等级只看报告自带的 verdict.level，本页不重算）。`;
+    why = `协议方言在这次运行里保持一致：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上（等级只看报告自带的判定字段，本页不重算）。`;
   } else {
     why = `判定是 ${input.levelText}：依据全部来自报告自己记录的失败行，不是本页的推测。`;
   }
@@ -739,9 +742,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
 
   const warning =
     kind !== 'unusable' && input.warned > 0
-      ? `顶层结论之外还有 ${input.warned} 条警告级断言没有通过（${input.warnIds.slice(0, 3).join('、')}${
-          input.warnIds.length > 3 ? ' 等' : ''
-        }）：只看顶层结论不等于全绿。`
+      ? `顶层结论之外还有 ${input.warned} 条警告级断言没有通过：只看顶层结论不等于全绿，明细见下面「失败与注意事项」里带「注意」的条目。`
       : null;
 
   let notMeasured: string[] = [];

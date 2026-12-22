@@ -882,7 +882,7 @@ async function scenarioC(traces: FixtureScenario[], context: ScenarioContext, de
 
   // Scope statement, not a measurement: kept as a warning so a PASS here can
   // never be read as "a tool was executed".
-  collector.warn('C-PROTOCOL-VS-EXECUTION', 'the tool-call wire format was exercised; no tool was executed by a model', 'a PASS means the protocol is correct, not that tools run end to end');
+  collector.warn('C-PROTOCOL-VS-EXECUTION', 'the tool-call wire format was exercised; no tool was executed by a model', '这条通过的断言只覆盖工具调用的线格式，不代表模型真的执行了工具');
   return finish('c', definition.title, collector, started, context, modes);
 }
 

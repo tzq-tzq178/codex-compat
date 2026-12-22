@@ -1,69 +1,108 @@
 /*
- * GUI design tokens — stage 1 carries the initial set; later stages reuse it.
+ * GUI design tokens — one token set, no page code in common.
  *
  * WHY a token file at all: the frozen construction work-order requires both products
  * (codex-compat and rec2sop) to share one visual language while keeping their
  * business pages separate. Sharing the visual language without sharing business state
  * starts with exactly this: one token set, no page code in common.
  *
+ * This set was re-tuned by the "UI polish" work-order: system font stack, a restrained
+ * palette, a 4px spacing grid and 6–12px radii, and no gradient / neon / large shadow.
+ * The token NAMES are unchanged — every page stylesheet keeps working, only the values
+ * moved.
+ *
  * Accessibility rules baked into the palette (the frozen review forbids colour as the
  * only signal): every status colour is paired with a text label and a glyph in the
  * component layer, and every foreground/background pair below clears WCAG AA for body
- * text at the sizes the page uses.
+ * text at the sizes the page uses. That is why each status has two values: `--color-X`
+ * is the text-safe variant used for words (the system palette green/orange/red are fill
+ * colours and only reach ~2:1 on their own soft background), and `--color-X-fill` is the
+ * exact system value used for dots, left borders and other non-text marks.
  */
 
 :root {
-  /* Spacing scale: 4px base, used (almost) everywhere. */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  /* Spacing scale: 4px base, used everywhere. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
 
-  --radius-sm: 4px;
+  --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
 
-  --font-sans: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  /* System stack first: the page should look like the OS the operator is on, not like a
+     web app wearing a costume. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas,
+    "Liberation Mono", monospace;
 
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.5rem;
+  /* Three sizes carry the page: 28 title, 14 body, 13 auxiliary. */
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 28px;
+  --leading: 1.6;
+
+  /* One column, centered, three widths only.
+     `--page-width` is the default for pages that are read top-down (results, workspace,
+     documents); 520px is the first-flow column, where there is exactly one thing to do;
+     `--measure` caps prose inside a wider column so rows of text stay readable. */
+  --page-width: 640px;
+  --page-width-flow: 520px;
+  --measure: 560px;
 
   /* Neutral surfaces: a light theme is the default because these pages are read on
      office machines and printed into acceptance records. */
-  --color-bg: #f5f6f8;
+  --color-bg: #f5f5f7;
   --color-surface: #ffffff;
-  --color-surface-alt: #fafbfc;
-  --color-border: #d5d9e0;
-  --color-border-strong: #b4bac4;
-  --color-text: #1c2024;
-  --color-text-muted: #5b6472;
-  --color-text-faint: #6b7280;
+  --color-surface-alt: #fafafc;
+  --color-border: #d2d2d7;
+  --color-border-strong: #c6c6cb;
+  --color-text: #1d1d1f;
+  --color-text-muted: #6e6e73;
+  --color-text-faint: #86868b;
 
-  --color-accent: #1d4ed8;
-  --color-accent-soft: #e8edfb;
+  --color-accent: #007aff;
+  --color-accent-strong: #0062cc;
+  --color-accent-soft: #eaf3ff;
 
-  /* Status colours, AA-contrast text on their soft backgrounds. */
-  --color-pass: #15803d;
-  --color-pass-soft: #e7f5ec;
-  --color-warn: #b45309;
-  --color-warn-soft: #fdf0dc;
-  --color-fail: #b91c1c;
-  --color-fail-soft: #fdeaea;
-  --color-skip: #475569;
-  --color-skip-soft: #eef1f5;
-  /* Deliberately distinct from --color-skip: "not applicable" and "not tested" must
-     not look like the same kind of gap. */
-  --color-not-tested: #6d28d9;
-  --color-not-tested-soft: #f0eafd;
+  /* Status colours. Text-safe word colours on the left, exact system fills on the right. */
+  --color-pass: #1b8a3e;
+  --color-pass-fill: #34c759;
+  --color-pass-soft: #e9f9ee;
+  --color-warn: #b25000;
+  --color-warn-fill: #ff9500;
+  --color-warn-soft: #fff4e5;
+  --color-fail: #d70015;
+  --color-fail-fill: #ff3b30;
+  --color-fail-soft: #ffeceb;
+  --color-skip: #6e6e73;
+  --color-skip-fill: #8e8e93;
+  --color-skip-soft: #f2f2f7;
+  /* "Not measured" is an absence, not an alarm: it stays in the neutral family so it can
+     never be mistaken for the red of a protocol failure. */
+  --color-not-tested: #6e6e73;
+  --color-not-tested-fill: #8e8e93;
+  --color-not-tested-soft: #f2f2f7;
 
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08);
+  /* Shadows stay barely there: separation comes from whitespace and hairlines. */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.06);
 
-  --focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.35);
+  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.35);
+  /* Transitions: short, and springy only where a control answers a press. */
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --transition-fast: 120ms var(--ease-out);
+  --transition-base: 180ms var(--ease-out);
+  /* A light blur is allowed on fixed layers only (the sticky table header). Blurring
+     scrolling content costs frames on office machines and buys nothing. */
+  --blur-fixed: saturate(180%) blur(12px);
 }

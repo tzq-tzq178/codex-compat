@@ -52,7 +52,7 @@ function headerBlock(view: D03View, withSamplePicker: boolean): string {
 `
     : '';
   return `<header class="header">
-  <h1>codex-compat 检测结果（D03）</h1>
+  <h1>codex-compat 检测结果</h1>
   <span class="meta">${meta}</span>
 ${picker}</header>`;
 }
@@ -78,6 +78,8 @@ function verdictTitle(view: D03View): string {
 }
 
 function questionsBlock(view: D03View): string {
+  // The four answers stay first-screen material; only their provenance lines move into the
+  // technical fold (they name report fields, which is internal vocabulary).
   return `<section class="q-grid">
 ${view.questions
   .map(
@@ -86,10 +88,21 @@ ${view.questions
     <span class="q-question">${esc(q.question)}</span>
     <div class="q-answer">${esc(q.answer)}</div>
     ${q.boundary === null ? '' : `<div class="q-boundary">${esc(q.boundary)}</div>`}
-    <span class="q-source">来源：${esc(q.source)}</span>
   </div>`,
   )
   .join('\n')}
+</section>`;
+}
+
+/** Where each of the four answers was read from — inside the fold, with the page codes. */
+function sourcesBlock(view: D03View): string {
+  return `<section>
+  <h3>四个答案的字段来源</h3>
+  <ul class="list">
+${view.questions
+  .map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ''} 来源：${esc(q.source)}</li>`)
+  .join('\n')}
+  </ul>
 </section>`;
 }
 
@@ -224,7 +237,29 @@ ${c.notMeasured.map((item) => `      <li>${esc(item)}</li>`).join('\n')}
     </ul>
   </details>
 `;
-  return `<section class="panel conclusion ${c.kind}">
+  // Four tones for the one judgement a reader takes away. This is layout, not judgement:
+  // `kind` is decided in the view model, and the tone only says how much of the page's colour
+  // budget the class deserves — green (usable), orange (usable with a caveat, or unusable for
+  // a reason on the endpoint/account side), red (the dialect itself is incompatible), grey
+  // (nothing was measured). The words carry the same distinction, so the tone is never alone.
+  const tone =
+    c.kind === 'not-measured'
+      ? 'tone-skip'
+      : c.kind === 'unusable'
+        ? c.protocol.length === 0
+          ? 'tone-warn'
+          : 'tone-fail'
+        : c.warning !== null || c.operational.length > 0
+          ? 'tone-warn'
+          : 'tone-pass';
+  const toneWord: Record<typeof tone, string> = {
+    'tone-pass': '能用',
+    'tone-warn': c.kind === 'usable' ? '能用，但有保留' : '不能用：原因在端点或账号侧',
+    'tone-fail': '不能用：协议层不兼容',
+    'tone-skip': '没测出来',
+  };
+  return `<section class="panel conclusion ${c.kind} ${tone}">
+  <span class="conclusion-tone">${esc(toneWord[tone])}</span>
   <h2 class="conclusion-headline">${esc(c.headline)}</h2>
   <p class="note">${esc(c.why)}</p>
   <p class="note">${esc(c.next)}</p>
@@ -233,6 +268,25 @@ ${warning}${group('operational', '运营性问题（端点和账号的状态，�
     '协议层不兼容',
     c.protocol,
   )}${notMeasured}</section>`;
+}
+
+/**
+ * The folded technical half. Everything the operator does not need to read first — page codes,
+ * report field paths, ladder codes, the four status tokens, check ids — lives here, so the
+ * screen above it speaks plain Chinese.
+ */
+function technicalFold(view: D03View): string {
+  return `<details class="panel technical">
+  <summary>技术详情 · 报告字段原样</summary>
+  <p class="note">这一段是给复查用的：界面上的结论来自这里列出的字段，本页不重算、不改写。页面代号（验收记录里用这些名字）：D03 结果页 · D01 首次流程 · D02 执行 · R01 工作区 · R06 导出。</p>
+${verdictTitle(view)}
+${sourcesBlock(view)}
+${ceilingsBlock(view)}
+${countsBlock(view)}
+${unverifiedBlock(view)}
+${scenariosBlock(view)}
+${countersBlock(view)}
+</details>`;
 }
 
 /**
@@ -286,18 +340,20 @@ ${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join('\n')}
 </section>`;
 }
 
-function failureBlock(failure: D03Failure): string {
+function failureBlock(failure: D03Failure, ordinal: number): string {
   const status = statusDisplay(failure.status);
   const unknown = (value: string, prefix: string): boolean => value.startsWith(prefix);
   const part = (label: string, value: string, unknownFlag: boolean): string =>
     `      <div class="part${unknownFlag ? ' unknown' : ''}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
   // §2.2: three parts a reader can act on, with the technical detail folded behind 查看证据.
+  // The polish work-order moved the scenario / assertion identifiers into that fold as well:
+  // the card itself speaks plain Chinese and the fold is what a reader quotes back.
   const happened = `预期 ${failure.expected}；实际 ${failure.actual}`;
   const happenedUnknown = unknown(failure.expected, MISSING_TEXT) && unknown(failure.actual, MISSING_TEXT);
   return `  <article class="failure ${status.tone}">
     <div class="head">
       <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
-      <strong>${esc(failure.scenario)} / ${esc(failure.id)}</strong>
+      <strong>第 ${ordinal} 项</strong>
     </div>
     <div class="parts">
 ${part('发生了什么', happened, happenedUnknown)}
@@ -306,9 +362,10 @@ ${part('下一步做什么', failure.remediation, unknown(failure.remediation, '
     </div>
     <details class="evidence">
       <summary>查看证据</summary>
+      <div class="part"><span class="k">场景</span>${esc(failure.scenario)}</div>
+      <div class="part"><span class="k">检查项</span>${esc(failure.id)}</div>
       <div class="part"><span class="k">等级</span>${esc(failure.level)}</div>
       <div class="part"><span class="k">处置条目</span>${esc(failure.impact)}</div>
-      <div class="part"><span class="k">检查项</span>${esc(failure.id)}</div>
     </details>
   </article>`;
 }
@@ -322,7 +379,7 @@ function failuresBlock(view: D03View): string {
   }
   return `<section class="panel">
   <h3>失败与注意事项（${view.failures.length} 条）</h3>
-${view.failures.map(failureBlock).join('\n')}
+${view.failures.map((failure, index) => failureBlock(failure, index + 1)).join('\n')}
   <p class="note">"原因未确定 / 影响未提供 / 复现建议未提供"表示报告里没有可以核对的依据，本页不把推测写成事实。</p>
 </section>`;
 }
@@ -439,17 +496,12 @@ export function renderD03Page(
 ${bannerFor(view)}
 ${conclusionBlock(view)}
 ${codexConfigBlock(view, manifest?.codexConfig ?? null, manifest?.codexConfigReason ?? null)}
-${verdictTitle(view)}
 ${questionsBlock(view)}
-${ceilingsBlock(view)}
-${countsBlock(view)}
-${notTestedBlock(view)}
-${unverifiedBlock(view)}
 ${failuresBlock(view)}
-${scenariosBlock(view)}
 ${fixesBlock(view)}
-${countersBlock(view)}
+${notTestedBlock(view)}
 ${warningsBlock(view)}
+${technicalFold(view)}
 <footer class="footer">
   <p>本页只呈现报告里已有的字段：不重算判定、不推断原因、不把缺失值写成 0 或默认值。字段与来源对照见 <code>docs/gui-d03-field-map.md</code>。</p>
   <p>端点为报告原文（已在报告生成阶段脱敏）；本页不解析 DNS，也不改写报告内容。</p>

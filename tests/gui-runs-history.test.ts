@@ -120,7 +120,7 @@ describe('the workspace list read from disk', () => {
     expect(status).toBe(200);
     expect(body).toContain(FRESH);
     expect(body).toContain('重连查看这次运行');
-    expect(body).toContain('工作区（R01）');
+    expect(body).toContain('<h2>工作区</h2>');
     expect(body).toContain('本页不启动、不重跑任何检测');
   });
 

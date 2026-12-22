@@ -195,7 +195,7 @@ ${view.file.qualityDisclaimer === null ? '' : `    <p class="note">质量口径�
 <body>
 <div class="page">
   <header class="header">
-    <h2>文档编辑器（R04）</h2>
+    <h2>文档编辑器</h2>
     <p class="source-line">${esc(view.banner)}</p>
   </header>
 ${refusal}
@@ -216,7 +216,7 @@ ${body}
     <p class="note">${esc(view.boundaryNote)}</p>
   </section>
   <div class="action-bar">
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
     <span class="hint">撤销栈与重做栈只覆盖本页载入后的操作；重绑定证据会让质量结果失效并要求重新核验。</span>
   </div>
 </div>

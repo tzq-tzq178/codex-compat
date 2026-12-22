@@ -99,8 +99,10 @@
       seenIds.set(id, seen);
       if (seen > 1) duplicateIds.add(id);
     }
-    for (const id of duplicateIds) {
-      warnings.push(`\u68C0\u67E5\u9879 ${id} \u5728\u540C\u4E00\u4EFD\u62A5\u544A\u91CC\u51FA\u73B0\u591A\u884C\uFF1A\u672C\u9875\u6309\u884C\u8BA1\u6570\u5E76\u9010\u884C\u6807\u6CE8\uFF0C\u53E6\u8BB0\u53BB\u91CD\u540E\u7684\u68C0\u67E5\u9879\u6761\u6570\u3002`);
+    if (duplicateIds.size > 0) {
+      warnings.push(
+        `\u6709 ${duplicateIds.size} \u4E2A\u68C0\u67E5\u9879\u5728\u540C\u4E00\u4EFD\u62A5\u544A\u91CC\u51FA\u73B0\u4E86\u591A\u884C\uFF1A\u672C\u9875\u6309\u884C\u8BA1\u6570\u5E76\u9010\u884C\u6807\u6CE8\uFF0C\u53E6\u8BB0\u53BB\u91CD\u540E\u7684\u68C0\u67E5\u9879\u6761\u6570\u3002`
+      );
     }
     const schemaVersion = asString(report.schemaVersion);
     if (schemaVersion !== null && schemaVersion !== REPORT_SCHEMA_VERSION) {
@@ -158,15 +160,21 @@
         action: text(fx.action),
         confidence: text(fx.confidence),
         triggeredBy: asArray(fx.triggeredBy).map((item) => text(item)),
-        appliesTo: asArray(fx.appliesTo).map((item) => text(item))
+        appliesTo: asArray(fx.appliesTo).map((item) => text(item)),
+        /** `connection` / `protocol`, or null when the report predates the field. */
+        layer: asString(fx.layer)
       };
     });
     const fixById = new Map(fixes.map((fx) => [fx.id, fx]));
+    const failureFacts = [];
     const failures = sortRows(rows.filter((row) => row.status === "fail" || row.status === "warn")).map(
       (row) => {
         const detail = toDetailRow(row, duplicateIds);
         const fixId = asString(row.fixId);
         const fix = fixId === null ? void 0 : fixById.get(fixId);
+        if (detail.status === "fail") {
+          failureFacts.push({ id: detail.id, httpStatus: asString(row.httpStatus), layer: fix?.layer ?? null });
+        }
         return {
           scenario: detail.scenario,
           id: detail.id,
@@ -235,6 +243,19 @@
     if (Object.keys(countersBlock2).length === 0) warningsExtra.push('counters \u6574\u5757\u7F3A\u5931\uFF1A\u8BF7\u6C42\u8BA1\u6570\u663E\u793A"\u672A\u63D0\u4F9B"\uFF0C\u4E0D\u663E\u793A 0\u3002');
     if (schemaVersion === null) warningsExtra.push("schemaVersion \u7F3A\u5931\uFF1A\u65E0\u6CD5\u6838\u5BF9\u62A5\u544A\u5B57\u6BB5\u53E3\u5F84\u3002");
     if (asString(report.generatedAt) === null) warningsExtra.push("generatedAt \u7F3A\u5931\u3002");
+    const conclusion = buildConclusion({
+      level: verdictLevel,
+      levelText,
+      incomplete,
+      scope: scopeRaw,
+      failureLayer: asString(v.failureLayer),
+      mock,
+      warned: warned ?? 0,
+      failureFacts,
+      fixes,
+      notTested,
+      completenessNote
+    });
     return {
       ok: true,
       error: null,
@@ -261,6 +282,8 @@
         cliVerified: field(cliVerified, "verdict.cliVerified"),
         cliLevel: field(cliLevel, "verdict.cliLevel")
       },
+      /** §2 of the segment order: the three-class conclusion, above every other panel. */
+      conclusion,
       ceilings,
       counts: {
         passed,
@@ -293,6 +316,102 @@
         skippedScenarios: field(asNumber(countersBlock2.skippedScenarios), "counters.skippedScenarios")
       }
     };
+  }
+  var OPERATIONAL_BY_STATUS = {
+    "401": "\u7AEF\u70B9\u62D2\u7EDD\u4E86\u8FD9\u4EFD\u51ED\u636E",
+    "402": "\u7AEF\u70B9\u62A5\u544A\u4F59\u989D\u4E0D\u8DB3",
+    "403": "\u7AEF\u70B9\u62A5\u544A\u6CA1\u6709\u989D\u5EA6\u6216\u6743\u9650",
+    "404": "\u7AEF\u70B9\u6CA1\u6709\u8FD9\u4E2A\u6A21\u578B\u6216\u8DEF\u5F84",
+    "429": "\u7AEF\u70B9\u9650\u6D41"
+  };
+  function operationalReason(status) {
+    const named = OPERATIONAL_BY_STATUS[status];
+    if (named !== void 0) return named;
+    const code = Number(status);
+    if (Number.isFinite(code) && code >= 500) return "\u7AEF\u70B9\u6216\u5B83\u7684\u4E0A\u6E38\u6545\u969C";
+    return null;
+  }
+  function operationalNext(status) {
+    const named = {
+      "401": "\u786E\u8BA4\u8FD9\u4EFD Key \u6709\u6548\u3001\u6CA1\u6709\u8FC7\u671F\u6216\u88AB\u64A4\u9500\uFF0C\u7136\u540E\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002",
+      "402": "\u5148\u5145\u503C\u6216\u6362\u4E00\u4E2A\u6709\u4F59\u989D\u7684\u8D26\u53F7\uFF0C\u518D\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002",
+      "403": "\u786E\u8BA4\u8D26\u53F7\u6709\u989D\u5EA6\u4E0E\u6743\u9650\uFF0C\u518D\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002",
+      "404": "\u5148\u6362\u6A21\u578B\u5E76\u67E5\u4E00\u6B21 /v1/models\uFF0C\u518D\u51B3\u5B9A\u5730\u5740\u8981\u4E0D\u8981\u6539\u3002",
+      "429": "\u7B49\u9650\u6D41\u7A97\u53E3\u8FC7\u53BB\u6216\u51CF\u5C11\u8BF7\u6C42\u91CF\uFF0C\u518D\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002"
+    };
+    const hit = named[status];
+    if (hit !== void 0) return hit;
+    const code = Number(status);
+    if (Number.isFinite(code) && code >= 500) return "\u7AEF\u70B9\u6216\u5B83\u7684\u4E0A\u6E38\u6B63\u5728\u6545\u969C\uFF0C\u7A0D\u540E\u91CD\u8DD1\u4E00\u6B21\uFF1B\u5730\u5740\u4E0D\u7528\u6539\u3002";
+    return null;
+  }
+  function buildConclusion(input) {
+    const rank = ladderIndex(input.level);
+    const scopeUnfinished = input.scope !== null && input.scope !== "complete";
+    const unfinished = input.incomplete === true || scopeUnfinished;
+    const kind = rank === null ? "not-measured" : unfinished ? "not-measured" : rank >= 1 ? "usable" : "unusable";
+    const operational = [];
+    const protocol = [];
+    const connectionRun = input.failureLayer === "connection";
+    let firstOperationalStatus = null;
+    let firstOperationalReason = null;
+    for (const fact of input.failureFacts) {
+      if (connectionRun || fact.layer === "connection") {
+        operational.push("\u8FDE\u63A5\u5C42\uFF1A\u8BF7\u6C42\u6CA1\u6709\u5230\u8FBE\u7AEF\u70B9\uFF0C\u8FD9\u4E00\u884C\u4E0D\u662F\u534F\u8BAE\u517C\u5BB9\u6027\u7ED3\u8BBA\u3002");
+        continue;
+      }
+      const reason = fact.httpStatus === null ? null : operationalReason(fact.httpStatus);
+      if (reason !== null) {
+        firstOperationalStatus ??= fact.httpStatus;
+        firstOperationalReason ??= reason;
+        const advice = fact.httpStatus === "404" ? "\u5148\u6362\u6A21\u578B\u5E76\u67E5\u4E00\u6B21 /v1/models\uFF0C\u518D\u8003\u8651\u5730\u5740" : "\u8FD9\u662F\u7AEF\u70B9\u6216\u8D26\u53F7\u7684\u72B6\u6001\uFF0C\u4E0D\u662F\u534F\u8BAE\u4E0D\u517C\u5BB9";
+        operational.push(`${fact.httpStatus} ${reason}\uFF1A${advice}\u3002`);
+        continue;
+      }
+      protocol.push(
+        `\u534F\u8BAE\u5C42\uFF1A${fact.httpStatus === null ? "\u7AEF\u70B9\u6CA1\u6709\u7ED9\u51FA\u53EF\u7528\u7684 HTTP \u72B6\u6001" : `HTTP ${fact.httpStatus}`}\uFF0C\u54CD\u5E94\u4E0D\u7B26\u5408 Responses \u534F\u8BAE\u7684\u5F62\u72B6\u3002`
+      );
+    }
+    const modelRow = input.failureFacts.find((fact) => fact.httpStatus === "404");
+    let next;
+    if (kind === "usable") {
+      next = input.mock ? "\u4E0B\u4E00\u6B65\uFF1A\u8FD9\u53EA\u662F\u4E00\u6B21\u6F14\u793A\u8FD0\u884C\uFF1B\u63A5\u5165\u771F\u5B9E\u7AEF\u70B9\u624D\u80FD\u5F97\u5230\u771F\u5B9E\u5224\u5B9A\u3002" : "\u4E0B\u4E00\u6B65\uFF1A\u7528\u8FD9\u4E2A\u7AEF\u70B9\u8DD1\u4E00\u6B21\u771F\u5B9E Codex CLI \u4F1A\u8BDD\uFF0C\u624D\u6709\u53EF\u80FD\u5230 CODEX-SMOKE-TESTED \u53CA\u4EE5\u4E0A\u3002";
+    } else if (kind === "unusable") {
+      const firstFix = input.fixes[0];
+      const operationalAdvice = protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
+      if (modelRow !== void 0) next = `\u4E0B\u4E00\u6B65\uFF1A\u5148\u6362\u6A21\u578B\uFF0C\u5E76\u67E5\u4E00\u6B21 /v1/models \u518D\u51B3\u5B9A\u5730\u5740\uFF08${modelRow.id}\uFF09\u3002`;
+      else if (operationalAdvice !== null) next = `\u4E0B\u4E00\u6B65\uFF1A${operationalAdvice}`;
+      else if (firstFix === void 0) next = "\u4E0B\u4E00\u6B65\uFF1A\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5904\u7F6E\u6761\u76EE\uFF1B\u6309\u4E0A\u9762\u7B2C\u4E00\u6761\u5931\u8D25\u7684\u8BC1\u636E\u81EA\u67E5\u3002";
+      else next = `\u4E0B\u4E00\u6B65\uFF1A${firstFix.action}`;
+    } else {
+      const operationalLead = protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
+      const finishFirst = "\u5148\u628A\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\u7684\u90E8\u5206\u8DD1\u5B8C\uFF0C\u518D\u4E0B\u7ED3\u8BBA\u3002";
+      next = operationalLead === null ? `\u4E0B\u4E00\u6B65\uFF1A${finishFirst}` : `\u4E0B\u4E00\u6B65\uFF1A${operationalLead}\uFF08\u8FD9\u6B21\u6CA1\u6D4B\u5B8C\uFF1A${finishFirst}\uFF09`;
+    }
+    let why;
+    if (kind === "not-measured") {
+      why = rank === null ? "\u62A5\u544A\u91CC\u6CA1\u6709 verdict.level\uFF1A\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u5F97\u51FA\u5224\u5B9A\u3002" : `\u8FD9\u6B21\u8FD0\u884C\u6CA1\u8DD1\u5B8C\uFF08${input.completenessNote ?? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5B8C\u6574\u6027\u8BF4\u660E"}\uFF09\uFF0C${input.levelText} \u53EA\u8986\u76D6\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
+    } else if (kind === "usable") {
+      why = `\u534F\u8BAE\u65B9\u8A00\u5728\u8FD9\u6B21\u8FD0\u884C\u91CC\u4FDD\u6301\u4E00\u81F4\uFF1A${input.levelText} \u8FBE\u5230 RESPONSES-COMPATIBLE \u53CA\u4EE5\u4E0A\uFF08\u7B49\u7EA7\u53EA\u770B\u62A5\u544A\u81EA\u5E26\u7684\u5224\u5B9A\u5B57\u6BB5\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\uFF09\u3002`;
+    } else {
+      why = `\u5224\u5B9A\u662F ${input.levelText}\uFF1A\u4F9D\u636E\u5168\u90E8\u6765\u81EA\u62A5\u544A\u81EA\u5DF1\u8BB0\u5F55\u7684\u5931\u8D25\u884C\uFF0C\u4E0D\u662F\u672C\u9875\u7684\u63A8\u6D4B\u3002`;
+    }
+    let headline;
+    const demoTag = input.mock ? "\uFF08\u6A21\u62DF\uFF09" : "";
+    if (kind === "usable") {
+      headline = `\u80FD\u7528${demoTag}\uFF1A${input.levelText} \u8FBE\u5230 RESPONSES-COMPATIBLE \u53CA\u4EE5\u4E0A\uFF0C\u800C\u4E14\u8FD9\u6B21\u8FD0\u884C\u662F\u5B8C\u6574\u7684\u3002`;
+    } else if (kind === "unusable") {
+      headline = `\u4E0D\u80FD\u7528${demoTag}\uFF1A\u5224\u5B9A\u662F ${input.levelText}\uFF0C\u4E0B\u9762\u662F\u62A5\u544A\u8BB0\u5F55\u7684\u539F\u56E0\u3002`;
+    } else {
+      const operationalCause = unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null ? `${firstOperationalStatus} ${firstOperationalReason}` : null;
+      headline = operationalCause !== null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u7AEF\u70B9\u5DF2\u7ECF\u7ED9\u51FA\u539F\u56E0\uFF08${operationalCause}\uFF09\uFF0C\u5269\u4E0B\u7684\u573A\u666F\u6CA1\u6D4B\u5B8C\u2014\u2014${input.levelText} \u53EA\u8986\u76D6\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002` : rank === null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u62A5\u544A\u91CC\u6CA1\u6709\u5224\u5B9A\u3002` : `\u6CA1\u6D4B\u51FA\u6765\uFF08\u6CA1\u6D4B\u5B8C\uFF09${demoTag}\uFF1A${input.levelText} \u53EA\u662F\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
+    }
+    const warning = kind !== "unusable" && input.warned > 0 ? `\u9876\u5C42\u7ED3\u8BBA\u4E4B\u5916\u8FD8\u6709 ${input.warned} \u6761\u8B66\u544A\u7EA7\u65AD\u8A00\u6CA1\u6709\u901A\u8FC7\uFF1A\u53EA\u770B\u9876\u5C42\u7ED3\u8BBA\u4E0D\u7B49\u4E8E\u5168\u7EFF\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u91CC\u5E26\u300C\u6CE8\u610F\u300D\u7684\u6761\u76EE\u3002` : null;
+    let notMeasured = [];
+    if (unfinished) {
+      notMeasured = input.notTested.length > 0 ? input.notTested : ["\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08scope.notTested \u4E3A\u7A7A\u6216\u7F3A\u5931\uFF09\u3002"];
+    }
+    return { kind, headline, why, next, operational, protocol, warning, notMeasured, demo: input.mock };
   }
   function countStatus(rows, status) {
     if (rows.length === 0) return null;
@@ -398,7 +517,7 @@
   </label>
 ` : "";
     return `<header class="header">
-  <h1>codex-compat \u68C0\u6D4B\u7ED3\u679C\uFF08D03\uFF09</h1>
+  <h1>codex-compat \u68C0\u6D4B\u7ED3\u679C</h1>
   <span class="meta">${meta}</span>
 ${picker}</header>`;
   }
@@ -425,9 +544,16 @@ ${view.questions.map(
     <span class="q-question">${esc(q.question)}</span>
     <div class="q-answer">${esc(q.answer)}</div>
     ${q.boundary === null ? "" : `<div class="q-boundary">${esc(q.boundary)}</div>`}
-    <span class="q-source">\u6765\u6E90\uFF1A${esc(q.source)}</span>
   </div>`
     ).join("\n")}
+</section>`;
+  }
+  function sourcesBlock(view) {
+    return `<section>
+  <h3>\u56DB\u4E2A\u7B54\u6848\u7684\u5B57\u6BB5\u6765\u6E90</h3>
+  <ul class="list">
+${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u6765\u6E90\uFF1A${esc(q.source)}</li>`).join("\n")}
+  </ul>
 </section>`;
   }
   function ceilingsBlock(view) {
@@ -515,22 +641,113 @@ ${rows.map((row) => {
   ${table}
 </section>`;
   }
-  function failureBlock(failure) {
+  function conclusionBlock(view) {
+    if (view.error !== null) return "";
+    const c = view.conclusion;
+    const group = (tone2, title, items) => items.length === 0 ? "" : `  <div class="conclusion-group ${tone2}">
+    <h4>${esc(title)}</h4>
+    <ul>
+${items.map((item) => `      <li>${esc(item)}</li>`).join("\n")}
+    </ul>
+  </div>`;
+    const warning = c.warning === null ? "" : `  <p class="warning-line">\u26A0 ${esc(c.warning)}</p>
+`;
+    const notMeasured = c.notMeasured.length === 0 ? "" : `  <details class="not-measured">
+    <summary>\u6CA1\u6D4B\u5230\u7684\u90E8\u5206\uFF08${c.notMeasured.length} \u9879\uFF09</summary>
+    <ul>
+${c.notMeasured.map((item) => `      <li>${esc(item)}</li>`).join("\n")}
+    </ul>
+  </details>
+`;
+    const tone = c.kind === "not-measured" ? "tone-skip" : c.kind === "unusable" ? c.protocol.length === 0 ? "tone-warn" : "tone-fail" : c.warning !== null || c.operational.length > 0 ? "tone-warn" : "tone-pass";
+    const toneWord = {
+      "tone-pass": "\u80FD\u7528",
+      "tone-warn": c.kind === "usable" ? "\u80FD\u7528\uFF0C\u4F46\u6709\u4FDD\u7559" : "\u4E0D\u80FD\u7528\uFF1A\u539F\u56E0\u5728\u7AEF\u70B9\u6216\u8D26\u53F7\u4FA7",
+      "tone-fail": "\u4E0D\u80FD\u7528\uFF1A\u534F\u8BAE\u5C42\u4E0D\u517C\u5BB9",
+      "tone-skip": "\u6CA1\u6D4B\u51FA\u6765"
+    };
+    return `<section class="panel conclusion ${c.kind} ${tone}">
+  <span class="conclusion-tone">${esc(toneWord[tone])}</span>
+  <h2 class="conclusion-headline">${esc(c.headline)}</h2>
+  <p class="note">${esc(c.why)}</p>
+  <p class="note">${esc(c.next)}</p>
+${warning}${group("operational", "\u8FD0\u8425\u6027\u95EE\u9898\uFF08\u7AEF\u70B9\u548C\u8D26\u53F7\u7684\u72B6\u6001\uFF0C\u4E0D\u662F\u534F\u8BAE\u4E0D\u517C\u5BB9\uFF09", c.operational)}${group(
+      "protocol",
+      "\u534F\u8BAE\u5C42\u4E0D\u517C\u5BB9",
+      c.protocol
+    )}${notMeasured}</section>`;
+  }
+  function technicalFold(view) {
+    return `<details class="panel technical">
+  <summary>\u6280\u672F\u8BE6\u60C5 \xB7 \u62A5\u544A\u5B57\u6BB5\u539F\u6837</summary>
+  <p class="note">\u8FD9\u4E00\u6BB5\u662F\u7ED9\u590D\u67E5\u7528\u7684\uFF1A\u754C\u9762\u4E0A\u7684\u7ED3\u8BBA\u6765\u81EA\u8FD9\u91CC\u5217\u51FA\u7684\u5B57\u6BB5\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\u3001\u4E0D\u6539\u5199\u3002\u9875\u9762\u4EE3\u53F7\uFF08\u9A8C\u6536\u8BB0\u5F55\u91CC\u7528\u8FD9\u4E9B\u540D\u5B57\uFF09\uFF1AD03 \u7ED3\u679C\u9875 \xB7 D01 \u9996\u6B21\u6D41\u7A0B \xB7 D02 \u6267\u884C \xB7 R01 \u5DE5\u4F5C\u533A \xB7 R06 \u5BFC\u51FA\u3002</p>
+${verdictTitle(view)}
+${sourcesBlock(view)}
+${ceilingsBlock(view)}
+${countsBlock(view)}
+${unverifiedBlock(view)}
+${scenariosBlock(view)}
+${countersBlock(view)}
+</details>`;
+  }
+  function codexConfigBlock(view, snippet, reason = null) {
+    if (view.mock) {
+      return `<section class="panel config-handover demo">
+  <h3>Codex \u914D\u7F6E</h3>
+  <p class="note">\u8FD9\u6B21\u662F\u79BB\u7EBF\u6F14\u793A\uFF08DEMO\uFF09\uFF1A\u7AEF\u70B9\u662F\u4E00\u4E2A\u672C\u5730\u6869\uFF0C\u6CA1\u6709\u53EF\u4EE5\u5199\u8FDB Codex \u914D\u7F6E\u7684\u771F\u5B9E\u5730\u5740\u3002</p>
+</section>`;
+    }
+    if (view.conclusion.kind !== "usable") {
+      return `<section class="panel config-handover blocked">
+  <h3>Codex \u914D\u7F6E</h3>
+  <p class="note">\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u5230\u300C\u80FD\u7528\u300D\uFF0C\u6240\u4EE5\u6CA1\u6709\u914D\u7F6E\u53EF\u4EE5\u4EA4\u7ED9 Codex\uFF1A\u5148\u6309\u4E0A\u9762\u7684\u5931\u8D25\u9879\u628A\u7AEF\u70B9\u4FEE\u597D\uFF0C\u518D\u8DD1\u4E00\u6B21\u3002</p>
+  <p class="note">\u6362\u7AD9\u63A8\u8350\uFF1A\u672C\u7248\u4E0D\u63D0\u4F9B\uFF08\u63A8\u8350\u7CFB\u7EDF\u4E0D\u5728\u672C\u6BB5\u8303\u56F4\u5185\uFF09\u3002</p>
+</section>`;
+    }
+    if (snippet === null) {
+      const why = reason === "redacted" ? "\u8FD9\u6B21\u8FD0\u884C\u662F\u4ECE\u78C1\u76D8\u8BFB\u51FA\u6765\u7684\u8BB0\u5F55\uFF0C\u8BB0\u5F55\u91CC\u7684\u5730\u5740\u5DF2\u7ECF\u6309\u8131\u654F\u89C4\u5219\u6539\u5199\uFF0C\u6240\u4EE5\u6CA1\u6709\u751F\u6210\u914D\u7F6E\uFF1A\u7528\u539F\u6765\u7684\u5730\u5740\u91CD\u8DD1\u4E00\u6B21\u5C31\u80FD\u62FF\u5230\u3002" : "\u8FD9\u6B21\u8FD0\u884C\u7684\u5730\u5740\u65E0\u6CD5\u89E3\u6790\u6210 base_url\uFF0C\u6240\u4EE5\u6CA1\u6709\u751F\u6210\u914D\u7F6E\uFF1B\u786E\u8BA4\u5730\u5740\u540E\u91CD\u8DD1\u4E00\u6B21\u5373\u53EF\u3002";
+      return `<section class="panel config-handover blocked">
+  <h3>Codex \u914D\u7F6E</h3>
+  <p class="note">${why}</p>
+  <p class="note">\u6362\u7AD9\u63A8\u8350\uFF1A\u672C\u7248\u4E0D\u63D0\u4F9B\uFF08\u63A8\u8350\u7CFB\u7EDF\u4E0D\u5728\u672C\u6BB5\u8303\u56F4\u5185\uFF09\u3002</p>
+</section>`;
+    }
+    return `<section class="panel config-handover">
+  <h3>Codex \u914D\u7F6E</h3>
+  <p class="note">\u628A\u4E0B\u9762\u8FD9\u6BB5\u7C98\u8FDB Codex \u7684\u914D\u7F6E\u6587\u4EF6\u3002\u7247\u6BB5\u91CC\u6CA1\u6709 Key \u672C\u8EAB\uFF0C\u53EA\u6709\u4E00\u4E2A\u73AF\u5883\u53D8\u91CF\u540D\u3002</p>
+  <div class="snippet">
+    <pre id="codex-config">${esc(snippet.toml)}</pre>
+    <button type="button" class="copy" onclick="navigator.clipboard.writeText(document.getElementById('codex-config').textContent)">\u590D\u5236\u914D\u7F6E</button>
+  </div>
+  <ol class="placement">
+${snippet.placement.map((step) => `    <li>${esc(step)}</li>`).join("\n")}
+  </ol>
+  <p class="note assumption">${esc(snippet.assumption)}</p>
+</section>`;
+  }
+  function failureBlock(failure, ordinal) {
     const status = statusDisplay(failure.status);
-    const part = (label, value, unknown) => `      <div class="part${unknown ? " unknown" : ""}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
+    const unknown = (value, prefix) => value.startsWith(prefix);
+    const part = (label, value, unknownFlag) => `      <div class="part${unknownFlag ? " unknown" : ""}"><span class="k">${esc(label)}</span>${esc(value)}</div>`;
+    const happened = `\u9884\u671F ${failure.expected}\uFF1B\u5B9E\u9645 ${failure.actual}`;
+    const happenedUnknown = unknown(failure.expected, MISSING_TEXT2) && unknown(failure.actual, MISSING_TEXT2);
     return `  <article class="failure ${status.tone}">
     <div class="head">
       <span class="status-pill ${status.tone}">${status.glyph} ${esc(status.text)}</span>
-      <strong>${esc(failure.scenario)} / ${esc(failure.id)}</strong>
-      <span class="badge">${esc(failure.level)}</span>
+      <strong>\u7B2C ${ordinal} \u9879</strong>
     </div>
     <div class="parts">
-${part("\u9884\u671F", failure.expected, failure.expected === MISSING_TEXT2)}
-${part("\u5B9E\u9645", failure.actual, failure.actual === MISSING_TEXT2)}
-${part("\u539F\u56E0", failure.cause, failure.cause.startsWith("\u539F\u56E0\u672A\u786E\u5B9A"))}
-${part("\u5F71\u54CD", failure.impact, failure.impact.startsWith("\u5F71\u54CD\u672A\u63D0\u4F9B"))}
-${part("\u590D\u73B0\u5EFA\u8BAE", failure.remediation, failure.remediation.startsWith("\u590D\u73B0\u5EFA\u8BAE\u672A\u63D0\u4F9B"))}
+${part("\u53D1\u751F\u4E86\u4EC0\u4E48", happened, happenedUnknown)}
+${part("\u4E3A\u4EC0\u4E48", failure.cause, unknown(failure.cause, "\u539F\u56E0\u672A\u786E\u5B9A"))}
+${part("\u4E0B\u4E00\u6B65\u505A\u4EC0\u4E48", failure.remediation, unknown(failure.remediation, "\u590D\u73B0\u5EFA\u8BAE\u672A\u63D0\u4F9B"))}
     </div>
+    <details class="evidence">
+      <summary>\u67E5\u770B\u8BC1\u636E</summary>
+      <div class="part"><span class="k">\u573A\u666F</span>${esc(failure.scenario)}</div>
+      <div class="part"><span class="k">\u68C0\u67E5\u9879</span>${esc(failure.id)}</div>
+      <div class="part"><span class="k">\u7B49\u7EA7</span>${esc(failure.level)}</div>
+      <div class="part"><span class="k">\u5904\u7F6E\u6761\u76EE</span>${esc(failure.impact)}</div>
+    </details>
   </article>`;
   }
   function failuresBlock(view) {
@@ -542,7 +759,7 @@ ${part("\u590D\u73B0\u5EFA\u8BAE", failure.remediation, failure.remediation.star
     }
     return `<section class="panel">
   <h3>\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\uFF08${view.failures.length} \u6761\uFF09</h3>
-${view.failures.map(failureBlock).join("\n")}
+${view.failures.map((failure, index) => failureBlock(failure, index + 1)).join("\n")}
   <p class="note">"\u539F\u56E0\u672A\u786E\u5B9A / \u5F71\u54CD\u672A\u63D0\u4F9B / \u590D\u73B0\u5EFA\u8BAE\u672A\u63D0\u4F9B"\u8868\u793A\u62A5\u544A\u91CC\u6CA1\u6709\u53EF\u4EE5\u6838\u5BF9\u7684\u4F9D\u636E\uFF0C\u672C\u9875\u4E0D\u628A\u63A8\u6D4B\u5199\u6210\u4E8B\u5B9E\u3002</p>
 </section>`;
   }
@@ -626,17 +843,14 @@ ${view.warnings.map((warning) => `    <li>${esc(warning)}</li>`).join("\n")}
     )}</code></p>`;
     return `${headerBlock(view, manifest?.samples !== void 0)}
 ${bannerFor(view)}
-${verdictTitle(view)}
+${conclusionBlock(view)}
+${codexConfigBlock(view, manifest?.codexConfig ?? null, manifest?.codexConfigReason ?? null)}
 ${questionsBlock(view)}
-${ceilingsBlock(view)}
-${countsBlock(view)}
-${notTestedBlock(view)}
-${unverifiedBlock(view)}
 ${failuresBlock(view)}
-${scenariosBlock(view)}
 ${fixesBlock(view)}
-${countersBlock(view)}
+${notTestedBlock(view)}
 ${warningsBlock(view)}
+${technicalFold(view)}
 <footer class="footer">
   <p>\u672C\u9875\u53EA\u5448\u73B0\u62A5\u544A\u91CC\u5DF2\u6709\u7684\u5B57\u6BB5\uFF1A\u4E0D\u91CD\u7B97\u5224\u5B9A\u3001\u4E0D\u63A8\u65AD\u539F\u56E0\u3001\u4E0D\u628A\u7F3A\u5931\u503C\u5199\u6210 0 \u6216\u9ED8\u8BA4\u503C\u3002\u5B57\u6BB5\u4E0E\u6765\u6E90\u5BF9\u7167\u89C1 <code>docs/gui-d03-field-map.md</code>\u3002</p>
   <p>\u7AEF\u70B9\u4E3A\u62A5\u544A\u539F\u6587\uFF08\u5DF2\u5728\u62A5\u544A\u751F\u6210\u9636\u6BB5\u8131\u654F\uFF09\uFF1B\u672C\u9875\u4E0D\u89E3\u6790 DNS\uFF0C\u4E5F\u4E0D\u6539\u5199\u62A5\u544A\u5185\u5BB9\u3002</p>

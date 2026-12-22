@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Regression for the redaction bypass (review work order T2).
  *
  * Snippets and capture URLs were always redacted inside the runner, but the text
@@ -192,15 +192,27 @@ describe('report redaction choke point', () => {
 });
 
 describe('check against an unresolvable canary endpoint', () => {
-  it('leaks the canary host into none of the four formats', async () => {
+  /*
+   * Both spellings matter, and only the ported one finds the hole. `URL.host` keeps the port and
+   * `URL.hostname` does not, while a transport failure names the host the second way
+   * (`getaddrinfo ENOTFOUND <host>`) — so a redactor that registers only `host` masks every URL
+   * around the error and still writes the operator's hostname into `actual` and `skippedReason`.
+   * The portless case stays in the table because it is the shape every earlier report was written
+   * from, and it must keep working.
+   */
+  it.each([
+    ['without a port', ''],
+    ['with a port', ':8443'],
+  ])('leaks the canary host into none of the four formats (%s)', async (_label, port) => {
     const canary = `codex-compat-canary-${randomUUID().slice(0, 8)}.invalid`;
+    const endpointHost = `${canary}${port}`;
     const dir = mkdtempSync(join(tmpdir(), 'codex-compat-canary-'));
     try {
       process.env.CODEX_COMPAT_LIVE_KEY = 'sentinel-not-a-real-key';
       const run = await runCliCapturing([
         'check',
         '--base-url',
-        `http://${canary}`,
+        `http://${endpointHost}`,
         '--api-key-env',
         'CODEX_COMPAT_LIVE_KEY',
         '--allow-remote',
@@ -234,10 +246,14 @@ describe('check against an unresolvable canary endpoint', () => {
       }
 
       // The report still has to be worth reading: the verdict and the endpoint
-      // shape survive the mask.
+      // shape survive the mask. One host, two spellings, two stable tokens — the
+      // URL keeps the port, the transport error cannot. Both are asserted, because
+      // masking only the ported spelling is exactly the failure this catches.
       expect(run.stdout).toContain('NOT-READY');
-      expect(run.stdout).toContain(maskedHost(canary));
+      expect(run.stdout).toContain(maskedHost(endpointHost));
+      expect(artifacts[3]?.[1]).toContain(maskedHost(endpointHost));
       expect(artifacts[3]?.[1]).toContain(maskedHost(canary));
+      if (port !== '') expect(maskedHost(endpointHost)).not.toBe(maskedHost(canary));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -24,6 +24,12 @@ const REQUIRED = [
   ['dist/cli.js', 'the bin the package advertises'],
   ['dist/index.js', 'the library entry `exports` promises'],
   ['dist/index.d.ts', 'the types `exports` promises'],
+  ['dist/gui/server.js', 'the GUI server `codex-compat gui` starts'],
+  ['dist/gui/assets/css/tokens.css', 'the stylesheet the server inlines at startup'],
+  ['dist/gui/assets/css/components.css', 'the component stylesheet'],
+  ['dist/gui/assets/css/forms.css', 'the form stylesheet'],
+  ['dist/gui/assets/d03/index.html', 'the static result page served at /d03'],
+  ['dist/gui/assets/r06/fixtures/export-evidence.json', 'the export page fixture'],
   ['fixtures/manifest.json', 'the fixture manifest the scenarios load'],
   ['package.json', 'the metadata npm publishes'],
   ['README.md', 'the English page npx users land on'],
@@ -43,6 +49,20 @@ const FORBIDDEN = [
   'coverage/',
   '.github/',
   'node_modules/',
+];
+
+/**
+ * The GUI ships as a bundled server plus assets, and a bundle is exactly where a machine
+ * path or a test key hides: it inlines whatever the build read. Both are checked on the
+ * bytes that would be uploaded, not on the sources they came from.
+ */
+const FORBIDDEN_IN_GUI = [
+  [/[A-Za-z]:\\Users\\/, 'a Windows user path'],
+  [/\/Users\/[A-Za-z0-9._-]+\//, 'a macOS user path'],
+  [/\bhome\/[A-Za-z0-9._-]+\/(?!\.)/, 'a Linux home path'],
+  [/\bsk-[A-Za-z0-9_-]{16,}/, 'something shaped like an API key'],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/, 'something shaped like a GitHub token'],
+  [/BEGIN [A-Z ]*PRIVATE KEY/, 'a private key'],
 ];
 
 /** How many `docs/*.md` pages the release checklist promises. */
@@ -98,6 +118,31 @@ if (invokedDirectly) {
   const docs = paths.filter((path) => path.startsWith('docs/') && path.endsWith('.md'));
   if (docs.length < MIN_DOCS) {
     problems.push(`ships ${docs.length} docs/*.md page(s), expected at least ${MIN_DOCS}`);
+  }
+
+  // The GUI runtime has to be usable from the tarball alone: the server bundle must not
+  // import a devDependency, and it must not carry a path or a key from this machine.
+  const guiFiles = paths.filter((path) => path.startsWith('dist/gui/'));
+  if (guiFiles.length === 0) {
+    problems.push('ships no dist/gui/ file — `codex-compat gui` would have nothing to start');
+  }
+  for (const path of guiFiles) {
+    if (!/\.(js|css|json|html)$/.test(path)) continue;
+    let text = '';
+    try {
+      text = readFileSync(join(root, path), 'utf8');
+    } catch (error) {
+      problems.push(`cannot read ${path} to scan it: ${error.message}`);
+      continue;
+    }
+    for (const [pattern, what] of FORBIDDEN_IN_GUI) {
+      if (pattern.test(text)) problems.push(`${path} contains ${what}`);
+    }
+    if (/(?:from|require\s*\()\s*["']tsx["']/.test(text) && path.endsWith('server.js')) {
+      // The dev loader may only appear in the CLI's checkout fallback, never as an import
+      // in the bundle the package runs: `tsx` is a devDependency and `npx` installs none.
+      problems.push(`${path} imports tsx — the packaged server must not need the dev loader`);
+    }
   }
 
   const binPath = source.bin ? Object.values(source.bin)[0]?.replace(/^\.\//, '') : undefined;

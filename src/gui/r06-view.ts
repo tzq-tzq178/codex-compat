@@ -206,7 +206,7 @@ export function buildR06View(input: {
       },
     privacyDependencyNote:
       input.privacyDependencyNote ??
-      '「确认与发送范围绑定」在本版无法确立：R02/R03 是静态边界，没有真实发送发生。即使它成立，也不等于「实际发送内容与声明一致」——两项都确立之前，隐私链路不得被判为通过。',
+      '「确认与发送范围绑定」在本版无法确立：导入确认与处理恢复这两页是静态边界，没有真实发送发生。即使它成立，也不等于「实际发送内容与声明一致」——两项都确立之前，隐私链路不得被判为通过。',
     notDelivered: input.notDelivered ?? [],
     failures: (input.failures ?? []).map((entry) => ({
       key: entry.key,

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T23:07:58.117Z",
+  "generatedAt": "2026-12-22T02:05:42.034Z",
   "generator": "scripts/build-gui.mjs",
   "page": "gui/d03/index.html",
   "bundle": "gui/d03/d03.js",
@@ -9,16 +9,16 @@
       "label": "示例 · 内置假端点全部通过（mock）",
       "file": "gui/d03/samples/example-pass.report.json",
       "origin": "examples/verdicts/pass/report.json",
-      "sha256": "19657bce735276da0bdfe18bc54ffd721228da4a43b08c7f5b5d8122abaa9265",
-      "bytes": 34373
+      "sha256": "a716dba9a62a94282c7dc107b50060ada17b6053ece7fb9f0d36c365b1a868f2",
+      "bytes": 44400
     },
     {
       "key": "example-fail-no-tools",
       "label": "示例 · 工具调用缺失（mock，NOT-READY）",
       "file": "gui/d03/samples/example-fail-no-tools.report.json",
       "origin": "examples/verdicts/fail-no-tools/report.json",
-      "sha256": "aa3f57a6952b0f777848ca09eb12d23ad8f76d4226da77a58ac16c9b022ff1f7",
-      "bytes": 35879
+      "sha256": "e01a95b61035ad02e27dcb7f7b020df418e5a6be56b19dcff38c3124d934bfd5",
+      "bytes": 45935
     },
     {
       "key": "real-callbox",

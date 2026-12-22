@@ -37,7 +37,7 @@ function page(overrides: Partial<Parameters<typeof buildR01View>[0]> = {}): stri
 describe('the R01 page', () => {
   it('prints the five dimensions as five rows, with 未提供 where nothing was collected', () => {
     const html = page();
-    expect(html).toContain('项目视图（R01）');
+    expect(html).toContain('<h2>项目视图</h2>');
     for (const label of ['处理', '隐私', '核验', '文档', '导出']) {
       expect(html).toContain(label);
     }

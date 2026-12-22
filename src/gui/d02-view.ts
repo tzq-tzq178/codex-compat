@@ -198,7 +198,7 @@ export function buildD02View(snapshot: D02RunSnapshot, options: { connected?: bo
 
   const recoveryOptions = [
     { key: 'view', label: '恢复查看', available: true, note: '打开已取得的结果，不重新发出请求。' },
-    { key: 'rerun', label: '重新检测', available: true, note: '回到 D01 用同一配置重跑一次。' },
+    { key: 'rerun', label: '重新检测', available: true, note: '回到新建检测页，用同一份配置重跑一次。' },
     {
       key: 'resume',
       label: '从断点继续执行',

@@ -135,7 +135,7 @@ describe('the local execution side', { timeout: 120_000 }, () => {
 
     const page = await fetch(`${base}/run/s2t03`);
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('检测执行（D02）');
+    expect(await page.text()).toContain('检测进行中');
 
     const finished = await waitForTerminal('s2t03');
     expect(finished.state).toBe('completed');
@@ -156,7 +156,7 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     expect(reportHtml.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(reportHtml).toContain('<style>');
     expect(reportHtml).toContain('<meta charset="utf-8">');
-    expect(reportHtml).toContain('检测结果（D03）');
+    expect(reportHtml).toContain('检测结果');
     expect(reportHtml).toContain('/run/s2t03');
   });
 

@@ -73,7 +73,7 @@ describe('the D04 page keeps the frozen boundary', () => {
   it('does not announce a pass as the page title', () => {
     const html = page([entry()]);
     expect(html).not.toContain('兼容性检测通过');
-    expect(html).toContain('报告历史（D04 · 降级版）');
+    expect(html).toContain('<h2>报告历史（精简版）</h2>');
   });
 });
 

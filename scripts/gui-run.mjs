@@ -103,28 +103,53 @@ function treeSize(dir) {
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const REPO = resolve(HERE, '..');
+
+/**
+ * This file runs from two layouts, and both have to work without a flag:
+ *  - a checkout: `scripts/gui-run.mjs`, next to `src/`, `dist/` and `package.json`;
+ *  - the published package: `dist/gui/server.js`, next to `assets/` (written by
+ *    `npm run build:gui-server`), with no `src/` in the tarball at all.
+ * So the package root is the first ancestor that carries a package.json, and the asset
+ * directory is used whenever the build wrote one.
+ */
+function firstAncestorWithManifest(start) {
+  for (const candidate of [resolve(start, '..'), resolve(start, '..', '..'), process.cwd()]) {
+    if (existsSync(join(candidate, 'package.json'))) return candidate;
+  }
+  return resolve(start, '..');
+}
+
+const REPO = firstAncestorWithManifest(HERE);
+/** Writes `dist/gui/assets/**` so the published package has no runtime read of `src/`. */
+const ASSETS = existsSync(join(HERE, 'assets')) ? join(HERE, 'assets') : null;
+const CSS_DIR = ASSETS === null ? join(REPO, 'src/gui/shared') : join(ASSETS, 'css');
+const D03_PAGE_DIR = ASSETS === null ? join(REPO, 'gui/d03') : join(ASSETS, 'd03');
+const R06_EVIDENCE_FILE =
+  ASSETS === null
+    ? join(REPO, 'src/gui/r06/fixtures/export-evidence.json')
+    : join(ASSETS, 'r06/fixtures/export-evidence.json');
 
 function argValue(name, fallback) {
   const index = process.argv.indexOf(name);
   return index === -1 || index + 1 >= process.argv.length ? fallback : process.argv[index + 1];
 }
 
-const PORT = Number(argValue('--port', '0'));
+/** 4517 unless asked otherwise; `--port 0` asks the OS for a free one. */
+const PORT = Number(argValue('--port', '4517'));
 // A6: the run history root is overridable so a test suite can point it at a temporary
 // directory and then assert the workspace's own history was never touched.
 const REPORT_ROOT = process.env.GUI_REPORT_ROOT ? resolve(process.env.GUI_REPORT_ROOT) : join(REPO, 'gui-reports');
 
 /** Everything the page needs, read once at startup. */
 const CSS = [
-  join(REPO, 'src/gui/shared/tokens.css'),
-  join(REPO, 'src/gui/shared/components.css'),
-  join(REPO, 'src/gui/shared/forms.css'),
-  join(REPO, 'src/gui/shared/r01.css'),
-  join(REPO, 'src/gui/shared/r02r03.css'),
-  join(REPO, 'src/gui/shared/r04.css'),
-  join(REPO, 'src/gui/shared/d04.css'),
-  join(REPO, 'src/gui/shared/r06.css'),
+  join(CSS_DIR, 'tokens.css'),
+  join(CSS_DIR, 'components.css'),
+  join(CSS_DIR, 'forms.css'),
+  join(CSS_DIR, 'r01.css'),
+  join(CSS_DIR, 'r02r03.css'),
+  join(CSS_DIR, 'r04.css'),
+  join(CSS_DIR, 'd04.css'),
+  join(CSS_DIR, 'r06.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -546,7 +571,7 @@ function escapeHtml(value) {
  * reconnect entry — except for a record past its window, which is kept for the archive
  * and explicitly offers no way back in.
  */
-const R04_SAMPLES_DIR = join(REPO, 'src/gui/r04/samples');
+const R04_SAMPLES_DIR = ASSETS === null ? join(REPO, 'src/gui/r04/samples') : join(ASSETS, 'r04/samples');
 
 /** The sample documents the editor offers. An empty directory is reported, not hidden. */
 function r04Samples() {
@@ -663,18 +688,18 @@ ${rows}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工作区 · 已有运行 (R01)</title>
+<title>工作区 · 已有运行</title>
 <style>${CSS}</style>
 </head>
 <body>
 <div class="page">
   <header class="header">
-    <h2>工作区（R01）</h2>
+    <h2>工作区</h2>
     <p class="source-line">只读列出 ${REPORT_ROOT.replace(REPO, '.').replace(/\\/g, '/')} 下的运行记录；本页不启动、不重跑任何检测。</p>
   </header>
 ${unreadableNote}${body}
   <div class="action-bar">
-    <a class="link" href="/">回到新建检测（D01）</a>
+    <a class="link" href="/">回到新建检测</a>
     <span class="hint">刷新即重新读取磁盘；运行记录由执行侧在每次状态变化时写入。</span>
   </div>
 </div>
@@ -1192,14 +1217,14 @@ const server = createServer(async (request, response) => {
       }
       const carriesFields = ['baseUrl', 'apiKey', 'model', 'modelManual', 'mode', 'demoRun', 'consent', 'consentField'].some((key) => body.has(key));
       if (stored === undefined && !carriesFields) {
-        return send(response, 409, 'text/plain; charset=utf-8', '没有对应的预检记录：请先回到 D01 重新预检。\n');
+        return send(response, 409, 'text/plain; charset=utf-8', '没有对应的预检记录：请先回到新建检测页重新预检。\n');
       }
       const config = stored === undefined ? parsed : mergeMainFields(stored, parsed, body);
       if (typeof config.keyValue === 'string') secrets.set(config.runId, config.keyValue);
       else secrets.delete(config.runId);
       const existing = runs.get(config.runId);
       if (existing !== undefined && (existing.child !== null || existing.state === 'pending')) {
-        return send(response, 409, 'text/plain; charset=utf-8', '这次预检已经启动过，而且还在运行：请回到 D01 重新预检后再跑一次。\n');
+        return send(response, 409, 'text/plain; charset=utf-8', '这次预检已经启动过，而且还在运行：请回到新建检测页重新预检后再跑一次。\n');
       }
       const { view } = renderD01(config);
       if (!view.ready) {
@@ -1311,20 +1336,19 @@ const server = createServer(async (request, response) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>检测结果（D03） · 运行 ${escapeHtml(reportMatch[1])}</title>
+<title>检测结果 · 运行 ${escapeHtml(reportMatch[1])}</title>
 <style>${CSS}</style>
 </head>
 <body>
-<div class="page">
+<div class="page result">
   <header class="header">
-    <h2>检测结果（D03）</h2>
     <p class="source-line">运行 <code>${escapeHtml(reportMatch[1])}</code> 的报告，直接读取 <code>${escapeHtml(relativeReportPath)}</code>；本页不改写结论、不重新判定。</p>
   </header>
 ${fragment}
   <div class="action-bar">
-    <a class="link" href="/run/${escapeHtml(reportMatch[1])}">回到这次运行（D02）</a>
-    <a class="link" href="/runs">工作区（R01）</a>
-    <a class="link" href="/">新建检测（D01）</a>
+    <a class="link" href="/run/${escapeHtml(reportMatch[1])}">回到这次运行</a>
+    <a class="link" href="/runs">工作区</a>
+    <a class="link" href="/">新建检测</a>
   </div>
 </div>
 </body>
@@ -1344,7 +1368,7 @@ ${fragment}
     }
 
     if (request.method === 'GET' && (path === '/d03' || path === '/d03/')) {
-      const file = join(REPO, 'gui/d03/index.html');
+      const file = join(D03_PAGE_DIR, 'index.html');
       return existsSync(file)
         ? send(response, 200, 'text/html; charset=utf-8', readFileSync(file, 'utf8'))
         : send(response, 404, 'text/plain; charset=utf-8', '阶段1 页面尚未构建：先跑 npm run build:gui。\n');
@@ -1405,9 +1429,7 @@ ${fragment}
     }
 
     if (request.method === 'GET' && (path === '/r06' || path === '/r06/')) {
-      const fixture = JSON.parse(
-        readFileSync(join(REPO, 'src/gui/r06/fixtures/export-evidence.json'), 'utf8'),
-      );
+      const fixture = JSON.parse(readFileSync(R06_EVIDENCE_FILE, 'utf8'));
       const view = buildR06View({ ...fixture, exportRunner: r06ExportRunner() });
       return send(
         response,
@@ -1464,14 +1486,14 @@ ${fragment}
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>导出结果（R06）· codex-compat</title>
+<title>导出结果 · codex-compat</title>
 <style>${CSS}</style>
 </head>
 <body>
 <div class="page">
   <header class="header">
-    <h2>导出结果（R06）</h2>
-    <p class="source-line">三行确认（提交前在 /r06 页可见）：</p>
+    <h2>导出结果</h2>
+    <p class="source-line">三行确认（提交前在导出确认页可见）：</p>
   </header>
   <section class="panel">
     <ol class="confirm-lines">${rows.map((row) => `<li><strong>${row[0]}</strong>：${row[1]}</li>`).join('')}</ol>
@@ -1482,7 +1504,7 @@ ${fragment}
     <p class="note">sha256：${hash}</p>
     <p class="note">源 SOP 目录：导出前 ${before.files} 文件 / ${before.bytes} 字节 → 导出后 ${after.files} 文件 / ${after.bytes} 字节${before.files === after.files && before.bytes === after.bytes ? '（未改动）' : '（发生变化，请人工核对）'}</p>
     ${result.stderrText.trim() === '' ? '' : `<p class="note">CLI stderr：<span class="mono">${result.stderrText.trim().slice(0, 600)}</span></p>`}
-    <div class="action-bar"><a class="link" href="/r06">回到导出确认（R06）</a><a class="link" href="/">回到新建检测（D01）</a></div>
+    <div class="action-bar"><a class="link" href="/r06">回到导出确认</a><a class="link" href="/">回到新建检测</a></div>
   </section>
 </div>
 </body>
@@ -1614,9 +1636,46 @@ ${fragment}
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+/**
+ * M12: the port may already be taken. The documented behaviour is to keep going on a free
+ * port and say so in words — a run that silently moved ports would be worse than one that
+ * explains itself, and dying with EADDRINUSE would break "one command and a link".
+ * `GUI_PORT=` still comes first: that is the machine-readable line callers parse.
+ *
+ * Both printing guards exist because of a measured Windows behaviour: when the requested
+ * port is occupied, `listen(PORT)` reports the conflict through 'error' *and* the queued
+ * listen callback still runs, so the announcement happened twice with the same port in it
+ * (`node dist/gui/server.js --port 4599` while another process held 4599 printed the whole
+ * block twice). The port block prints once; the "moved" sentence prints once, after it.
+ */
+let requestedPort = PORT;
+let announced = false;
+let moveExplained = false;
+
+function started(movedFrom) {
   const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : PORT;
-  process.stdout.write(`GUI_PORT=${port}\n`);
-  process.stdout.write(`GUI ready: http://127.0.0.1:${port}/  (reports in ${REPORT_ROOT})\n`);
+  const port = typeof address === 'object' && address !== null ? address.port : requestedPort;
+  if (!announced) {
+    announced = true;
+    process.stdout.write(`GUI_PORT=${port}\n`);
+    process.stdout.write(`在本机浏览器打开：http://127.0.0.1:${port}/   （只绑定回环地址，按 Ctrl+C 退出）\n`);
+    process.stdout.write(`GUI ready: http://127.0.0.1:${port}/  (reports in ${REPORT_ROOT})\n`);
+  }
+  if (movedFrom !== null && !moveExplained) {
+    moveExplained = true;
+    process.stdout.write(`端口 ${movedFrom} 已被占用，本次改用 ${port}（换端口只影响这一次会话）。\n`);
+  }
+}
+
+server.on('error', (error) => {
+  if (error !== null && typeof error === 'object' && error.code === 'EADDRINUSE' && requestedPort !== 0) {
+    const taken = requestedPort;
+    requestedPort = 0;
+    server.listen(0, '127.0.0.1', () => started(taken));
+    return;
+  }
+  process.stderr.write(`GUI 无法启动：${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
 });
+
+server.listen(PORT, '127.0.0.1', () => started(null));

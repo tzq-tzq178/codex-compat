@@ -107,13 +107,13 @@ ${
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>导出（R06）· codex-compat</title>
+<title>导出与隐私签发 · codex-compat</title>
 <style>${options.css}</style>
 </head>
 <body>
 <div class="page">
   <header class="header">
-    <h2>导出与隐私签发（R06）</h2>
+    <h2>导出与隐私签发</h2>
     <p class="source-line">${esc(view.banner)}</p>
     <p class="source-line">证据来源：${esc(view.source)} · 生成时间：${esc(view.generatedAt ?? MISSING_TEXT)}</p>
   </header>
@@ -153,7 +153,7 @@ ${
   </section>`
 }
   <div class="action-bar">
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
     ${options.live === true ? '<span class="hint">本页由本地执行侧渲染；刷新即重新读取证据文件。</span>' : ''}
   </div>
 </div>

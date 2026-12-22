@@ -67,7 +67,7 @@ export function renderR02Page(view: R02View, options: WorkflowRenderOptions): st
 <body>
 <div class="page">
   <header class="header">
-    <h2>导入 · 预览 · 发送确认（R02）</h2>
+    <h2>导入 · 预览 · 发送确认</h2>
     <p class="source-line">任务 ${esc(view.taskId)} · ${esc(view.stageWord)} · 来源文件 ${esc(view.sourceFile)}</p>
     <p class="source-line">${esc(view.mockNote)}</p>
     <div class="banner unknown"><span class="glyph">静态</span><div>${esc(view.boundaryNote)}</div></div>
@@ -96,8 +96,8 @@ ${confirmForm}
   </section>
 ${defectBlock(view.defectNotes)}
   <div class="action-bar">
-    <a class="link" href="/r03">查看处理与恢复（R03）</a>
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="/r03">查看处理与恢复</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
   </div>
 </div>
 </body>
@@ -124,7 +124,7 @@ export function renderR03Page(view: R03View, options: WorkflowRenderOptions): st
 <body>
 <div class="page">
   <header class="header">
-    <h2>处理 · 失败 · 恢复（R03）</h2>
+    <h2>处理 · 失败 · 恢复</h2>
     <p class="source-line">任务 ${esc(view.taskId)} · ${esc(view.stageWord)}</p>
     <p class="source-line">${esc(view.mockNote)}</p>
     <div class="banner unknown"><span class="glyph">静态</span><div>${esc(view.boundaryNote)}</div></div>
@@ -139,14 +139,14 @@ export function renderR03Page(view: R03View, options: WorkflowRenderOptions): st
 ${failure}
   </section>
   <section class="panel">
-    <h3>与 R02 是同一份任务状态</h3>
+    <h3>与导入确认页是同一份任务状态</h3>
     <p>内容指纹：${esc(view.contentFingerprint)} · 确认${view.confirmationValid ? '有效' : '已失效'}</p>
-    <p class="note">两页引用同一任务状态：这里显示的指纹就是 R02 上确认过的那份内容的指纹；它们不同时，确认即视为失效。</p>
+    <p class="note">两页引用同一任务状态：这里显示的指纹就是导入确认页上确认过的那份内容的指纹；它们不同时，确认即视为失效。</p>
   </section>
 ${defectBlock(view.defectNotes)}
   <div class="action-bar">
-    <a class="link" href="/r02">回到导入与确认（R02）</a>
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="/r02">回到导入与确认</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
   </div>
 </div>
 </body>

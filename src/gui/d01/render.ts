@@ -126,7 +126,7 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
       : `<pre class="args">${esc(`codex-compat ${view.args.join(' ')}`)}</pre>`;
 
   const keyNote = options.keyProvided
-    ? '已收到一次 Key：值只由执行侧held在内存里交给子进程，命令预览、运行快照与报告里都没有它；要换就重新填写一次。'
+    ? '已收到一次 Key：值只由执行侧留在内存里并交给子进程，命令预览、运行快照与报告里都没有它；要换就重新填写一次。'
     : 'Key 不会出现在命令、日志或报告里：执行侧把它交给子进程的环境变量，只在进程存活期间存在。';
 
   // P0-1: the row is part of the form from the first paint — the browser reveals it the moment a
@@ -176,10 +176,10 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>codex-compat · 检测（D01）</title>
+<title>codex-compat · 检测</title>
 <style>${options.css}</style>
 </head>
-<body class="page">
+<body class="page flow">
 <header class="header">
   <h1>检测这个网关能不能跑 Codex</h1>
   <p class="meta">${esc(options.serveNote)} · 页面本身不发网络请求；只有你点「开始检测」才会由执行侧发出。</p>
@@ -264,13 +264,17 @@ ${rows}
     ${args}
     <p class="note">密钥只在执行侧解析：命令里最多出现变量名，从不出现密钥原值。</p>
   </section>
+  <section>
+    <h3>相关页面</h3>
+    <p class="note">已有运行记录：<a href="/runs">工作区</a> · 项目视图：<a href="/projects">项目</a> · 导出与隐私：<a href="/r06">导出确认</a> · 只读报告页：<a href="./d03/index.html">检测结果</a>。</p>
+    <p class="note">页面代号（只出现在技术详情与验收记录里）：D01 首次流程 · D02 运行 · D03 结果 · R01 工作区 · R02 导入确认 · R03 处理与恢复 · R04 文档编辑器 · R06 导出 · D04 报告历史。</p>
+  </section>
     </details>
   </form>
 ${modelNote}
 ${demoForm}
 </section>
 
-<p class="note">结果页：<a href="./d03/index.html">D03 检测结果</a>（只读引用报告）。已有运行：<a href="/runs">R01 工作区</a>。项目视图：<a href="/projects">R01 项目视图</a>。导出与隐私：<a href="/r06">R06 导出确认面板</a>。</p>
 <script>
 (function () {
   var form = document.getElementById('firstFlow');

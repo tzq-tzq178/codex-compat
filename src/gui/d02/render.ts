@@ -86,12 +86,12 @@ export function renderD02Page(view: D02View, options: D02RenderOptions): string 
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>codex-compat · 检测执行（D02）</title>
+<title>codex-compat · 检测进行中</title>
 <style>${options.css}</style>
 </head>
-<body class="page">
+<body class="page flow run">
 <header class="header">
-  <h1>检测执行（D02）</h1>
+  <h1>检测进行中</h1>
   <p class="meta">运行 ${esc(view.runId)} · 模式：${esc(view.modeLabel)} · 开始 ${esc(view.startedAt)} · 结束 ${esc(
     view.endedAt,
   )}</p>
@@ -122,7 +122,7 @@ ${disconnected}
   <p class="note">${esc(view.resumeNote)}</p>
   <div class="action-bar">
     ${stopForm}
-    <a href="${esc(options.newRunHref)}">重新检测（回 D01）</a>
+    <a href="${esc(options.newRunHref)}">重新检测</a>
   </div>
   <ul class="list">
       ${recovery}
@@ -143,6 +143,10 @@ ${view.failureSummary === null ? '' : `<section class="panel">
   <p class="note">${esc(view.exitCodeNote)}</p>
   <p class="note">结果页只解释执行侧给出的判定与证据；本页不重复判定，也不把「已完成」当作「通过」。</p>
 </section>
+<details class="panel technical">
+  <summary>技术详情</summary>
+  <p class="note">页面代号（只出现在验收记录与技术详情里）：D02 运行页 · D01 首次流程 · D03 结果 · R01 工作区 · R06 导出。</p>  <p class="note">本页为运行页：轮询执行侧状态、不重算判定；计数口径见上面的「进度与计数」。</p>
+</details>
 <script>
 (function () {
   var state = ${JSON.stringify(view.state)};

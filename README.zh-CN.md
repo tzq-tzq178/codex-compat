@@ -25,7 +25,15 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 
 # 从源码跑：
 npm ci && npm run build && node dist/cli.js check --mock pass
+
+# 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
+npx codex-compat-cli gui
 ```
+
+`gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
+运行同一个服务端（直接读 `src/`，不用先构建）；发布包里跑的是 `dist/gui/` 里那份，两条路径都不依赖 devDependency。
+`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
+而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
 
 第二条命令就是全部产品：一个地址、一个密钥、一个判定、一份报告。
 

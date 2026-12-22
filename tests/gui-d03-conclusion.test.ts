@@ -54,7 +54,17 @@ describe('the three-class conclusion', () => {
   });
 
   it('reads a complete failing run as unusable, without blaming the report', () => {
-    const c = conclude(parse(sample(FAIL_NO_TOOLS)));
+    /*
+     * Completeness is set here rather than inherited from the file. The committed copy of this
+     * sample was generated before `examples/verdicts/fail-no-tools/report.json` started reporting
+     * the keyless-run fix (`scope: partial`, `incomplete: true`), so this case used to be complete
+     * by accident — it was testing a stale copy. SAYING so keeps the case about what its name
+     * claims; the partial version of the same report is pinned in the P0-6 block below.
+     */
+    const report = parse(sample(FAIL_NO_TOOLS));
+    verdict(report).scope = 'complete';
+    verdict(report).incomplete = false;
+    const c = conclude(report);
     expect(c.kind).toBe('unusable');
     expect(c.headline).toContain('不能用');
     expect(c.headline).toContain('NOT-READY');
@@ -215,7 +225,9 @@ describe('how the page presents it', () => {
 
   it('puts the conclusion above every other panel, with the class in words', () => {
     const html = page(sample(PASS));
-    expect(html).toContain('class="panel conclusion usable"');
+    // The polish round added a second class for the tone; the class-of-record stays `usable`
+    // and the headline keeps saying 能用, so a screenshot still carries the judgement.
+    expect(html).toMatch(/class="panel conclusion usable tone-(pass|warn)"/);
     expect(html).toContain('能用');
     const conclusion = html.indexOf('class="panel conclusion');
     expect(conclusion).toBeGreaterThan(html.indexOf('class="banner'));
@@ -245,7 +257,7 @@ describe('how the page presents it', () => {
     const report = parse(sample(PASS));
     verdict(report).incomplete = true;
     const html = page(JSON.stringify(report));
-    expect(html).toContain('class="panel conclusion not-measured"');
+    expect(html).toContain('class="panel conclusion not-measured tone-skip"');
     expect(html).toContain('没测到的部分');
   });
 });

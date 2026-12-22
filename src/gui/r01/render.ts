@@ -73,14 +73,14 @@ export function renderR01Page(view: R01View, options: R01RenderOptions): string 
 <body>
 <div class="page">
   <header class="header">
-    <h2>项目视图（R01）</h2>
+    <h2>项目视图</h2>
     <p class="source-line">${esc(view.banner)}</p>
   </header>
   <p class="note">${esc(view.separationNote)}</p>
   <p class="note">${esc(view.snapshotNote)}</p>
 ${body}
   <div class="action-bar">
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
     ${options.live === true ? '<span class="hint">本页由本地执行侧渲染；刷新即重新读取快照文件。</span>' : ''}
   </div>
 </div>

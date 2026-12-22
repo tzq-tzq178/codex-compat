@@ -29,7 +29,16 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 
 # From a checkout instead:
 npm ci && npm run build && node dist/cli.js check --mock pass
+
+# The same checks as a local page, for people who would rather click than type flags.
+npx codex-compat-cli gui
 ```
+
+`gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
+From a checkout, `npm run gui` runs the same server out of `src/` without building first; the published package
+runs the copy inside `dist/gui/` instead, and neither path needs a dev dependency to start. `--port` changes the
+port (the default is 4517) and `--open` opens your browser. If the port is already taken the server moves to a
+free one and says so in the same output rather than dying with `EADDRINUSE`. `Ctrl+C` stops it.
 
 The second command is the whole product: one address, one key, one verdict, one report.
 

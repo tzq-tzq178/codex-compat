@@ -19,7 +19,8 @@
  */
 
 import { Command, CommanderError } from 'commander';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -180,7 +181,19 @@ function registerRedactionTargets(redactor: Redactor, endpoint: string, apiKey: 
   try {
     const klass = evaluateUrlPolicy(endpoint).class;
     if (klass === 'localhost-http' || klass === 'localhost-https') return;
-    redactor.addHost(new URL(endpoint).host);
+    /*
+     * Both spellings, in this order. `URL.host` keeps the port, so it is what the
+     * URL mentions carry and must be replaced first (`…:8443` would otherwise be
+     * left dangling after a portless match). But a transport failure names the host
+     * *without* the port — Node's own text is `getaddrinfo ENOTFOUND <hostname>` —
+     * and a redactor that registers only `host` writes the operator's hostname into
+     * `actual`, `skippedReason` and `reasons` while every URL around it looks masked.
+     * The GUI already registers both (scripts/gui-run.mjs `hostNamesOf`); this is the
+     * CLI side of the same rule.
+     */
+    const parsed = new URL(endpoint);
+    redactor.addHost(parsed.host);
+    if (parsed.hostname !== parsed.host) redactor.addHost(parsed.hostname);
   } catch {
     /* an endpoint the policy module rejects never reaches a request */
   }
@@ -740,7 +753,7 @@ function buildScope(
     }
   }
   notTested.push(
-    `Assertion ids that did not apply to this run are reported as SKIP rather than as passes; ${warnings.length} configuration note(s) sit with the endpoint section.`,
+    `Assertion ids that did not apply to this run are recorded as not-tested segments and are never counted as passes; ${warnings.length} configuration note(s) sit with the endpoint section.`,
   );
   return { tested, notTested, endpointType: endpointTypeLabel(decision.class), cliSmoke: smoke };
 }
@@ -1141,6 +1154,100 @@ function commandDoctor(options: DoctorOptions): number {
 }
 
 /* ------------------------------------------------------------------ */
+/* gui                                                                 */
+/* ------------------------------------------------------------------ */
+
+/** The port the GUI binds when nobody says otherwise: memorable, and rarely taken. */
+const GUI_DEFAULT_PORT = '4517';
+
+interface GuiOptions {
+  port?: string;
+  open?: boolean;
+}
+
+/**
+ * Where the GUI server lives, in both shipped layouts:
+ *  - published package: `dist/gui/server.js`, written by `npm run build:gui-server`.
+ *    The tarball carries no `src/` and no `scripts/`, so this is the only entry that works;
+ *  - a checkout: `scripts/gui-run.mjs`, started through the dev-only `tsx` loader. The
+ *    loader is a devDependency and is deliberately NOT used when the bundle exists.
+ */
+function resolveGuiServer(): { command: string; args: string[] } | null {
+  const here = fileURLToPath(new URL('.', import.meta.url));
+  const bundled = join(here, 'gui', 'server.js');
+  if (existsSync(bundled)) return { command: process.execPath, args: [bundled] };
+  const script = join(resolve(here, '..'), 'scripts', 'gui-run.mjs');
+  if (existsSync(script)) return { command: process.execPath, args: ['--import', 'tsx', script] };
+  return null;
+}
+
+/** `--open`: the same three commands every tool uses, and nothing is awaited. */
+function openInBrowser(url: string): void {
+  const command = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  try {
+    spawn(command, args, { detached: true, stdio: 'ignore' }).unref();
+  } catch {
+    // Opening a browser is a convenience: if the platform has no opener, the printed
+    // address is still the deliverable.
+  }
+}
+
+/**
+ * `codex-compat gui`: start the local page on 127.0.0.1 and print its address.
+ *
+ * The server is a separate process on purpose — it is the same process `npm run gui`
+ * starts, so the checkout and the published package run identical code. It binds the
+ * loopback interface only, sends nothing anywhere, and keeps a typed-in key in memory
+ * for the lifetime of the run it belongs to.
+ */
+async function commandGui(options: GuiOptions): Promise<number> {
+  const port = options.port ?? GUI_DEFAULT_PORT;
+  if (!/^\d+$/.test(port) || Number(port) > 65535) {
+    fail(`--port 需要一个 0-65535 的端口号（0 表示让系统挑一个），收到 ${port}`);
+    return EXIT_UNUSABLE;
+  }
+  const server = resolveGuiServer();
+  if (server === null) {
+    fail(
+      'GUI 服务端入口不存在。发布包应当带 dist/gui/server.js（由 npm run build:gui-server 生成）；' +
+        '源码检出应当带 scripts/gui-run.mjs。',
+    );
+    return EXIT_UNUSABLE;
+  }
+
+  info('本地页面只绑定 127.0.0.1，不发遥测；输入的 Key 只在内存里交给本次运行的子进程。');
+  const child = spawn(server.command, [...server.args, '--port', port], { stdio: ['ignore', 'pipe', 'inherit'] });
+
+  let announced = false;
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => {
+    process.stdout.write(chunk);
+    if (announced) return;
+    const match = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(chunk);
+    if (match === null) return;
+    announced = true;
+    if (options.open === true) openInBrowser(match[0]);
+  });
+
+  // Ctrl+C reaches the child through the terminal's process group as well; this handler
+  // exists so the parent waits for the child instead of racing it out of the terminal.
+  const forward = (): void => {
+    child.kill('SIGINT');
+  };
+  process.on('SIGINT', forward);
+  process.on('SIGTERM', forward);
+  const code = await new Promise<number | null>((settle) => {
+    child.on('exit', (exitCode) => settle(exitCode));
+  });
+  process.off('SIGINT', forward);
+  process.off('SIGTERM', forward);
+  // A signal leaves no exit code; Ctrl+C after a served session is a normal stop, not a
+  // failure, and reporting it as one would make Ctrl+C look like a crash.
+  return code === null ? EXIT_OK : code;
+}
+
+/* ------------------------------------------------------------------ */
 /* wiring                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -1250,6 +1357,17 @@ Examples:
     .description('list every fix this tool knows how to recommend')
     .action(() => {
       process.exitCode = commandFixes();
+    });
+
+  program
+    .command('gui')
+    .description(
+      'start the local page (127.0.0.1 only) and print its address: first flow, run progress, result, workspace — no telemetry, no key on disk',
+    )
+    .option('--port <port>', `port to bind (default ${GUI_DEFAULT_PORT}); if it is taken, a free one is used and printed`)
+    .option('--open', 'open the printed address in the default browser')
+    .action(async (options: GuiOptions) => {
+      process.exitCode = await commandGui(options);
     });
 
   program

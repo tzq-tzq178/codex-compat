@@ -45,7 +45,7 @@ function detailPanel(entry: D04EntryView, options: D04RenderOptions): string {
   const staleLine = entry.stale ? `<p class="banner error">记录已过期：只有查看入口，不能作为继续操作的入口。</p>` : '';
   const gate = entry.openHref === null
     ? `<p class="note">${esc(entry.actionsNote)}</p>`
-    : `<p class="note"><a class="link" href="${esc(entry.openHref)}">打开报告（只读）</a> · <a class="link" href="${esc(options.homeHref)}">用当前配置重新检测（走 D01 的预检与确认，不会隐式发出请求）</a></p>`;
+    : `<p class="note"><a class="link" href="${esc(entry.openHref)}">打开报告（只读）</a> · <a class="link" href="${esc(options.homeHref)}">用当前配置重新检测（走首屏的预检与确认，不会隐式发出请求）</a></p>`;
   const configBlock = entry.configMissing
     ? `<p class="note">本次运行的配置快照未记录（更早的记录没有写入 config）：只显示报告里的脱敏字段。</p>`
     : `<div class="fact-list">\n${fieldList(entry.configRows)}\n    </div>`;
@@ -77,13 +77,13 @@ export function renderD04Page(view: D04View, options: D04RenderOptions): string 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>报告历史（D04 降级版） · codex-compat</title>
+<title>报告历史（精简版） · codex-compat</title>
 <style>${options.css}</style>
 </head>
 <body>
 <div class="page">
   <header class="header">
-    <h2>报告历史（D04 · 降级版）</h2>
+    <h2>报告历史（精简版）</h2>
     <p class="source-line">${esc(view.sourceNote)}</p>
     <p class="note">${esc(view.boundaryNote)}</p>
     <p class="note">${esc(view.snapshotNote)}</p>
@@ -109,7 +109,7 @@ ${fieldList(view.currentRows)}
     <p class="note">${esc(view.currentNote)}</p>
   </section>${detail}
   <div class="action-bar">
-    <a class="link" href="${esc(options.homeHref)}">回到新建检测（D01）</a>
+    <a class="link" href="${esc(options.homeHref)}">回到新建检测</a>
     ${options.live === true ? '<span class="hint">本页由本地执行侧渲染；刷新即重新读取运行记录。</span>' : ''}
   </div>
 </div>
