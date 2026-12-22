@@ -199,7 +199,11 @@
   font: inherit;
   font-weight: 500;
   color: #fff;
-  background: var(--color-accent);
+  /* Measured: white on --color-accent (#007aff) is 4.02:1 — below the 4.5:1 floor for a 14px
+     label, and 14px/500 is not large text under WCAG. The pressed step of the same blue gives
+     5.80:1, so the one accent action uses it and the plain accent stays for non-text uses
+     (focus ring, hairlines, soft fills). */
+  background: var(--color-accent-strong);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -208,7 +212,7 @@
 }
 
 .action-bar button:hover {
-  background: var(--color-accent-strong);
+  background: var(--color-accent-pressed);
 }
 
 .action-bar button:active {

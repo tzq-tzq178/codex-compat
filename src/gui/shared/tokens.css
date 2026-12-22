@@ -71,6 +71,9 @@
 
   --color-accent: #007aff;
   --color-accent-strong: #0062cc;
+  /* The pressed/hover step: white text on it measures 6.94:1, so a filled accent control keeps
+     its label readable in every state, not only at rest. */
+  --color-accent-pressed: #0058b0;
   --color-accent-soft: #eaf3ff;
 
   /* Status colours. Text-safe word colours on the left, exact system fills on the right. */
