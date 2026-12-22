@@ -17,7 +17,7 @@ Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · S
 - every scenario completed and no critical check failed
 - the protocol held in full, but no real Codex CLI session was driven, so the verdict stops one rung below CODEX-SMOKE-TESTED
 - this run exercised the bundled fake server, so a positive verdict here means the checker and the fixture agree — it is not evidence about any real endpoint
-- 12 assertion(s) could not be evaluated in this run: 12 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped
+- 15 assertion(s) could not be evaluated in this run: 15 conditional check(s) whose condition never occurred, 0 that should have been graded but were not; each is marked with the reason it was skipped
 - all five scenarios executed
 - 7 critical check(s) did not apply to this run, so they are unverified here rather than satisfied — read them as gaps in what was established, not as agreements
 
@@ -41,14 +41,14 @@ Endpoint notes:
 
 | # | Scenario | Result | Pass | Warn | Fail | Skip | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | Non-streaming text | PASS | 9 | 0 | 0 | 1 | 1 |
-| b | Streaming text | PASS | 19 | 1 | 0 | 4 | 1 |
-| c | Tool call | PASS | 8 | 1 | 0 | 4 | 1 |
-| d | Tool round trip | PASS | 12 | 0 | 0 | 0 | 3 |
+| a | Non-streaming text | PASS | 11 | 0 | 0 | 1 | 1 |
+| b | Streaming text | PASS | 21 | 1 | 0 | 4 | 1 |
+| c | Tool call | PASS | 10 | 1 | 0 | 4 | 1 |
+| d | Tool round trip | PASS | 13 | 0 | 0 | 3 | 3 |
 | e | Error shapes | PASS | 3 | 2 | 0 | 3 | 1 |
-| — | **Total** | — | **51** | **4** | **0** | **12** | **7** |
+| — | **Total** | — | **58** | **4** | **0** | **15** | **7** |
 
-67 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
+77 assertions recorded. "Skip" means the check was not applicable to this endpoint and is not counted as a pass.
 
 ## Warnings
 
@@ -65,10 +65,10 @@ _No fixes suggested: nothing in this run looked like a gateway defect._
 
 Tested in this run:
 
-- a — Non-streaming text (10 assertion(s) over 1 request(s))
-- b — Streaming text (24 assertion(s) over 1 request(s))
-- c — Tool call (13 assertion(s) over 1 request(s))
-- d — Tool round trip (12 assertion(s) over 3 request(s))
+- a — Non-streaming text (12 assertion(s) over 1 request(s))
+- b — Streaming text (26 assertion(s) over 1 request(s))
+- c — Tool call (15 assertion(s) over 1 request(s))
+- d — Tool round trip (16 assertion(s) over 3 request(s))
 - e — Error shapes (8 assertion(s) over 1 request(s))
 
 Not tested in this run:
@@ -87,7 +87,7 @@ Not tested in this run:
 
 ### a — Non-streaming text (PASS)
 
-Coverage: 9 pass · 0 warn · 0 fail · 1 skip · 1 request(s).
+Coverage: 11 pass · 0 warn · 0 fail · 1 skip · 1 request(s).
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -100,15 +100,17 @@ Coverage: 9 pass · 0 warn · 0 fail · 1 skip · 1 request(s).
 | `A-EMPTY-OUTPUT` | warning | PASS | empty output produces a warning, not a critical failure | text is 51 visible character(s) |
 | `A-TEXT-NONTRAILING-WHITESPACE-OK` | warning | PASS | at least one non-whitespace character | the assistant text is non-empty |
 | `A-USAGE-PRESENT` | warning | PASS | usage.input_tokens/output_tokens present | input_tokens=21, output_tokens=12 |
+| `A-USAGE-OBJECT-SHAPE` | critical | PASS | usage is an object, input_tokens/output_tokens/total_tokens are numbers, details are objects or absent | scenario-a/a1-non-stream-text: usage input_tokens=21, output_tokens=12, total_tokens=33 |
+| `B-TERMINAL-RESPONSE-ID` | critical | PASS | terminal event response.id is a non-empty string | scenario-a/a1-non-stream-text: response.id="resp_fixture_0001" status=completed |
 | `A-ITEM-ID-STABLE` | warning | PASS | item.id is a non-empty string | every output item carries an id |
 
 ### b — Streaming text (PASS)
 
-Coverage: 19 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 21 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Stream carrying the full event set (UTF-8 split across chunks) | WARN | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-CREATED-EVENT-MISSING`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
+| Stream carrying the full event set (UTF-8 split across chunks) | WARN | `B-HTTP-STATUS`, `B-CONTENT-TYPE`, `B-EMPTY-STREAM`, `B-CREATED-EVENT-MISSING`, `B-FIRST-EVENT-CREATED`, `B-AT-LEAST-ONE-OUTPUT-ITEM`, `B-TERMINAL-SUCCESS`, `B-TERMINAL-RESPONSE-ID`, `A-USAGE-OBJECT-SHAPE`, `B-DELTA-ASSEMBLY`, `B-MULTI-BYTE-UTF8`, `B-INTERMEDIATE-EVENTS`, `B-DONE-SENTINEL`, `B-UNKNOWN-EVENT-TOLERATED`, `B-DUPLICATE-EVENTS`, `B-OUTPUT-ITEM-DONE`, `B-TERMINAL-CONFLICT`, `B-OUT-OF-ORDER-EVENTS`, `B-SEQ-INDEX-MONOTONIC`, `B-MULTILINE-DATA`, `B-EVENT-NAME-FIELD`, `B-TERMINAL-FAILED-SHAPE`, `B-TERMINAL-INCOMPLETE-SHAPE`, `B-ERROR-EVENT-SHAPE`, `B-TRUNCATED-STREAM` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
@@ -119,13 +121,15 @@ Coverage: 19 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 | `B-FIRST-EVENT-CREATED` | warning | PASS | first parsed frame is response.created | the first event is response.created |
 | `B-AT-LEAST-ONE-OUTPUT-ITEM` | critical | PASS | response.output_item.added observed | output_item.added x1 |
 | `B-TERMINAL-SUCCESS` | critical | PASS | response.completed after at least one output item | response.completed |
+| `B-TERMINAL-RESPONSE-ID` | critical | PASS | terminal event response.id is a non-empty string | scenario-b/full-events: response.completed response.id="resp_fixture_0002" status=completed |
+| `A-USAGE-OBJECT-SHAPE` | critical | PASS | usage is an object, input_tokens/output_tokens/total_tokens are numbers, details are objects or absent | scenario-b/full-events: usage input_tokens=24, output_tokens=18, total_tokens=42 |
 | `B-DELTA-ASSEMBLY` | critical | PASS | delta assembly === final output text | delta assembly equals the reported text (27 chars) |
 | `B-MULTI-BYTE-UTF8` | critical | PASS | no U+FFFD replacement characters | multi-byte text was reassembled with no replacement characters |
 | `B-INTERMEDIATE-EVENTS` | warning | PASS | at least one optional intermediate event | response.content_part.added, response.output_text.done |
 | `B-DONE-SENTINEL` | warning | WARN | sentinel recognised and not treated as an error | no [DONE] sentinel |
 | `B-UNKNOWN-EVENT-TOLERATED` | warning | PASS | unknown event types do not break the stream | every event type was recognised |
 | `B-DUPLICATE-EVENTS` | warning | PASS | duplicates counted and reported | no repeated events |
-| `B-OUTPUT-ITEM-DONE` | warning | PASS | item closes === item opens | 1 item(s) opened and closed |
+| `B-OUTPUT-ITEM-DONE` | critical | PASS | added → (deltas) → done exactly once → no later deltas → completed last | 1 item(s) added → done exactly once, in order, with no delta after done (1 added, 1 done) |
 | `B-TERMINAL-CONFLICT` | warning | PASS | one terminal event: response.completed, response.failed, response.incomplete or error | exactly one terminal event: response.completed |
 | `B-OUT-OF-ORDER-EVENTS` | warning | PASS | ordering anomaly reported | event order is consistent |
 | `B-SEQ-INDEX-MONOTONIC` | warning | PASS | monotonic sequence_number | sequence_number is non-decreasing, or absent |
@@ -139,16 +143,16 @@ Coverage: 19 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 ### c — Tool call (PASS)
 
-Coverage: 8 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
+Coverage: 10 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Single forced tool call | PASS | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-MISSING-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-MISSING-CALL-ID`, `C-ARGUMENTS-JSON`, `C-INVALID-JSON-ARGS`, `C-ARGUMENTS-INCREMENTAL`, `C-ARGUMENTS-AGREE`, `C-TERMINAL-STATE` |
+| Single forced tool call | PASS | `C-HTTP-STATUS`, `C-FUNCTION-CALL-ITEM`, `C-TOOL-NAME`, `C-MISSING-TOOL-NAME`, `C-CALL-ID-PRESENT`, `C-MISSING-CALL-ID`, `C-ARGUMENTS-JSON`, `C-INVALID-JSON-ARGS`, `C-ARGUMENTS-INCREMENTAL`, `C-ARGUMENTS-AGREE`, `C-TERMINAL-STATE`, `B-TERMINAL-RESPONSE-ID`, `A-USAGE-OBJECT-SHAPE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
 | `C-HTTP-STATUS` | critical | PASS | HTTP 200 for each request | HTTP 200 for scenario-c/single |
-| `C-FUNCTION-CALL-ITEM` | critical | PASS | output item of type function_call | output item type="function_call", name="get_weather" |
+| `C-FUNCTION-CALL-ITEM` | critical | PASS | output_item.done item of type function_call, status completed, name/call_id/arguments present; not an output_text message | output_item.done item type="function_call" status="completed", name="get_weather" |
 | `C-TOOL-NAME` | critical | PASS | name === the tool forced by the fixture | name="get_weather" |
 | `C-MISSING-TOOL-NAME` | critical | SKIP | detected as protocol failure | not applicable |
 | `C-CALL-ID-PRESENT` | critical | PASS | non-empty call_id string | call_id="call_fixture_0001" |
@@ -158,32 +162,38 @@ Coverage: 8 pass · 1 warn · 0 fail · 4 skip · 1 request(s).
 | `C-ARGUMENTS-INCREMENTAL` | critical | PASS | assembled === concatenation of deltas | 2 delta(s) concatenated to 35 chars |
 | `C-ARGUMENTS-AGREE` | warning | PASS | annotated arguments === assembled deltas (differing lengths are reported without quoting the payload) | the annotated arguments match the 2 delta(s) (35 chars) |
 | `C-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
+| `B-TERMINAL-RESPONSE-ID` | critical | PASS | terminal event response.id is a non-empty string | scenario-c/single: response.completed response.id="resp_fixture_0001" status=completed |
+| `A-USAGE-OBJECT-SHAPE` | critical | PASS | usage is an object, input_tokens/output_tokens/total_tokens are numbers, details are objects or absent | scenario-c/single: usage input_tokens=30, output_tokens=14, total_tokens=44 |
 | `C-MULTI-TOOL` | warning | SKIP | two function_call items with distinct call_ids | not applicable |
 | `C-PROTOCOL-VS-EXECUTION` | warning | WARN | report states that tool execution was not performed | the tool-call wire format was exercised; no tool was executed by a model |
 
 ### d — Tool round trip (PASS)
 
-Coverage: 12 pass · 0 warn · 0 fail · 0 skip · 3 request(s).
+Coverage: 13 pass · 0 warn · 0 fail · 3 skip · 3 request(s).
 
 | Mode | Result | Assertions |
 | --- | --- | --- |
-| Streaming continuation with previous_response_id | PASS | `D-HTTP-STATUS`, `D-STATEFUL-CONTINUE`, `D-STATEFUL-PREVIOUS-ID-ECHOED`, `D-STATEFUL-CONSUMES-TOOL-OUTPUT`, `D-TERMINAL-STATE` |
-| Continuation by replaying the full input array | PASS | `D-HTTP-STATUS`, `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`, `D-TERMINAL-STATE` |
+| Streaming replay of the full ordered input | PASS | `D-HTTP-STATELESS-REPLAY`, `D-HTTP-STATUS`, `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`, `D-TERMINAL-STATE` |
+| Non-streaming replay of the full ordered input | PASS | `D-HTTP-STATELESS-REPLAY`, `D-HTTP-STATUS`, `D-STATELESS-CONTINUE`, `D-STATELESS-INPUT-ECHO`, `D-TERMINAL-STATE` |
 
 | ID | Level | Status | Expected | Actual |
 | --- | --- | --- | --- | --- |
 | `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/first-leg |
-| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/streaming-stateful |
-| `D-STATEFUL-CONTINUE` | warning | PASS | 2xx on the streaming continuation leg, and a second assistant answer | HTTP 200 and a second answer of 31 chars |
-| `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | PASS | previous_response_id reflected in the response | previous_response_id="resp_fixture_0001" is the response id this run sent |
-| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | PASS | request echoes the tool output and the response answers it | the answer reflects the tool output for call_fixture_0001 |
+| `D-STATEFUL-CONTINUE` | warning | SKIP | 2xx on a stateful streaming continuation, and a second assistant answer | not applicable |
+| `D-STATEFUL-CONSUMES-TOOL-OUTPUT` | warning | SKIP | request echoes the tool output and the response answers it | not applicable |
+| `D-STATEFUL-PREVIOUS-ID-ECHOED` | warning | SKIP | previous_response_id reflected in the response | not applicable |
+| `D-HTTP-STATELESS-REPLAY` | critical | PASS | store:false, previous_response_id absent, instructions before input, user → assistant → function_call → function_call_output → user, real ids | scenario-d/replay-streaming: complete ordered replay on the wire (store:false, no previous_response_id, instructions, user → assistant → function_call → function_call_output → further user, call_id call_fixture_0001 and item id fc_fixture_0001) |
+| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/replay-streaming |
+| `D-STATELESS-CONTINUE` | warning | PASS | 2xx, a second assistant answer, and a successful terminal event | scenario-d/replay-streaming: HTTP 200 and a second answer of 31 chars; terminal=response.completed (status=completed) |
+| `D-STATELESS-INPUT-ECHO` | warning | PASS | call_id preserved end to end | scenario-d/replay-streaming: the replayed function_call_output was consumed for call_fixture_0001 |
 | `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
-| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/stateless |
-| `D-STATELESS-CONTINUE` | warning | PASS | 2xx, a second assistant answer, and a successful terminal event | HTTP 200 and a second answer of 31 chars |
-| `D-STATELESS-INPUT-ECHO` | warning | PASS | call_id preserved end to end | the replayed function_call_output was consumed for call_fixture_0001 |
-| `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.completed (status=completed) |
-| `D-AT-LEAST-ONE-CONTINUATION` | critical | PASS | stateful OR stateless continuation passes | at least one continuation style works (streaming continuation=pass; stateless replay=pass) |
-| `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | the two continuation styles were reported independently (streaming continuation=pass; stateless replay=pass) |
+| `D-HTTP-STATELESS-REPLAY` | critical | PASS | store:false, previous_response_id absent, instructions before input, user → assistant → function_call → function_call_output → user, real ids | scenario-d/replay-nonstream: complete ordered replay on the wire (store:false, no previous_response_id, instructions, user → assistant → function_call → function_call_output → further user, call_id call_fixture_0001 and item id fc_fixture_0001) |
+| `D-HTTP-STATUS` | critical | PASS | HTTP 200 for each leg | HTTP 200 for scenario-d/replay-nonstream |
+| `D-STATELESS-CONTINUE` | warning | PASS | 2xx, a second assistant answer, and a successful terminal event | scenario-d/replay-nonstream: HTTP 200 and a second answer of 31 chars; terminal=response.status=completed |
+| `D-STATELESS-INPUT-ECHO` | warning | PASS | call_id preserved end to end | scenario-d/replay-nonstream: the replayed function_call_output was consumed for call_fixture_0001 |
+| `D-TERMINAL-STATE` | critical | PASS | the stream ends in response.completed | terminal=response.status=completed |
+| `D-AT-LEAST-ONE-CONTINUATION` | critical | PASS | stateful OR stateless continuation passes | at least one HTTP replay leg works (streaming replay=pass; non-streaming replay=pass) |
+| `D-NO-FALSE-GLOBAL-FAILURE` | critical | PASS | per-mode results reported separately | the two replay legs were reported separately (streaming replay=pass; non-streaming replay=pass) |
 
 ### e — Error shapes (PASS)
 
