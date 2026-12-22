@@ -176,6 +176,7 @@ export function renderD01Page(view: D01View, options: D01RenderOptions): string 
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>codex-compat · 检测</title>
 <style>${options.css}</style>
 </head>

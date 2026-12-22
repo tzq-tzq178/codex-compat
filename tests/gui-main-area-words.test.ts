@@ -20,11 +20,13 @@
  * is what this file checks, and why the archived page is not fetched here.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { renderD03Page } from '../src/gui/d03/render.js';
+import { buildD03ViewFromReport } from '../src/gui/d03-view.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const HISTORY = mkdtempSync(join(tmpdir(), 'gui-words-history-'));
@@ -35,7 +37,16 @@ const FAKE_KEY = 'sk-sentinel-not-a-real-key';
 const FORBIDDEN: { name: string; pattern: RegExp }[] = [
   { name: 'page code D01-D04', pattern: /\bD0[1-4]\b/ },
   { name: 'page code R01-R06', pattern: /\bR0[1-6]\b/ },
-  { name: 'report field verdict.level', pattern: /verdict\.level/ },
+  {
+    // R10: the report's namespace paths. `verdict.level` reached the main area first, and the
+    // same shape (`scope.notTested`, `identity.mode`) was one release away from doing it too.
+    name: 'report field path',
+    pattern: /\b(?:verdict|scope|counters|identity|schema|endpoint|tool)\.[a-zA-Z][A-Za-z]*/,
+  },
+  {
+    name: 'report json key',
+    pattern: /\b(?:schemaVersion|cliLevel|cliVerified|generatedAt|protocolCeiling|evidenceCeiling)\b/,
+  },
   { name: 'assertion id', pattern: /\b[A-E]-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/ },
   { name: 'bare PASS/FAIL/SKIP', pattern: /\b(?:PASS|FAIL|SKIP)\b/ },
   { name: 'acceptance item code (P0-n)', pattern: /\bP0-\d/ },
@@ -69,6 +80,30 @@ function scan(label: string, html: string): string[] {
       const at = Math.max(0, found.index - 40);
       hits.push(`${label}: ${entry.name} — “${text.slice(at, found.index + found[0].length + 40)}”`);
     }
+  }
+  return hits;
+}
+
+/** Every match of a pattern, as a set of strings (for the payload-allowance comparison). */
+function matches(pattern: RegExp, text: string): Set<string> {
+  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  return new Set(text.match(global) ?? []);
+}
+
+/**
+ * The scan for the archived-report case: a stored report may quote its own assertion ids and
+ * English claim words inside the text this page displays verbatim, and rewriting stored evidence
+ * is not allowed. So the rule is *no new vocabulary*: whatever the report payload already
+ * contains is allowed, and anything the page adds on top of the payload is a finding.
+ */
+function scanAgainstPayload(label: string, html: string, raw: unknown): string[] {
+  const text = visibleText(html);
+  const payload = JSON.stringify(raw);
+  const hits: string[] = [];
+  for (const entry of FORBIDDEN) {
+    const allowed = matches(entry.pattern, payload);
+    const added = [...matches(entry.pattern, text)].filter((hit) => !allowed.has(hit));
+    if (added.length > 0) hits.push(`${label}: ${entry.name} — ${added.slice(0, 3).join(', ')}`);
   }
   return hits;
 }
@@ -197,6 +232,26 @@ describe('the main area of every page state', { timeout: 180_000 }, () => {
     const empty = await get('/d04');
     if (empty.status === 200) hits.push(...scan('empty (history)', empty.html));
 
+    expect(hits.join('\n')).toBe('');
+  });
+
+  /*
+   * R10: the six-state scan above runs a mock run, and mock wording never printed the report
+   * field paths — which is exactly how `verdict.level` and `scope.notTested` reached the main
+   * area of a real report unnoticed. This second scan renders the two archived real reports
+   * (real mode, real failures, a notTested list) through the same renderer the server uses, so
+   * the vocabulary added on top of the payload is measured on the shape a reviewer opens.
+   */
+  it('adds no record vocabulary of its own on top of a real report payload', () => {
+    const samplesDir = join(REPO, 'src', 'gui', 'd03', 'samples');
+    const reports = readdirSync(samplesDir).filter((name) => name.endsWith('.report.json'));
+    expect(reports.length).toBeGreaterThan(0);
+    const hits: string[] = [];
+    for (const name of reports) {
+      const raw: unknown = JSON.parse(readFileSync(join(samplesDir, name), 'utf8'));
+      const html = renderD03Page(buildD03ViewFromReport(raw), { samples: undefined });
+      hits.push(...scanAgainstPayload(name, html, raw));
+    }
     expect(hits.join('\n')).toBe('');
   });
 });

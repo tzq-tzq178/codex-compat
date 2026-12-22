@@ -36,11 +36,12 @@ function bannerFor(view: D03View): string {
 }
 
 function headerBlock(view: D03View, withSamplePicker: boolean): string {
+  // The meta line names the tool and the time, nothing else: `schemaVersion` and `mode` are
+  // report field names, and they read as machinery in the first line of the page. Both are
+  // printed verbatim in the technical fold (see fieldLinesBlock).
   const meta = [
     `${esc(view.identity.tool.display)} ${esc(view.identity.version.display)}`,
     `生成时间 ${esc(view.identity.generatedAt.display)}`,
-    `schemaVersion ${esc(view.identity.schemaVersion.display)}`,
-    `mode ${esc(view.identity.mode.display)}`,
   ].join(' · ');
   // A1: the picker exists for the built page, where `d03.js` fills the options and reacts to
   // `location.hash`. A page served without that script would show an empty control, so the
@@ -106,6 +107,27 @@ ${view.questions
 </section>`;
 }
 
+/**
+ * The report's own identifying fields, verbatim, in the fold. They used to sit in the page
+ * header, where `schemaVersion 1.0 · mode live` was the second thing a reader saw; a reader
+ * deciding whether the gateway is usable has no use for either name, while an acceptance
+ * record needs both exact.
+ */
+function fieldLinesBlock(view: D03View): string {
+  return `<section>
+  <h3>报告标识字段（原样）</h3>
+  <ul class="list">
+    <li>schemaVersion：${esc(view.identity.schemaVersion.display)}</li>
+    <li>mode：${esc(view.identity.mode.display)}</li>
+    <li>verdict.level：${esc(view.verdict.level.display)}</li>
+    <li>verdict.scope：${esc(view.verdict.scope.display)}</li>
+    <li>verdict.incomplete：${
+      view.verdict.incomplete.value === null ? esc(view.verdict.incomplete.display) : String(view.verdict.incomplete.value)
+    }</li>
+  </ul>
+</section>`;
+}
+
 function ceilingsBlock(view: D03View): string {
   const rungs = (active: string | null): string =>
     ['NOT-READY', 'RESPONSES-COMPATIBLE', 'CODEX-SMOKE-TESTED', 'CODEX-READY']
@@ -153,10 +175,12 @@ function countsBlock(view: D03View): string {
 }
 
 function notTestedBlock(view: D03View): string {
+  // The heading names the count, not the report field: `scope.notTested` is quoted verbatim in
+  // the technical fold (fieldLinesBlock / sourcesBlock), which is where a reviewer reads it.
   if (view.notTested.items.length === 0) {
     return `<section class="panel not-tested">
-  <h3>未测试清单（scope.notTested）</h3>
-  <p class="note">报告没有给出未测试清单（<code>${esc(view.notTested.source)}</code> 为空或缺失）；本页不把它当成"全部已测"。</p>
+  <h3>未测试清单（0 条）</h3>
+  <p class="note">报告没有给出未测试清单；本页不把它当成"全部已测"。</p>
 </section>`;
   }
   return `<section class="panel not-tested">
@@ -164,7 +188,7 @@ function notTestedBlock(view: D03View): string {
   <ul class="list">
 ${view.notTested.items.map((item) => `    <li>${esc(item)}</li>`).join('\n')}
   </ul>
-  <p class="note">来源 <code>${esc(view.notTested.source)}</code>。这一栏不是第五种计数，也不等于 skipped：它说明"本次运行根本没有覆盖这件事"。</p>
+  <p class="note">这一栏不是第五种计数，也不等于 skipped：它说明"本次运行根本没有覆盖这件事"。</p>
 </section>`;
 }
 
@@ -280,11 +304,13 @@ function technicalFold(view: D03View): string {
   <summary>技术详情 · 报告字段原样</summary>
   <p class="note">这一段是给复查用的：界面上的结论来自这里列出的字段，本页不重算、不改写。页面代号（验收记录里用这些名字）：D03 结果页 · D01 首次流程 · D02 执行 · R01 工作区 · R06 导出。</p>
 ${verdictTitle(view)}
+${fieldLinesBlock(view)}
 ${sourcesBlock(view)}
 ${ceilingsBlock(view)}
 ${countsBlock(view)}
 ${unverifiedBlock(view)}
 ${scenariosBlock(view)}
+${fixesIndexBlock(view)}
 ${countersBlock(view)}
 </details>`;
 }
@@ -422,9 +448,13 @@ ${scenario.rows
 }
 
 function fixesBlock(view: D03View): string {
+  // The card answers two questions — what is wrong, what to do — and nothing else. The fix id,
+  // its confidence token and the assertion ids it was triggered by are record vocabulary: they
+  // read as noise on the page a person opens first and they are all quoted in fixesIndexBlock
+  // inside the technical fold.
   if (view.fixes.length === 0) {
     return `<section class="panel">
-  <h3>处置条目（fixes）</h3>
+  <h3>处置条目</h3>
   <p class="note">报告没有给出处置条目，因此失败行的"影响 / 复现建议"显示为未提供。</p>
 </section>`;
   }
@@ -433,11 +463,9 @@ function fixesBlock(view: D03View): string {
 ${view.fixes
   .map(
     (fix) => `  <article class="failure">
-    <div class="head"><strong>${esc(fix.id)}</strong><span class="badge">${esc(fix.confidence)}</span></div>
     <div class="parts">
-      <div class="part"><span class="k">标题</span>${esc(fix.title)}</div>
+      <div class="part"><span class="k">这是什么</span>${esc(fix.title)}</div>
       <div class="part"><span class="k">建议动作</span>${esc(fix.action)}</div>
-      <div class="part"><span class="k">触发检查项</span>${esc(fix.triggeredBy.join('、') || MISSING_TEXT)}</div>
     </div>
   </article>`,
   )
@@ -445,14 +473,38 @@ ${view.fixes
 </section>`;
 }
 
+/** The处置条目's record vocabulary, verbatim, in the fold. */
+function fixesIndexBlock(view: D03View): string {
+  if (view.fixes.length === 0) return '';
+  return `<section>
+  <h3>处置条目对照（原样）</h3>
+  <table class="detail">
+    <thead><tr><th>处置条目</th><th>置信度</th><th>触发检查项</th></tr></thead>
+    <tbody>
+${view.fixes
+  .map(
+    (fix) =>
+      `      <tr><td class="mono">${esc(fix.id)}</td><td class="mono">${esc(
+        fix.confidence,
+      )}</td><td class="mono">${esc(fix.triggeredBy.join('、') || MISSING_TEXT)}</td></tr>`,
+  )
+  .join('\n')}
+    </tbody>
+  </table>
+</section>`;
+}
+
 function countersBlock(view: D03View): string {
+  // R10: the count cells used to print the report field name under every number (`counters.requests`
+  // under 实际请求). The numbers are what a reader wants; the field names are in the fold's
+  // 报告标识字段 list and in the field map under docs/.
   return `<section class="panel">
   <h3>请求计数</h3>
   <div class="counts">
-    ${countCell('实际请求', view.counters.requests.value, 'skip', 'counters.requests')}
-    ${countCell('上限', view.counters.maxRequests.value, 'skip', 'counters.maxRequests')}
-    ${countCell('超时', view.counters.timeouts.value, 'skip', 'counters.timeouts')}
-    ${countCell('跳过场景', view.counters.skippedScenarios.value, 'skip', 'counters.skippedScenarios')}
+    ${countCell('实际请求', view.counters.requests.value, 'skip', '运行时真的发出去了几条')}
+    ${countCell('上限', view.counters.maxRequests.value, 'skip', '本次允许的最大条数')}
+    ${countCell('超时', view.counters.timeouts.value, 'skip', '等不到响应的次数')}
+    ${countCell('跳过场景', view.counters.skippedScenarios.value, 'skip', '没有覆盖到的场景数')}
   </div>
 </section>`;
 }

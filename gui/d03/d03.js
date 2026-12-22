@@ -205,18 +205,20 @@
     if (criticalUnrecorded !== null && criticalUnrecorded > 0) {
       unverifiedBits.push(`\u5173\u952E\u9879\u65E0\u8BB0\u5F55\u6570\uFF1A${criticalUnrecorded}`);
     }
-    if (unrecordedIds.length > 0) unverifiedBits.push(`\u65E0\u8BB0\u5F55\u7684\u58F0\u660E\u68C0\u67E5\u9879\uFF1A${unrecordedIds.join("\u3001")}`);
+    if (unrecordedIds.length > 0) {
+      unverifiedBits.push(`\u65E0\u8BB0\u5F55\u7684\u58F0\u660E\u68C0\u67E5\u9879\uFF1A${unrecordedIds.length} \u4E2A\uFF08\u6E05\u5355\u5728\u6280\u672F\u8BE6\u60C5\u91CC\uFF09`);
+    }
     if (criticalNotApplicable !== null && criticalNotApplicable > 0) {
       unverifiedBits.push(`\u5173\u952E\u9879\u4E0D\u9002\u7528\u6570\uFF1A${criticalNotApplicable}\uFF08\u4E0D\u9002\u7528\u4E0D\u7B49\u4E8E\u5DF2\u9A8C\u8BC1\uFF09`);
     }
     if (realCliTested === null) unverifiedBits.push("\u771F\u5B9E Codex CLI\uFF1A\u62A5\u544A\u672A\u63D0\u4F9B\u8BE5\u5B57\u6BB5");
     else if (realCliTested === false) unverifiedBits.push("\u771F\u5B9E Codex CLI\uFF1A\u672A\u9A8C\u8BC1");
-    if (cliLevel === null && realCliTested === true) unverifiedBits.push("cliLevel\uFF1A\u62A5\u544A\u672A\u63D0\u4F9B");
-    if (cliVerified === false) unverifiedBits.push("cliVerified=false\uFF1A\u6CA1\u6709\u771F\u5B9E CLI \u4F1A\u8BDD\u4F5C\u4E3A\u8BC1\u636E");
+    if (cliLevel === null && realCliTested === true) unverifiedBits.push("CLI \u80FD\u529B\u7B49\u7EA7\uFF1A\u62A5\u544A\u672A\u63D0\u4F9B");
+    if (cliVerified === false) unverifiedBits.push("\u771F\u5B9E CLI \u4F1A\u8BDD\uFF1A\u6CA1\u6709\uFF0C\u6240\u4EE5\u8FD9\u6761\u7ED3\u8BBA\u6CA1\u6709 CLI \u4FA7\u8BC1\u636E");
     const questions = [
       {
         question: "\u8FD9\u6B21\u5F97\u51FA\u4E86\u4EC0\u4E48\u7ED3\u8BBA\uFF1F",
-        answer: mock ? `\u6A21\u62DF\u8FD0\u884C\u7684\u5224\u5B9A\uFF1A${levelText}\uFF08\u6A21\u62DF\u8BC1\u636E\u7684\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u771F\u5B9E\u7F51\u5173\u7684\u7ED3\u8BBA\uFF09` : `\u5224\u5B9A\uFF1A${levelText}\uFF08\u539F\u6837\u5F15\u7528 verdict.level\uFF0C\u672C\u9875\u4E0D\u91CD\u65B0\u8BA1\u7B97\uFF09`,
+        answer: mock ? `\u6A21\u62DF\u8FD0\u884C\u7684\u5224\u5B9A\uFF1A${levelText}\uFF08\u6A21\u62DF\u8BC1\u636E\u7684\u7ED3\u8BBA\uFF0C\u4E0D\u662F\u771F\u5B9E\u7F51\u5173\u7684\u7ED3\u8BBA\uFF09` : `\u5224\u5B9A\uFF1A${levelText}\uFF08\u7B49\u7EA7\u6CBF\u7528\u62A5\u544A\u81EA\u5DF1\u7684\u7ED3\u8BBA\uFF0C\u672C\u9875\u4E0D\u91CD\u65B0\u8BA1\u7B97\uFF09`,
         source: mock ? "verdict.level / mode" : "verdict.level",
         boundary
       },
@@ -236,13 +238,13 @@
         question: "\u8FD8\u6709\u4EC0\u4E48\u6CA1\u6709\u9A8C\u8BC1\uFF1F",
         answer: unverifiedBits.join("\uFF1B"),
         source: "verdict.criticalUnverified / criticalUnrecorded / criticalNotApplicable / realCliTested / cliVerified",
-        boundary: notTested.length > 0 ? `\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08${notTested.length} \u6761\uFF0C\u4E0E skipped \u5206\u5F00\u5448\u73B0\uFF09\uFF1A${notTested.slice(0, 3).join("\uFF1B")}${notTested.length > 3 ? " \u2026" : ""}` : "\u672C\u6B21\u8FD0\u884C\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08scope.notTested \u4E3A\u7A7A\u6216\u7F3A\u5931\uFF09\u3002"
+        boundary: notTested.length > 0 ? `\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08${notTested.length} \u6761\uFF0C\u4E0E skipped \u5206\u5F00\u5448\u73B0\uFF09\uFF1A${notTested.slice(0, 3).join("\uFF1B")}${notTested.length > 3 ? " \u2026" : ""}` : "\u672C\u6B21\u8FD0\u884C\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\u3002"
       }
     ];
     const warningsExtra = [];
-    if (Object.keys(countersBlock2).length === 0) warningsExtra.push('counters \u6574\u5757\u7F3A\u5931\uFF1A\u8BF7\u6C42\u8BA1\u6570\u663E\u793A"\u672A\u63D0\u4F9B"\uFF0C\u4E0D\u663E\u793A 0\u3002');
-    if (schemaVersion === null) warningsExtra.push("schemaVersion \u7F3A\u5931\uFF1A\u65E0\u6CD5\u6838\u5BF9\u62A5\u544A\u5B57\u6BB5\u53E3\u5F84\u3002");
-    if (asString(report.generatedAt) === null) warningsExtra.push("generatedAt \u7F3A\u5931\u3002");
+    if (Object.keys(countersBlock2).length === 0) warningsExtra.push('\u62A5\u544A\u91CC\u6CA1\u6709\u8BF7\u6C42\u8BA1\u6570\u8FD9\u4E00\u5757\uFF1A\u8BA1\u6570\u4E00\u5F8B\u663E\u793A"\u672A\u63D0\u4F9B"\uFF0C\u4E0D\u663E\u793A 0\u3002');
+    if (schemaVersion === null) warningsExtra.push("\u62A5\u544A\u6CA1\u6709\u7248\u672C\u53F7\uFF1A\u65E0\u6CD5\u6838\u5BF9\u62A5\u544A\u5B57\u6BB5\u53E3\u5F84\u3002");
+    if (asString(report.generatedAt) === null) warningsExtra.push("\u62A5\u544A\u6CA1\u6709\u751F\u6210\u65F6\u95F4\u3002");
     const conclusion = buildConclusion({
       level: verdictLevel,
       levelText,
@@ -378,9 +380,10 @@
       next = input.mock ? "\u4E0B\u4E00\u6B65\uFF1A\u8FD9\u53EA\u662F\u4E00\u6B21\u6F14\u793A\u8FD0\u884C\uFF1B\u63A5\u5165\u771F\u5B9E\u7AEF\u70B9\u624D\u80FD\u5F97\u5230\u771F\u5B9E\u5224\u5B9A\u3002" : "\u4E0B\u4E00\u6B65\uFF1A\u7528\u8FD9\u4E2A\u7AEF\u70B9\u8DD1\u4E00\u6B21\u771F\u5B9E Codex CLI \u4F1A\u8BDD\uFF0C\u624D\u6709\u53EF\u80FD\u5230 CODEX-SMOKE-TESTED \u53CA\u4EE5\u4E0A\u3002";
     } else if (kind === "unusable") {
       const firstFix = input.fixes[0];
-      const operationalAdvice = protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
-      if (modelRow !== void 0) next = `\u4E0B\u4E00\u6B65\uFF1A\u5148\u6362\u6A21\u578B\uFF0C\u5E76\u67E5\u4E00\u6B21 /v1/models \u518D\u51B3\u5B9A\u5730\u5740\uFF08${modelRow.id}\uFF09\u3002`;
-      else if (operationalAdvice !== null) next = `\u4E0B\u4E00\u6B65\uFF1A${operationalAdvice}`;
+      const operationalAdvice = firstOperationalStatus === null ? null : operationalNext(firstOperationalStatus);
+      if (operationalAdvice !== null) {
+        next = protocol.length > 0 ? `\u4E0B\u4E00\u6B65\uFF1A${operationalAdvice}\u53E6\u5916\uFF0C\u534F\u8BAE\u5C42\u8FD8\u6709\u5931\u8D25\u884C\u8981\u5355\u72EC\u4FEE\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u3002` : `\u4E0B\u4E00\u6B65\uFF1A${operationalAdvice}`;
+      } else if (modelRow !== void 0) next = "\u4E0B\u4E00\u6B65\uFF1A\u5148\u6362\u6A21\u578B\uFF0C\u5E76\u67E5\u4E00\u6B21 /v1/models \u518D\u51B3\u5B9A\u5730\u5740\u8981\u4E0D\u8981\u6539\u3002";
       else if (firstFix === void 0) next = "\u4E0B\u4E00\u6B65\uFF1A\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5904\u7F6E\u6761\u76EE\uFF1B\u6309\u4E0A\u9762\u7B2C\u4E00\u6761\u5931\u8D25\u7684\u8BC1\u636E\u81EA\u67E5\u3002";
       else next = `\u4E0B\u4E00\u6B65\uFF1A${firstFix.action}`;
     } else {
@@ -390,26 +393,26 @@
     }
     let why;
     if (kind === "not-measured") {
-      why = rank === null ? "\u62A5\u544A\u91CC\u6CA1\u6709 verdict.level\uFF1A\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u5F97\u51FA\u5224\u5B9A\u3002" : `\u8FD9\u6B21\u8FD0\u884C\u6CA1\u8DD1\u5B8C\uFF08${input.completenessNote ?? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5B8C\u6574\u6027\u8BF4\u660E"}\uFF09\uFF0C${input.levelText} \u53EA\u8986\u76D6\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
+      why = rank === null ? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5224\u5B9A\u7B49\u7EA7\uFF1A\u8FD9\u6B21\u8FD0\u884C\u6CA1\u6709\u5F97\u51FA\u5224\u5B9A\u3002" : `\u8FD9\u6B21\u8FD0\u884C\u6CA1\u8DD1\u5B8C\uFF08${input.completenessNote ?? "\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5B8C\u6574\u6027\u8BF4\u660E"}\uFF09\uFF0C\u7B49\u7EA7 ${input.levelText} \u53EA\u8986\u76D6\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
     } else if (kind === "usable") {
-      why = `\u534F\u8BAE\u65B9\u8A00\u5728\u8FD9\u6B21\u8FD0\u884C\u91CC\u4FDD\u6301\u4E00\u81F4\uFF1A${input.levelText} \u8FBE\u5230 RESPONSES-COMPATIBLE \u53CA\u4EE5\u4E0A\uFF08\u7B49\u7EA7\u53EA\u770B\u62A5\u544A\u81EA\u5E26\u7684\u5224\u5B9A\u5B57\u6BB5\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\uFF09\u3002`;
+      why = `\u534F\u8BAE\u65B9\u8A00\u5728\u8FD9\u6B21\u8FD0\u884C\u91CC\u4FDD\u6301\u4E00\u81F4\uFF1A\u7B49\u7EA7 ${input.levelText} \u5DF2\u8FBE\u5230\u53EF\u7528\u95E8\u69DB\uFF08\u7B49\u7EA7\u53EA\u770B\u62A5\u544A\u81EA\u5E26\u7684\u7ED3\u8BBA\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\uFF09\u3002`;
     } else {
-      why = `\u5224\u5B9A\u662F ${input.levelText}\uFF1A\u4F9D\u636E\u5168\u90E8\u6765\u81EA\u62A5\u544A\u81EA\u5DF1\u8BB0\u5F55\u7684\u5931\u8D25\u884C\uFF0C\u4E0D\u662F\u672C\u9875\u7684\u63A8\u6D4B\u3002`;
+      why = `\u7B49\u7EA7\u662F ${input.levelText}\uFF1A\u4F9D\u636E\u5168\u90E8\u6765\u81EA\u62A5\u544A\u81EA\u5DF1\u8BB0\u5F55\u7684\u5931\u8D25\u884C\uFF0C\u4E0D\u662F\u672C\u9875\u7684\u63A8\u6D4B\u3002`;
     }
     let headline;
     const demoTag = input.mock ? "\uFF08\u6A21\u62DF\uFF09" : "";
     if (kind === "usable") {
-      headline = `\u80FD\u7528${demoTag}\uFF1A${input.levelText} \u8FBE\u5230 RESPONSES-COMPATIBLE \u53CA\u4EE5\u4E0A\uFF0C\u800C\u4E14\u8FD9\u6B21\u8FD0\u884C\u662F\u5B8C\u6574\u7684\u3002`;
+      headline = `\u80FD\u7528${demoTag}\uFF1A\u7B49\u7EA7 ${input.levelText} \u5DF2\u8FBE\u5230\u53EF\u7528\u95E8\u69DB\uFF0C\u800C\u4E14\u8FD9\u6B21\u8FD0\u884C\u662F\u5B8C\u6574\u7684\u3002`;
     } else if (kind === "unusable") {
-      headline = `\u4E0D\u80FD\u7528${demoTag}\uFF1A\u5224\u5B9A\u662F ${input.levelText}\uFF0C\u4E0B\u9762\u662F\u62A5\u544A\u8BB0\u5F55\u7684\u539F\u56E0\u3002`;
+      headline = `\u4E0D\u80FD\u7528${demoTag}\uFF1A\u7B49\u7EA7\u662F ${input.levelText}\uFF0C\u4E0B\u9762\u662F\u62A5\u544A\u8BB0\u5F55\u7684\u539F\u56E0\u3002`;
     } else {
       const operationalCause = unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null ? `${firstOperationalStatus} ${firstOperationalReason}` : null;
-      headline = operationalCause !== null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u7AEF\u70B9\u5DF2\u7ECF\u7ED9\u51FA\u539F\u56E0\uFF08${operationalCause}\uFF09\uFF0C\u5269\u4E0B\u7684\u573A\u666F\u6CA1\u6D4B\u5B8C\u2014\u2014${input.levelText} \u53EA\u8986\u76D6\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002` : rank === null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u62A5\u544A\u91CC\u6CA1\u6709\u5224\u5B9A\u3002` : `\u6CA1\u6D4B\u51FA\u6765\uFF08\u6CA1\u6D4B\u5B8C\uFF09${demoTag}\uFF1A${input.levelText} \u53EA\u662F\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
+      headline = operationalCause !== null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u7AEF\u70B9\u5DF2\u7ECF\u7ED9\u51FA\u539F\u56E0\uFF08${operationalCause}\uFF09\uFF0C\u5269\u4E0B\u7684\u573A\u666F\u6CA1\u6D4B\u5B8C\u2014\u2014\u7B49\u7EA7 ${input.levelText} \u53EA\u8986\u76D6\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002` : rank === null ? `\u6CA1\u6D4B\u51FA\u6765${demoTag}\uFF1A\u62A5\u544A\u91CC\u6CA1\u6709\u5224\u5B9A\u3002` : `\u6CA1\u6D4B\u51FA\u6765\uFF08\u6CA1\u6D4B\u5B8C\uFF09${demoTag}\uFF1A\u7B49\u7EA7 ${input.levelText} \u53EA\u662F\u5DF2\u7ECF\u8DD1\u5230\u7684\u90A3\u90E8\u5206\u3002`;
     }
     const warning = kind !== "unusable" && input.warned > 0 ? `\u9876\u5C42\u7ED3\u8BBA\u4E4B\u5916\u8FD8\u6709 ${input.warned} \u6761\u8B66\u544A\u7EA7\u65AD\u8A00\u6CA1\u6709\u901A\u8FC7\uFF1A\u53EA\u770B\u9876\u5C42\u7ED3\u8BBA\u4E0D\u7B49\u4E8E\u5168\u7EFF\uFF0C\u660E\u7EC6\u89C1\u4E0B\u9762\u300C\u5931\u8D25\u4E0E\u6CE8\u610F\u4E8B\u9879\u300D\u91CC\u5E26\u300C\u6CE8\u610F\u300D\u7684\u6761\u76EE\u3002` : null;
     let notMeasured = [];
     if (unfinished) {
-      notMeasured = input.notTested.length > 0 ? input.notTested : ["\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08scope.notTested \u4E3A\u7A7A\u6216\u7F3A\u5931\uFF09\u3002"];
+      notMeasured = input.notTested.length > 0 ? input.notTested : ["\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\u3002"];
     }
     return { kind, headline, why, next, operational, protocol, warning, notMeasured, demo: input.mock };
   }
@@ -508,9 +511,7 @@
   function headerBlock(view, withSamplePicker) {
     const meta = [
       `${esc(view.identity.tool.display)} ${esc(view.identity.version.display)}`,
-      `\u751F\u6210\u65F6\u95F4 ${esc(view.identity.generatedAt.display)}`,
-      `schemaVersion ${esc(view.identity.schemaVersion.display)}`,
-      `mode ${esc(view.identity.mode.display)}`
+      `\u751F\u6210\u65F6\u95F4 ${esc(view.identity.generatedAt.display)}`
     ].join(" \xB7 ");
     const picker = withSamplePicker ? `  <label class="sample-picker">\u62A5\u544A\u6837\u672C
     <select id="sample-select"></select>
@@ -553,6 +554,18 @@ ${view.questions.map(
   <h3>\u56DB\u4E2A\u7B54\u6848\u7684\u5B57\u6BB5\u6765\u6E90</h3>
   <ul class="list">
 ${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u6765\u6E90\uFF1A${esc(q.source)}</li>`).join("\n")}
+  </ul>
+</section>`;
+  }
+  function fieldLinesBlock(view) {
+    return `<section>
+  <h3>\u62A5\u544A\u6807\u8BC6\u5B57\u6BB5\uFF08\u539F\u6837\uFF09</h3>
+  <ul class="list">
+    <li>schemaVersion\uFF1A${esc(view.identity.schemaVersion.display)}</li>
+    <li>mode\uFF1A${esc(view.identity.mode.display)}</li>
+    <li>verdict.level\uFF1A${esc(view.verdict.level.display)}</li>
+    <li>verdict.scope\uFF1A${esc(view.verdict.scope.display)}</li>
+    <li>verdict.incomplete\uFF1A${view.verdict.incomplete.value === null ? esc(view.verdict.incomplete.display) : String(view.verdict.incomplete.value)}</li>
   </ul>
 </section>`;
   }
@@ -599,8 +612,8 @@ ${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u676
   function notTestedBlock(view) {
     if (view.notTested.items.length === 0) {
       return `<section class="panel not-tested">
-  <h3>\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08scope.notTested\uFF09</h3>
-  <p class="note">\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\uFF08<code>${esc(view.notTested.source)}</code> \u4E3A\u7A7A\u6216\u7F3A\u5931\uFF09\uFF1B\u672C\u9875\u4E0D\u628A\u5B83\u5F53\u6210"\u5168\u90E8\u5DF2\u6D4B"\u3002</p>
+  <h3>\u672A\u6D4B\u8BD5\u6E05\u5355\uFF080 \u6761\uFF09</h3>
+  <p class="note">\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u672A\u6D4B\u8BD5\u6E05\u5355\uFF1B\u672C\u9875\u4E0D\u628A\u5B83\u5F53\u6210"\u5168\u90E8\u5DF2\u6D4B"\u3002</p>
 </section>`;
     }
     return `<section class="panel not-tested">
@@ -608,7 +621,7 @@ ${view.questions.map((q, index) => `    <li>${QUESTION_INDEX[index] ?? ""} \u676
   <ul class="list">
 ${view.notTested.items.map((item) => `    <li>${esc(item)}</li>`).join("\n")}
   </ul>
-  <p class="note">\u6765\u6E90 <code>${esc(view.notTested.source)}</code>\u3002\u8FD9\u4E00\u680F\u4E0D\u662F\u7B2C\u4E94\u79CD\u8BA1\u6570\uFF0C\u4E5F\u4E0D\u7B49\u4E8E skipped\uFF1A\u5B83\u8BF4\u660E"\u672C\u6B21\u8FD0\u884C\u6839\u672C\u6CA1\u6709\u8986\u76D6\u8FD9\u4EF6\u4E8B"\u3002</p>
+  <p class="note">\u8FD9\u4E00\u680F\u4E0D\u662F\u7B2C\u4E94\u79CD\u8BA1\u6570\uFF0C\u4E5F\u4E0D\u7B49\u4E8E skipped\uFF1A\u5B83\u8BF4\u660E"\u672C\u6B21\u8FD0\u884C\u6839\u672C\u6CA1\u6709\u8986\u76D6\u8FD9\u4EF6\u4E8B"\u3002</p>
 </section>`;
   }
   function unverifiedBlock(view) {
@@ -682,11 +695,13 @@ ${warning}${group("operational", "\u8FD0\u8425\u6027\u95EE\u9898\uFF08\u7AEF\u70
   <summary>\u6280\u672F\u8BE6\u60C5 \xB7 \u62A5\u544A\u5B57\u6BB5\u539F\u6837</summary>
   <p class="note">\u8FD9\u4E00\u6BB5\u662F\u7ED9\u590D\u67E5\u7528\u7684\uFF1A\u754C\u9762\u4E0A\u7684\u7ED3\u8BBA\u6765\u81EA\u8FD9\u91CC\u5217\u51FA\u7684\u5B57\u6BB5\uFF0C\u672C\u9875\u4E0D\u91CD\u7B97\u3001\u4E0D\u6539\u5199\u3002\u9875\u9762\u4EE3\u53F7\uFF08\u9A8C\u6536\u8BB0\u5F55\u91CC\u7528\u8FD9\u4E9B\u540D\u5B57\uFF09\uFF1AD03 \u7ED3\u679C\u9875 \xB7 D01 \u9996\u6B21\u6D41\u7A0B \xB7 D02 \u6267\u884C \xB7 R01 \u5DE5\u4F5C\u533A \xB7 R06 \u5BFC\u51FA\u3002</p>
 ${verdictTitle(view)}
+${fieldLinesBlock(view)}
 ${sourcesBlock(view)}
 ${ceilingsBlock(view)}
 ${countsBlock(view)}
 ${unverifiedBlock(view)}
 ${scenariosBlock(view)}
+${fixesIndexBlock(view)}
 ${countersBlock(view)}
 </details>`;
   }
@@ -798,7 +813,7 @@ ${scenario.rows.map((row) => {
   function fixesBlock(view) {
     if (view.fixes.length === 0) {
       return `<section class="panel">
-  <h3>\u5904\u7F6E\u6761\u76EE\uFF08fixes\uFF09</h3>
+  <h3>\u5904\u7F6E\u6761\u76EE</h3>
   <p class="note">\u62A5\u544A\u6CA1\u6709\u7ED9\u51FA\u5904\u7F6E\u6761\u76EE\uFF0C\u56E0\u6B64\u5931\u8D25\u884C\u7684"\u5F71\u54CD / \u590D\u73B0\u5EFA\u8BAE"\u663E\u793A\u4E3A\u672A\u63D0\u4F9B\u3002</p>
 </section>`;
     }
@@ -806,24 +821,38 @@ ${scenario.rows.map((row) => {
   <h3>\u5904\u7F6E\u6761\u76EE\uFF08${view.fixes.length} \u6761\uFF09</h3>
 ${view.fixes.map(
       (fix) => `  <article class="failure">
-    <div class="head"><strong>${esc(fix.id)}</strong><span class="badge">${esc(fix.confidence)}</span></div>
     <div class="parts">
-      <div class="part"><span class="k">\u6807\u9898</span>${esc(fix.title)}</div>
+      <div class="part"><span class="k">\u8FD9\u662F\u4EC0\u4E48</span>${esc(fix.title)}</div>
       <div class="part"><span class="k">\u5EFA\u8BAE\u52A8\u4F5C</span>${esc(fix.action)}</div>
-      <div class="part"><span class="k">\u89E6\u53D1\u68C0\u67E5\u9879</span>${esc(fix.triggeredBy.join("\u3001") || MISSING_TEXT2)}</div>
     </div>
   </article>`
     ).join("\n")}
+</section>`;
+  }
+  function fixesIndexBlock(view) {
+    if (view.fixes.length === 0) return "";
+    return `<section>
+  <h3>\u5904\u7F6E\u6761\u76EE\u5BF9\u7167\uFF08\u539F\u6837\uFF09</h3>
+  <table class="detail">
+    <thead><tr><th>\u5904\u7F6E\u6761\u76EE</th><th>\u7F6E\u4FE1\u5EA6</th><th>\u89E6\u53D1\u68C0\u67E5\u9879</th></tr></thead>
+    <tbody>
+${view.fixes.map(
+      (fix) => `      <tr><td class="mono">${esc(fix.id)}</td><td class="mono">${esc(
+        fix.confidence
+      )}</td><td class="mono">${esc(fix.triggeredBy.join("\u3001") || MISSING_TEXT2)}</td></tr>`
+    ).join("\n")}
+    </tbody>
+  </table>
 </section>`;
   }
   function countersBlock(view) {
     return `<section class="panel">
   <h3>\u8BF7\u6C42\u8BA1\u6570</h3>
   <div class="counts">
-    ${countCell("\u5B9E\u9645\u8BF7\u6C42", view.counters.requests.value, "skip", "counters.requests")}
-    ${countCell("\u4E0A\u9650", view.counters.maxRequests.value, "skip", "counters.maxRequests")}
-    ${countCell("\u8D85\u65F6", view.counters.timeouts.value, "skip", "counters.timeouts")}
-    ${countCell("\u8DF3\u8FC7\u573A\u666F", view.counters.skippedScenarios.value, "skip", "counters.skippedScenarios")}
+    ${countCell("\u5B9E\u9645\u8BF7\u6C42", view.counters.requests.value, "skip", "\u8FD0\u884C\u65F6\u771F\u7684\u53D1\u51FA\u53BB\u4E86\u51E0\u6761")}
+    ${countCell("\u4E0A\u9650", view.counters.maxRequests.value, "skip", "\u672C\u6B21\u5141\u8BB8\u7684\u6700\u5927\u6761\u6570")}
+    ${countCell("\u8D85\u65F6", view.counters.timeouts.value, "skip", "\u7B49\u4E0D\u5230\u54CD\u5E94\u7684\u6B21\u6570")}
+    ${countCell("\u8DF3\u8FC7\u573A\u666F", view.counters.skippedScenarios.value, "skip", "\u6CA1\u6709\u8986\u76D6\u5230\u7684\u573A\u666F\u6570")}
   </div>
 </section>`;
   }

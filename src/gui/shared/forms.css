@@ -91,7 +91,7 @@
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -127,7 +127,7 @@
   color: var(--color-text);
   background: var(--color-warn-soft);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
 .consent[hidden] {
@@ -159,11 +159,14 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  /* The radio itself is 13px; the row that wraps it is the hit area, so the row carries the
+     44px minimum (tokens.css exempts the radio input for exactly this reason). */
+  min-height: 44px;
   margin-bottom: var(--space-2);
   padding: var(--space-3);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
@@ -205,10 +208,10 @@
      (focus ring, hairlines, soft fills). */
   background: var(--color-accent-strong);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: background-color var(--transition-fast), border-color var(--transition-fast),
-    transform 80ms var(--ease-out);
+    transform var(--transition-press);
 }
 
 .action-bar button:hover {
@@ -216,7 +219,7 @@
 }
 
 .action-bar button:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .action-bar button[disabled] {
@@ -316,7 +319,7 @@ details[open] > summary::before {
   color: var(--color-text);
   background: var(--color-surface-alt);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

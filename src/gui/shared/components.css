@@ -30,6 +30,20 @@
   padding: var(--space-7) var(--space-5) var(--space-8);
 }
 
+/* R11: headings were inheriting the 1.5 body leading, which is why a 28px title sat in a
+   paragraph's rhythm instead of a heading's. Headings take the tight leading; body text keeps
+   1.5. Measured against the work-order numbers: 标题 28/600 + 1.25. */
+.page h1,
+.page h2,
+.page h3,
+.page h4,
+.verdict-title h2,
+.panel h3,
+.q-card .q-question,
+.failure .head {
+  line-height: var(--leading-tight);
+}
+
 /* Prose inside a 640px column is capped at --measure so a paragraph never turns into a
    line the eye has to sweep back across. Tables and code keep the full column. */
 
@@ -95,15 +109,24 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-sm);
+  /* Measured at 390px: the select's intrinsic width (451px, the longest sample label) pushed
+     the document to 507px. A flex item defaults to min-width:auto, so the select could not
+     shrink below its content; both it and the label are now allowed to shrink instead. */
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .sample-picker select {
   font: inherit;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
 }
 
 .sample-picker select:focus-visible {

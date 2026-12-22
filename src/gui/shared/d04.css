@@ -2,6 +2,12 @@
    dimmed row for an expired record, and a key/value list used for the snapshot, the
    redaction view and the current inputs. */
 .row-table {
+  /* Same measurement as table.detail: at 390px this table's content box reached 718px and
+     widened the document to 759px, because a plain table cannot shrink below its columns.
+     Making the table its own scroll container keeps every column reachable without ever
+     pushing the page sideways. */
+  display: block;
+  overflow-x: auto;
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;

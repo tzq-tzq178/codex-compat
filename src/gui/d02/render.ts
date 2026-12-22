@@ -86,6 +86,7 @@ export function renderD02Page(view: D02View, options: D02RenderOptions): string 
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>codex-compat · 检测进行中</title>
 <style>${options.css}</style>
 </head>

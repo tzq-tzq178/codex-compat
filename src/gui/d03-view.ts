@@ -451,21 +451,23 @@ export function buildD03ViewFromReport(input: unknown): D03View {
   if (criticalUnrecorded !== null && criticalUnrecorded > 0) {
     unverifiedBits.push(`关键项无记录数：${criticalUnrecorded}`);
   }
-  if (unrecordedIds.length > 0) unverifiedBits.push(`无记录的声明检查项：${unrecordedIds.join('、')}`);
+  if (unrecordedIds.length > 0) {
+    unverifiedBits.push(`无记录的声明检查项：${unrecordedIds.length} 个（清单在技术详情里）`);
+  }
   if (criticalNotApplicable !== null && criticalNotApplicable > 0) {
     unverifiedBits.push(`关键项不适用数：${criticalNotApplicable}（不适用不等于已验证）`);
   }
   if (realCliTested === null) unverifiedBits.push('真实 Codex CLI：报告未提供该字段');
   else if (realCliTested === false) unverifiedBits.push('真实 Codex CLI：未验证');
-  if (cliLevel === null && realCliTested === true) unverifiedBits.push('cliLevel：报告未提供');
-  if (cliVerified === false) unverifiedBits.push('cliVerified=false：没有真实 CLI 会话作为证据');
+  if (cliLevel === null && realCliTested === true) unverifiedBits.push('CLI 能力等级：报告未提供');
+  if (cliVerified === false) unverifiedBits.push('真实 CLI 会话：没有，所以这条结论没有 CLI 侧证据');
 
   const questions: D03Question[] = [
     {
       question: '这次得出了什么结论？',
       answer: mock
         ? `模拟运行的判定：${levelText}（模拟证据的结论，不是真实网关的结论）`
-        : `判定：${levelText}（原样引用 verdict.level，本页不重新计算）`,
+        : `判定：${levelText}（等级沿用报告自己的结论，本页不重新计算）`,
       source: mock ? 'verdict.level / mode' : 'verdict.level',
       boundary,
     },
@@ -491,14 +493,14 @@ export function buildD03ViewFromReport(input: unknown): D03View {
       boundary:
         notTested.length > 0
           ? `未测试清单（${notTested.length} 条，与 skipped 分开呈现）：${notTested.slice(0, 3).join('；')}${notTested.length > 3 ? ' …' : ''}`
-          : '本次运行没有给出未测试清单（scope.notTested 为空或缺失）。',
+          : '本次运行没有给出未测试清单。',
     },
   ];
 
   const warningsExtra: string[] = [];
-  if (Object.keys(countersBlock).length === 0) warningsExtra.push('counters 整块缺失：请求计数显示"未提供"，不显示 0。');
-  if (schemaVersion === null) warningsExtra.push('schemaVersion 缺失：无法核对报告字段口径。');
-  if (asString(report.generatedAt) === null) warningsExtra.push('generatedAt 缺失。');
+  if (Object.keys(countersBlock).length === 0) warningsExtra.push('报告里没有请求计数这一块：计数一律显示"未提供"，不显示 0。');
+  if (schemaVersion === null) warningsExtra.push('报告没有版本号：无法核对报告字段口径。');
+  if (asString(report.generatedAt) === null) warningsExtra.push('报告没有生成时间。');
 
   const conclusion = buildConclusion({
     level: verdictLevel,
@@ -678,13 +680,21 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
       : '下一步：用这个端点跑一次真实 Codex CLI 会话，才有可能到 CODEX-SMOKE-TESTED 及以上。';
   } else if (kind === 'unusable') {
     const firstFix = input.fixes[0];
-    // P0-6: with nothing but operational causes, the next step is the operational one — a 402 or
-    // a 503 leaves no protocol defect to patch, so naming the address would send the reader after
-    // the wrong thing.
-    const operationalAdvice =
-      protocol.length === 0 && firstOperationalStatus !== null ? operationalNext(firstOperationalStatus) : null;
-    if (modelRow !== undefined) next = `下一步：先换模型，并查一次 /v1/models 再决定地址（${modelRow.id}）。`;
-    else if (operationalAdvice !== null) next = `下一步：${operationalAdvice}`;
+    /*
+     * P0-6 (visual-gate round): an operational cause leads, even when the report also carries
+     * protocol failures. The review caught a 402 report whose next step was routing advice
+     * ("check /v1/models, maybe change the base path") — rewriting an address cannot refill a
+     * balance, so the account step comes first and the protocol defect is named after it as a
+     * separate thing to fix. This reorders advice only; the verdict and the failure set are
+     * untouched.
+     */
+    const operationalAdvice = firstOperationalStatus === null ? null : operationalNext(firstOperationalStatus);
+    if (operationalAdvice !== null) {
+      next =
+        protocol.length > 0
+          ? `下一步：${operationalAdvice}另外，协议层还有失败行要单独修，明细见下面「失败与注意事项」。`
+          : `下一步：${operationalAdvice}`;
+    } else if (modelRow !== undefined) next = '下一步：先换模型，并查一次 /v1/models 再决定地址要不要改。';
     else if (firstFix === undefined) next = '下一步：报告没有给出处置条目；按上面第一条失败的证据自查。';
     else next = `下一步：${firstFix.action}`;
   } else {
@@ -711,22 +721,22 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   if (kind === 'not-measured') {
     why =
       rank === null
-        ? '报告里没有 verdict.level：这次运行没有得出判定。'
-        : `这次运行没跑完（${input.completenessNote ?? '报告没有给出完整性说明'}），${
+        ? '报告没有给出判定等级：这次运行没有得出判定。'
+        : `这次运行没跑完（${input.completenessNote ?? '报告没有给出完整性说明'}），等级 ${
             input.levelText
           } 只覆盖已经跑到的那部分。`;
   } else if (kind === 'usable') {
-    why = `协议方言在这次运行里保持一致：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上（等级只看报告自带的判定字段，本页不重算）。`;
+    why = `协议方言在这次运行里保持一致：等级 ${input.levelText} 已达到可用门槛（等级只看报告自带的结论，本页不重算）。`;
   } else {
-    why = `判定是 ${input.levelText}：依据全部来自报告自己记录的失败行，不是本页的推测。`;
+    why = `等级是 ${input.levelText}：依据全部来自报告自己记录的失败行，不是本页的推测。`;
   }
 
   let headline: string;
   const demoTag = input.mock ? '（模拟）' : '';
   if (kind === 'usable') {
-    headline = `能用${demoTag}：${input.levelText} 达到 RESPONSES-COMPATIBLE 及以上，而且这次运行是完整的。`;
+    headline = `能用${demoTag}：等级 ${input.levelText} 已达到可用门槛，而且这次运行是完整的。`;
   } else if (kind === 'unusable') {
-    headline = `不能用${demoTag}：判定是 ${input.levelText}，下面是报告记录的原因。`;
+    headline = `不能用${demoTag}：等级是 ${input.levelText}，下面是报告记录的原因。`;
   } else {
     const operationalCause =
       unfinished && protocol.length === 0 && firstOperationalStatus !== null && firstOperationalReason !== null
@@ -734,10 +744,10 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
         : null;
     headline =
       operationalCause !== null
-        ? `没测出来${demoTag}：端点已经给出原因（${operationalCause}），剩下的场景没测完——${input.levelText} 只覆盖跑到的那部分。`
+        ? `没测出来${demoTag}：端点已经给出原因（${operationalCause}），剩下的场景没测完——等级 ${input.levelText} 只覆盖跑到的那部分。`
         : rank === null
           ? `没测出来${demoTag}：报告里没有判定。`
-          : `没测出来（没测完）${demoTag}：${input.levelText} 只是已经跑到的那部分。`;
+          : `没测出来（没测完）${demoTag}：等级 ${input.levelText} 只是已经跑到的那部分。`;
   }
 
   const warning =
@@ -748,9 +758,7 @@ function buildConclusion(input: ConclusionInput): D03Conclusion {
   let notMeasured: string[] = [];
   if (unfinished) {
     notMeasured =
-      input.notTested.length > 0
-        ? input.notTested
-        : ['报告没有给出未测试清单（scope.notTested 为空或缺失）。'];
+      input.notTested.length > 0 ? input.notTested : ['报告没有给出未测试清单。'];
   }
 
   return { kind, headline, why, next, operational, protocol, warning, notMeasured, demo: input.mock };

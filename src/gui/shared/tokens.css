@@ -31,8 +31,10 @@
   --space-7: 48px;
   --space-8: 64px;
 
+  /* Three radii, three jobs: badges 6px, controls 10px, cards 12px (work-order §四). */
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-control: 10px;
+  --radius-md: 12px;
   --radius-lg: 12px;
 
   /* System stack first: the page should look like the OS the operator is on, not like a
@@ -48,7 +50,10 @@
   --text-md: 15px;
   --text-lg: 17px;
   --text-xl: 28px;
-  --leading: 1.6;
+  /* Work-order §四: body copy at 1.5, headings tighter. The token is the body value; the
+     heading rules carry their own 1.25. */
+  --leading: 1.5;
+  --leading-tight: 1.25;
 
   /* One column, centered, three widths only.
      `--page-width` is the default for pages that are read top-down (results, workspace,
@@ -100,12 +105,70 @@
   --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.06);
 
   --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.35);
-  /* Transitions: short, and springy only where a control answers a press. */
-  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* Transitions: work-order §四 — a press answers in 100ms, a state or page change takes
+     200–250ms, and the curve is the "settles fast, stops gently" one. Only transform and
+     opacity are animated anywhere, so no rule can cost a layout pass. */
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
-  --transition-fast: 120ms var(--ease-out);
-  --transition-base: 180ms var(--ease-out);
+  --transition-press: 100ms var(--ease-out);
+  --transition-fast: 200ms var(--ease-out);
+  --transition-base: 250ms var(--ease-out);
   /* A light blur is allowed on fixed layers only (the sticky table header). Blurring
      scrolling content costs frames on office machines and buys nothing. */
   --blur-fixed: saturate(180%) blur(12px);
+}
+
+/*
+ * Work-order §四 allows exactly three weights: 400, 500, 600 — no global bold. The UA default
+ * for <strong>, <b> and <th> is 700, which would smuggle a fourth weight onto every page that
+ * quotes a report field. This rule is the floor, not the ceiling: any class-scoped weight
+ * (components.css, the page stylesheets) still wins on specificity.
+ */
+strong,
+b,
+th,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+}
+
+/*
+ * Touch targets. Work-order §四 asks for a ≥44px hit area, and that is a property of the
+ * control, not of the viewport: a tablet is wide and still finger-driven, so this cannot live
+ * behind a max-width media query. Radios and checkboxes are excluded because their hit area is
+ * the label that wraps them (see .mode-choice / .scenario-set / .consent).
+ */
+input:not([type='radio']):not([type='checkbox']),
+select,
+button,
+textarea,
+summary {
+  min-height: 44px;
+}
+
+/* A link that acts as a control (a row action, a back button, a jump to details) needs the
+   same hit area. */
+a.link,
+.action-bar a,
+.page td a,
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Links that live inside prose widen their hit area with vertical padding instead of a box:
+   padding on an inline element does not enter the line box, so the paragraph keeps its rhythm
+   while the finger gets 44px. */
+.page p a:not(.link),
+.page li a:not(.link),
+.page .note a:not(.link) {
+  /* R12: an inline link is a finger target too. 14px of vertical padding on a 16px line box
+     measures 44px of border box (measured: 40px at 12px), and vertical padding on an inline
+     box does not move the paragraph's rhythm. */
+  padding-block: 14px;
 }
