@@ -29,9 +29,9 @@ raw response bodies appear in this file.
 
 | Id | Entry | Run date (UTC) | codex-compat | Outcome | Verdict | Evidence | Report in this repository | Report SHA-256 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S01 | Callbox (named by its report filename) | 2026-12-19T18:00:12Z | `0.1.6` | completed, 7/8 requests, 0 timeouts | `RESPONSES-COMPATIBLE` | raw report, 67 rows: 46 pass / 6 warn / 1 warning-level fail / 14 skip; five of five scenarios; `cliSmoke: null` | [gui/d03/samples/real-callbox.report.json](../gui/d03/samples/real-callbox.report.json) | `7686d20c2674a675d4354ae3e12b2d68e2ecc1d0553ed782f204f5a722b1c519` |
+| S01 | Callbox (named by its report filename) | 2026-12-19T18:00:12Z | `0.1.6` | completed, 7/8 requests, 0 timeouts | `RESPONSES-COMPATIBLE` | raw report, 67 rows: 46 pass / 6 warn / 1 warning-level fail / 14 skip; five of five scenarios; `cliSmoke: null` | [gui/d03/samples/real-callbox.report.json](../../gui/d03/samples/real-callbox.report.json) | `7686d20c2674a675d4354ae3e12b2d68e2ecc1d0553ed782f204f5a722b1c519` |
 | S02 | earlier run of the same provider as S03 | before 2026-12-19 | — | completed | historical record only; no verdict is quoted for it here | no raw JSON retained | — | — |
-| S03 | API易 (named by its report filename) | 2026-12-19T19:10:42Z | `0.1.6` | completed, 7/8 requests, 0 timeouts | `RESPONSES-COMPATIBLE` | raw report, 67 rows: 49 pass / 4 warn / 0 fail / 14 skip; five of five scenarios; `cliSmoke: null` | [gui/d03/samples/real-apiyi.report.json](../gui/d03/samples/real-apiyi.report.json) | `5b7dff0d451e7c4dbd5c5e468a2d76ef81b8f11c156e58e039197ad3774b3224` |
+| S03 | API易 (named by its report filename) | 2026-12-19T19:10:42Z | `0.1.6` | completed, 7/8 requests, 0 timeouts | `RESPONSES-COMPATIBLE` | raw report, 67 rows: 49 pass / 4 warn / 0 fail / 14 skip; five of five scenarios; `cliSmoke: null` | [gui/d03/samples/real-apiyi.report.json](../../gui/d03/samples/real-apiyi.report.json) | `5b7dff0d451e7c4dbd5c5e468a2d76ef81b8f11c156e58e039197ad3774b3224` |
 | S04–S10 | seven further entries, names withheld | 2026-12-19 | `0.1.6` | not retained | **unverified** | no raw evidence; the earlier `NOT-READY` claim for these rows was never substantiated | — | — |
 
 The report hashes are the files in this tree, so `sha256sum gui/d03/samples/real-callbox.report.json` and its

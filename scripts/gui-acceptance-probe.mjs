@@ -382,11 +382,43 @@ async function screenshot(session, file) {
   return { file, url: await session.evaluate('location.href') };
 }
 
+/** `?sample=<key>` on the D03 page names the report sample a frame must show; null when absent. */
+function sampleKeyOf(url) {
+  return new URL(url).searchParams.get('sample');
+}
+
+/**
+ * A D03 frame is only evidence of the sample it names if the picker really shows that sample.
+ * A fragment-only navigation (`#example-fail-no-tools` → `#example-pass`) is a same-document
+ * navigation, and the built page reads the fragment once at load: the conclusion element stays
+ * present while the page still shows the previous sample. Asking for the sample through the
+ * query forces a new document, and reading the picker back proves which sample was measured —
+ * in R16 the `result-usable-390` frame silently re-measured the failing sample (860 duplicate
+ * contrast rows) because the probe only waited for `.panel.conclusion` to exist.
+ */
+async function waitForSample(session, url) {
+  const sample = sampleKeyOf(url);
+  if (sample === null) return null;
+  let shown = null;
+  for (let i = 0; i < 16; i += 1) {
+    shown = await session.evaluate(`(() => { const s = document.querySelector('#sample-select'); return s === null ? null : s.value; })()`);
+    if (shown === sample) return shown;
+    await sleep(250);
+  }
+  throw new Error(`asked for sample ${sample}, the page shows ${String(shown)} at ${String(await session.evaluate('location.href'))}`);
+}
+
 async function snapshot(session, name, url, viewport, expandFold) {
   await session.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
   await session.send('Page.navigate', { url });
   await sleep(900);
-  if (url.includes('#')) {
+  if (sampleKeyOf(url) !== null) {
+    try {
+      await waitForSample(session, url);
+    } catch (error) {
+      throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  } else if (url.includes('#')) {
     for (let i = 0; i < 12; i += 1) {
       if ((await session.evaluate(`Boolean(document.querySelector('.panel.conclusion'))`)) === true) break;
       await sleep(250);
@@ -400,6 +432,8 @@ async function snapshot(session, name, url, viewport, expandFold) {
     name,
     url,
     viewport,
+    sample: sampleKeyOf(url),
+    fold: expandFold === true,
     measured: await session.evaluate(MEASURE),
     scanned: await session.evaluate(SCAN),
     contrast: await session.evaluate(CONTRAST),
@@ -463,6 +497,54 @@ function conclusionChecks(page, expectation) {
       name: `${page.name}: conclusion headline says ${expectation.headline}`,
       ok: c !== null && c.headline.includes(expectation.headline),
       detail: String(c === null ? null : c.headline),
+    },
+  ];
+}
+
+/**
+ * The report's frames must each be a distinct piece of evidence: distinct names, distinct
+ * URL + viewport + fold states, and — for the frames that name a report sample — different
+ * rendered text between samples. A frame that silently kept the previous sample produces an
+ * identical row set, which is a duplicate, not evidence (R16: `result-usable-390` duplicated
+ * `result-protocol-390`'s 860 contrast rows almost line for line).
+ */
+function snapshotUniquenessChecks(pages) {
+  const names = pages.map((page) => page.name);
+  const repeatedNames = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
+  const states = pages.map((page) => `${page.url} | ${String(page.viewport.width)}x${String(page.viewport.height)} | ${page.fold === true ? 'fold open' : 'fold closed'}`);
+  const repeatedStates = [...new Set(states.filter((state, index) => states.indexOf(state) !== index))];
+  const rowsOf = (page) => JSON.stringify(page.contrast.map((row) => [row.selector, row.text, row.fg, row.bg, String(row.size), String(row.weight)]));
+  const sampleRows = new Map();
+  for (const page of pages) {
+    const sample = sampleKeyOf(page.url);
+    if (sample !== null) sampleRows.set(sample, rowsOf(page));
+  }
+  const sampleKeys = [...sampleRows.keys()];
+  const identicalSamples = [];
+  for (let i = 0; i < sampleKeys.length; i += 1) {
+    for (let j = i + 1; j < sampleKeys.length; j += 1) {
+      if (sampleRows.get(sampleKeys[i]) === sampleRows.get(sampleKeys[j])) {
+        identicalSamples.push(`${sampleKeys[i]} = ${sampleKeys[j]}`);
+      }
+    }
+  }
+  return [
+    {
+      name: `snapshots: ${String(pages.length)} frames have distinct names`,
+      ok: repeatedNames.length === 0,
+      detail: repeatedNames.length === 0 ? 'no repeated name' : JSON.stringify(repeatedNames),
+    },
+    {
+      name: 'snapshots: no two frames measure the same URL, viewport and fold state',
+      ok: repeatedStates.length === 0,
+      detail: repeatedStates.length === 0 ? `${String(states.length)} distinct states` : JSON.stringify(repeatedStates),
+    },
+    {
+      name: `snapshots: samples render different text (${sampleKeys.join(', ')})`,
+      ok: identicalSamples.length === 0,
+      detail: identicalSamples.length === 0
+        ? `${String(sampleKeys.length)} samples, no identical contrast row set`
+        : `identical rows: ${JSON.stringify(identicalSamples)}`,
     },
   ];
 }
@@ -551,11 +633,13 @@ async function main() {
       await shoot(await snapshot(session, 'first-screen-390', `${base}/`, PHONE, false)),
       await shoot(await snapshot(session, 'first-screen-390-advanced', `${base}/`, PHONE, true)),
       await snapshot(session, 'first-screen-1200', `${base}/`, DESKTOP, false),
-      await snapshot(session, 'result-protocol-390', `${base}/d03#example-fail-no-tools`, PHONE, false),
-      await shoot(await snapshot(session, 'result-protocol-390-fold', `${base}/d03#example-fail-no-tools`, PHONE, true)),
+      // R16 fix: the sample is asked for through `?sample=` (a new document), never `#<key>` —
+      // a fragment-only navigation is same-document, and the page reads the fragment once at load.
+      await snapshot(session, 'result-protocol-390', `${base}/d03?sample=example-fail-no-tools`, PHONE, false),
+      await shoot(await snapshot(session, 'result-protocol-390-fold', `${base}/d03?sample=example-fail-no-tools`, PHONE, true)),
       // R16: the fourth conclusion class and the neutral pages have their own palettes, so they are
       // measured too — a usable result page carries the pass tones, the workspace page the counters.
-      await snapshot(session, 'result-usable-390', `${base}/d03#example-pass`, PHONE, false),
+      await snapshot(session, 'result-usable-390', `${base}/d03?sample=example-pass`, PHONE, false),
       await snapshot(session, 'workspace-empty-390', `${base}/runs`, PHONE, false),
     ];
     // The two fold-open snapshots get a long path injected and are measured again, then reloaded
@@ -567,12 +651,7 @@ async function main() {
       // last frame, and a check that measures whatever happens to be loaded measures the wrong page.
       await session.send('Page.navigate', { url: page.url });
       await sleep(900);
-      if (page.url.includes('#')) {
-        for (let i = 0; i < 12; i += 1) {
-          if ((await session.evaluate(`Boolean(document.querySelector('.panel.conclusion'))`)) === true) break;
-          await sleep(250);
-        }
-      }
+      await waitForSample(session, page.url);
       const injected = await session.evaluate(LONG_TOKEN_INJECT);
       if (injected === null) throw new Error(`no <code> in the open fold of ${page.name}`);
       const loaded = await session.evaluate('location.href');
@@ -582,11 +661,20 @@ async function main() {
       await snapshot(session, page.name, page.url, page.viewport, true);
     }
     report = { base, root, generatedAt: new Date().toISOString(), pages, longTokens, shots };
-    all = pages.flatMap((page) => checksFor(page)).concat(
-      conclusionChecks(pages[3], { classList: 'unusable tone-fail', headline: '不能用' }),
-      longTokenChecks(longTokens[0]),
-      longTokenChecks(longTokens[1]),
-    );
+    const sampleChecks = pages
+      .filter((page) => page.sample !== null)
+      .map((page) => ({
+        name: `${page.name}: the frame shows report sample ${String(page.sample)}`,
+        ok: page.sample === sampleKeyOf(page.url),
+        detail: `sample-select=${String(page.sample)} contrast-rows=${String(page.contrast.length)}`,
+      }));
+    all = pages.flatMap((page) => checksFor(page))
+      .concat(sampleChecks, snapshotUniquenessChecks(pages))
+      .concat(
+        conclusionChecks(pages[3], { classList: 'unusable tone-fail', headline: '不能用' }),
+        longTokenChecks(longTokens[0]),
+        longTokenChecks(longTokens[1]),
+      );
     for (const check of all) log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}  ${check.detail}`);
   } finally {
     browser.kill();
