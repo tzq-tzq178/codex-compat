@@ -6,8 +6,9 @@
  *
  * Exclusion method (the only one used here): before the check, everything inside a
  * `<details>…</details>` fold is dropped — that is where each page puts its technical half —
- * together with `<script>`/`<style>` bodies. Tags are then stripped, so the check reads the
- * words a visitor actually sees, not class names, ids or hrefs.
+ * together with `<script>`/`<style>` bodies and the `<head>` (the tab title is chrome, and some
+ * pages carry their code in it deliberately). Tags are then stripped, so the check reads the
+ * words a visitor sees in the page body, not class names, ids or hrefs.
  *
  * The states are taken from the real server (not from a renderer call), because that is the
  * HTML a reviewer opens: first screen, precheck/confirm, running, result, and the error and
@@ -57,6 +58,10 @@ function visibleText(html: string): string {
   return html
     .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    /* Chrome, not the main area: `<head>` holds the tab title, and several pages keep their code
+       in the title on purpose (`项目视图 (R01) · codex-compat`). The browser probe reads body text
+       for the same reason. */
+    .replace(/<head\b[\s\S]*?<\/head>/gi, ' ')
     // A fold is the technical half of the page: allowed to name these things.
     .replace(/<details\b[\s\S]*?<\/details>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
@@ -231,6 +236,25 @@ describe('the main area of every page state', { timeout: 180_000 }, () => {
     /* 6. empty page: the history page with nothing in it yet */
     const empty = await get('/d04');
     if (empty.status === 200) hits.push(...scan('empty (history)', empty.html));
+
+    /* 7. the neutral pages: workspace, projects, the document editor and the export page.
+       R16: the workspace page used to say 新建检测（D01） in its empty state — the internal code
+       reached the main area on a page this scan never opened, so the browser probe found it first.
+       The two document pages render a checked-in file verbatim, so their scan allows the file's
+       own text (the export fixture names `gui-acceptance/05-R06/…` in an evidence path) while the
+       page's own chrome stays under the full rule — the same split the archived-report scan uses. */
+    const payloadPages: [string, string, string][] = [
+      ['/r06', 'export', join(REPO, 'src/gui/r06/fixtures/export-evidence.json')],
+    ];
+    for (const [path, label, fixture] of payloadPages) {
+      const page = await get(path);
+      if (page.status !== 200) continue;
+      hits.push(...scanAgainstPayload(label, page.html, JSON.parse(readFileSync(fixture, 'utf8'))));
+    }
+    for (const [path, label] of [['/runs', 'workspace (empty)'], ['/projects', 'projects'], ['/r04', 'document editor']] as const) {
+      const page = await get(path);
+      if (page.status === 200) hits.push(...scan(label, page.html));
+    }
 
     expect(hits.join('\n')).toBe('');
   });

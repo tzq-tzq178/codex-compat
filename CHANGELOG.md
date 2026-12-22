@@ -195,20 +195,26 @@ and no publish belong to this round.
   the version boundary instead of implying the command already works.
 - **`codex-compat gui` starts that page.** `127.0.0.1` only, default port `4517`, prints `GUI_PORT=<n>` and the
   address actually bound; a busy port is replaced by a free one and the printed address is the real one.
-- **The result page reaches four conclusions, in words**: usable (`能用` / `能用，但有保留`), operational
-  (`能用，但卡在端点或账号侧`), unusable (`不能用：协议层不兼容`) and not measured (`没测完`), with a tone word
-  beside the headline. An operational failure is judged on the HTTP status (401/402/403/404/429, or an upstream
+- **The result page reaches four conclusions, in words**: usable (`能用`; `能用，但有保留` when warning-level
+  failures came up), operational (`未通过：卡在端点或账号侧`), unusable (`不能用：协议层不兼容`) and not measured
+  (`没测完` / `没测出来`), with a tone word beside the headline — the class name is the code's own, so a released
+  description cannot quietly rename it. An operational failure is judged on the HTTP status (401/402/403/404/429, or an upstream
   5xx) and gives quota, credential or route advice — never protocol advice; a partial run that also hit a critical
   failure stays `不能用`, never `没测完`.
 - **The main area carries no internal words.** Assertion ids, `verdict.level`, `incomplete=true` and absolute
   paths moved into the collapsed technical detail, which now also quotes the report's own wording for the
   expected / cause / remediation lines; a 64-character token inside that fold wraps instead of widening the page.
-  Pinned by `tests/gui-main-area-words.test.ts`, `tests/gui-d03-render.test.ts` and the 390 px pass.
+  The scan covers the neutral pages too (the workspace page's empty state used to name `D01`, and the document
+  editor's own note opened with `R04`). Pinned by `tests/gui-main-area-words.test.ts`, `tests/gui-d03-render.test.ts`
+  and the 390 px pass.
 - **The visual gates are measured, not eyeballed**: radius 10 px for controls, 12 px for surfaces, 6 px for
   badges; weights `400/500/600`; motion `100 ms` for a press, `200 ms` and `250 ms` for a state or page change;
-  44 px touch targets; no horizontal overflow at 390 px; and link/accent contrast at least 4.5:1 (`#0062CC` on the
-  light surfaces). Pinned by `tests/gui-styles.test.ts` and the packaged-page probe
-  (`npm run check:gui-acceptance`, 24 browser checks).
+  44 px touch targets; no horizontal overflow at 390 px; and **every word colour the pages use clears 4.5:1 on the
+  surface it actually sits on** — computed from `tokens.css` by the test and measured on every rendered text node
+  by the probe, which is how `#0062CC` for links, `#1a7a35` for the pass word, `#67676c` for secondary text and
+  `#616168` for the "not measured" family got their values (the earlier claim of "link/accent contrast at least
+  4.5:1" was false for accent-as-text and for the not-measured word on the failure card's tint). Pinned by
+  `tests/gui-styles.test.ts` and the packaged-page probe (`npm run check:gui-acceptance`, 39 browser checks).
 - **README and `docs/gui-local.md` tell the same story as the code**: starting from a checkout or from the
   packaged CLI, loopback binding, the DEMO run, what a live run costs, and how a key is handed over — into the
   child's environment, never the command line, a log, a response or a run snapshot.

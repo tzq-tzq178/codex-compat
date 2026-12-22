@@ -134,6 +134,131 @@ const SCAN = `(() => {
 })()`;
 
 /**
+ * R16 (fourth visual-gate round): the README claimed "links and the accent colour clear 4.5:1",
+ * and the claim was false — `--color-accent` is a fill, and as a text colour it measured 4.02:1,
+ * 3.59:1 and 3.69:1 in three places. This measurement is what decides the claim: every text node
+ * the page actually renders (and every generated `::before`/`::after` string, which counts as text
+ * too) is composited against its real backdrop and compared with the WCAG floor for its size.
+ * Semi-transparent backgrounds are composited onto white rather than skipped, because a surface
+ * tint would otherwise turn a real failure into "not measured". Folds are opened first: folded
+ * text is text, and behind a closed `<details>` is exactly where a regression would hide.
+ */
+const CONTRAST = `(() => {
+  const round = (n) => Math.round(n * 100) / 100;
+  const parse = (text) => {
+    const match = /rgba?\\(([^)]+)\\)/.exec(String(text || ''));
+    if (match === null) return null;
+    const parts = match[1].split(',').map((value) => Number(value.trim()));
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+  };
+  const over = (top, bottom) => ({
+    r: top.r * top.a + bottom.r * (1 - top.a),
+    g: top.g * top.a + bottom.g * (1 - top.a),
+    b: top.b * top.a + bottom.b * (1 - top.a),
+    a: 1,
+  });
+  const lum = (color) => {
+    const channel = (value) => {
+      const v = value / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+  };
+  const ratio = (a, b) => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const backdrop = (element) => {
+    const layers = [];
+    let node = element;
+    while (node !== null && node.nodeType === 1) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== '' && style.backgroundImage !== 'none') return { image: style.backgroundImage };
+      const color = parse(style.backgroundColor);
+      if (color !== null && color.a > 0) {
+        layers.push(color);
+        if (color.a >= 1) break;
+      }
+      node = node.parentElement;
+    }
+    let result = { r: 255, g: 255, b: 255, a: 1 };
+    for (let index = layers.length - 1; index >= 0; index -= 1) result = over(layers[index], result);
+    return result;
+  };
+  const rgb = (color) => 'rgb(' + [color.r, color.g, color.b].map((v) => Math.round(v)).join(', ') + ')';
+  const label = (element) => {
+    const id = element.id === '' ? '' : '#' + element.id;
+    const classes = [...element.classList].slice(0, 3);
+    return element.tagName.toLowerCase() + id + (classes.length === 0 ? '' : '.' + classes.join('.'));
+  };
+  for (const fold of [...document.querySelectorAll('details')]) fold.open = true;
+  const rows = [];
+  const readable = (element, rect, style) => {
+    if (rect.width === 0 || rect.height === 0) return false;
+    if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
+    if (element.closest('[aria-hidden="true"]') !== null) return false;
+    return true;
+  };
+  const push = (element, text, color, size, weight) => {
+    const background = backdrop(element);
+    if (background.image) {
+      rows.push({ selector: label(element), text: text.slice(0, 40), fg: rgb(color), bg: 'image', ratio: null, floor: 4.5, pass: true, note: 'background image — not measured' });
+      return;
+    }
+    const composed = color.a < 1 ? over(color, background) : color;
+    const value = ratio(composed, background);
+    const large = size >= 24 || (size >= 18.66 && weight >= 700);
+    const floor = large ? 3 : 4.5;
+    rows.push({
+      selector: label(element),
+      text: text.slice(0, 40),
+      fg: rgb(composed),
+      bg: rgb(background),
+      size: round(size),
+      weight,
+      ratio: round(value),
+      floor,
+      pass: value + 1e-9 >= floor,
+    });
+  };
+  const skip = { SCRIPT: true, STYLE: true, TEMPLATE: true, NOSCRIPT: true };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node !== null) {
+    const text = String(node.nodeValue || '').replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim();
+    const element = node.parentElement;
+    if (text !== '' && element !== null && skip[element.tagName] !== true) {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const color = parse(style.color);
+      if (color !== null && readable(element, rect, style)) {
+        push(element, text, color, Number.parseFloat(style.fontSize), Number.parseInt(style.fontWeight, 10) || 400);
+      }
+    }
+    node = walker.nextNode();
+  }
+  /* Generated content is text too: a disclosure glyph or an arrow drawn by ::before has its own
+     colour and its own contrast ratio, and it never appears as a text node. */
+  for (const element of [...document.querySelectorAll('body *')]) {
+    for (const pseudo of ['::before', '::after']) {
+      const style = getComputedStyle(element, pseudo);
+      const content = String(style.content || '');
+      if (content === '' || content === 'none' || content === 'normal') continue;
+      const text = content.replace(/^"|"$/g, '').trim();
+      if (text === '') continue;
+      const outer = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const color = parse(style.color);
+      if (color !== null && readable(element, rect, outer)) {
+        push(element, text, color, Number.parseFloat(style.fontSize), Number.parseInt(style.fontWeight, 10) || 400);
+      }
+    }
+  }
+  return rows;
+})()`;
+
+/**
  * R12 (third visual-gate round): monospace tokens — absolute paths, 64-character SHA-256 — are
  * single unbreakable words when they contain no hyphen or slash. On a 390px screen they must wrap
  * instead of widening the document. A local checkout with a short path would pass without ever
@@ -277,13 +402,14 @@ async function snapshot(session, name, url, viewport, expandFold) {
     viewport,
     measured: await session.evaluate(MEASURE),
     scanned: await session.evaluate(SCAN),
+    contrast: await session.evaluate(CONTRAST),
   };
 }
 
 /** Every check returns { name, ok, detail }; the caller prints them and decides the exit code. */
 function checksFor(page) {
   const checks = [];
-  const { measured, scanned } = page;
+  const { measured, scanned, contrast } = page;
   checks.push({
     name: `${page.name}: no frozen word in the main area`,
     ok: scanned.hits.length === 0,
@@ -307,6 +433,17 @@ function checksFor(page) {
     name: `${page.name}: every button carries the control spec (10px, ≥44px, an eased transition, weight ≤600)`,
     ok: measured.buttons.every((entry) => entry.radius === '10px' && entry.h >= 44 && entry.transition !== '0s' && Number(entry.weight) <= 600),
     detail: measured.buttons.map((entry) => `${entry.text || '(unlabelled)'} r=${entry.radius} h=${String(entry.h)} t=${entry.transition} wght=${entry.weight}`).join(' | '),
+  });
+  const below = contrast.filter((row) => row.pass === false);
+  checks.push({
+    name: `${page.name}: every rendered text node clears its contrast floor (${String(contrast.length)} rows)`,
+    ok: below.length === 0,
+    detail: below.length === 0
+      ? 'nothing below the floor'
+      : below
+        .slice(0, 5)
+        .map((row) => `${row.selector} [${String(row.size)}px/${String(row.weight)}] ${String(row.ratio)} < ${String(row.floor)} — ${row.fg} on ${row.bg} — "${row.text}"`)
+        .join(' | '),
   });
   return checks;
 }
@@ -416,6 +553,10 @@ async function main() {
       await snapshot(session, 'first-screen-1200', `${base}/`, DESKTOP, false),
       await snapshot(session, 'result-protocol-390', `${base}/d03#example-fail-no-tools`, PHONE, false),
       await shoot(await snapshot(session, 'result-protocol-390-fold', `${base}/d03#example-fail-no-tools`, PHONE, true)),
+      // R16: the fourth conclusion class and the neutral pages have their own palettes, so they are
+      // measured too — a usable result page carries the pass tones, the workspace page the counters.
+      await snapshot(session, 'result-usable-390', `${base}/d03#example-pass`, PHONE, false),
+      await snapshot(session, 'workspace-empty-390', `${base}/runs`, PHONE, false),
     ];
     // The two fold-open snapshots get a long path injected and are measured again, then reloaded
     // clean: the reading that decides the R12 check must come from the injected page, never from
@@ -441,11 +582,7 @@ async function main() {
       await snapshot(session, page.name, page.url, page.viewport, true);
     }
     report = { base, root, generatedAt: new Date().toISOString(), pages, longTokens, shots };
-    all = checksFor(pages[0]).concat(
-      checksFor(pages[1]),
-      checksFor(pages[2]),
-      checksFor(pages[3]),
-      checksFor(pages[4]),
+    all = pages.flatMap((page) => checksFor(page)).concat(
       conclusionChecks(pages[3], { classList: 'unusable tone-fail', headline: '不能用' }),
       longTokenChecks(longTokens[0]),
       longTokenChecks(longTokens[1]),

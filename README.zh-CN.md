@@ -318,9 +318,9 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 ## 早期真实环境验证
 
-我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。**两份正样本报告都在本仓库里、且已脱敏**：[gui/d03/samples/real-callbox.report.json](gui/d03/samples/real-callbox.report.json) 与 [gui/d03/samples/real-apiyi.report.json](gui/d03/samples/real-apiyi.report.json)——判定均为 `RESPONSES-COMPATIBLE`、`mode: live`、端点字段已清空。**那 35 家的筛查清单不在本仓库**：这个数字请当成自报的计数，上面两份报告才是它的证据。
+我们注册并筛查了约 **35 家**供应商，其中识别出 **2 个**正样本。这是自选样本，不是有代表性的市场调研，不应被解读为整个市场的兼容率。**「约 35 家」是自报的计数**：注册与试过的总数没有留下完整台账、无法追溯，请不要把它当成检测结果。**能追溯的那部分已经入仓**：[docs/cases/screening-ledger.md](docs/cases/screening-ledger.md) 记了 **10 条编号记录（S01–S10）**——其中 **2 条带原始报告**，也就是这两个正样本 [gui/d03/samples/real-callbox.report.json](gui/d03/samples/real-callbox.report.json) 与 [gui/d03/samples/real-apiyi.report.json](gui/d03/samples/real-apiyi.report.json)（判定均为 `RESPONSES-COMPATIBLE`、`mode: live`、端点字段已清空、报告 SHA-256 可核）；另有 1 条历史记录（无原始 JSON）与 7 条**证据不全**的记录（早先的 `NOT-READY` 说法没有证据支持，不算协议负样本）。
 
-在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端完成了一个小型编码任务，在受测配置下判定为 **PASS**（该 PASS 来自本仓库内 [docs/cases/l2-self-hosted-gateway.md](docs/cases/l2-self-hosted-gateway.md) 记载的独立端到端验收，**不是** `check` 的端点判定）。该任务覆盖**读文件、改代码与执行测试**。
+在另一次真实环境测试中，官方 Codex CLI 通过一个已验证网关端到端跑通了两类会话：一次**纯文本任务**，以及一次**必须调用工具**的会话 —— 提示词要求执行 `echo codex-tool-round-trip-ok`，CLI 在本机把它跑掉，输出回到模型，回答引用了这段输出。该记录在受测配置下判定为 **PASS**（来自本仓库内 [docs/cases/l2-self-hosted-gateway.md](docs/cases/l2-self-hosted-gateway.md) 记载的独立端到端验收，**不是** `check` 的端点判定）。案卷同时写明它**没有**覆盖什么：那次工具会话由 CLI 的**内置 shell 工具**驱动，不是 Responses 的 `function_call` 线格式；**读文件、改代码与执行测试都没有被跑到**。
 
 这证明了「该网关 + 该配置」下存在一条可用的集成路径。它不构成对供应商广泛兼容性、多网关覆盖、或跨模型与跨配置的通用兼容性的任何结论。
 

@@ -71,7 +71,15 @@
   --color-border: #d2d2d7;
   --color-border-strong: #c6c6cb;
   --color-text: #1d1d1f;
-  --color-text-muted: #6e6e73;
+  /* The secondary grey for words. On the darkest tint it is used against — the failure card's
+     `--color-fail-soft` — `#6e6e73` measured 4.46:1, just under the 4.5:1 floor for 13px text,
+     which the acceptance probe caught in R16. `#67676c` measures 4.93:1 there, 5.62:1 on white
+     and 4.90:1 on `--color-skip-soft`. */
+  --color-text-muted: #67676c;
+  /* Not a text colour: it measures 3.62:1 on white, below the 4.5:1 floor for any size this GUI
+     uses. R16 moved the last five text users (source paths, focused labels, placeholders, the
+     disclosure glyph, timeline timestamps) to `--color-text-muted`; keep this for dividers and
+     other non-text decoration only. */
   --color-text-faint: #86868b;
 
   --color-accent: #007aff;
@@ -82,7 +90,13 @@
   --color-accent-soft: #eaf3ff;
 
   /* Status colours. Text-safe word colours on the left, exact system fills on the right. */
-  --color-pass: #1b8a3e;
+  /* Every word colour here is measured against its own soft fill *and* against white, and has
+     to clear 4.5:1 for 13px text (WCAG 1.4.3). `--color-pass` was `#1b8a3e` until R16: it
+     measured 4.05:1 on `--color-pass-soft` and 3.69:1 on white, so the pass pill (and any green
+     word) sat below the floor. `#1a7a35` measures 4.91:1 on the soft fill and 5.36:1 on white.
+     Re-measure with the contrast section of `scripts/gui-acceptance-probe.mjs` before changing
+     any of the values below. */
+  --color-pass: #1a7a35;
   --color-pass-fill: #34c759;
   --color-pass-soft: #e9f9ee;
   --color-warn: #b25000;
@@ -91,12 +105,17 @@
   --color-fail: #d70015;
   --color-fail-fill: #ff3b30;
   --color-fail-soft: #ffeceb;
-  --color-skip: #6e6e73;
+  /* `#6e6e73` until R16: the "not measured" fold's summary sits inside the failure card's tint
+     on an unusable report, where that grey measured 4.45:1 (rgb(110,110,115) on rgb(255,236,235)).
+     `#616168` measures 5.39:1 there, 5.45:1 on its own `--color-skip-soft` and 6.10:1 on white. */
+  --color-skip: #616168;
   --color-skip-fill: #8e8e93;
   --color-skip-soft: #f2f2f7;
   /* "Not measured" is an absence, not an alarm: it stays in the neutral family so it can
-     never be mistaken for the red of a protocol failure. */
-  --color-not-tested: #6e6e73;
+     never be mistaken for the red of a protocol failure. The value is darker than `--color-text-faint`
+     because this one *is* a text colour, and it has to clear the floor on the failure card's tint
+     (`#ffeceb`) as well as on its own soft grey — measured by the probe's contrast section. */
+  --color-not-tested: #616168;
   --color-not-tested-fill: #8e8e93;
   --color-not-tested-soft: #f2f2f7;
 

@@ -700,7 +700,7 @@ function renderRunsPage(runs, unreadable) {
     })
     .join('\n');
   const body = runs.length === 0
-    ? '  <p class="note">磁盘上还没有运行记录。新建检测（D01）跑一次之后，这里会出现它。</p>'
+    ? '  <p class="note">磁盘上还没有运行记录。在「新建检测」里跑一次之后，这里会出现它。</p>'
     : `  <table class="dim-table">
     <thead>
       <tr><th>运行编号</th><th>状态</th><th>模式</th><th>开始时间</th><th>退出码</th><th>入口</th></tr>

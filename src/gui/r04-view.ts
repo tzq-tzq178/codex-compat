@@ -463,7 +463,7 @@ export class R04Document {
       deferred: [...FROZEN_DEFERRED],
       refusal: this.refusal,
       banner:
-        'R04 文档编辑器（本地工作面）：只编辑你载入的这份文档，不连接录像、不重跑检测。' +
+        '文档编辑器（本地工作面）：只编辑你载入的这份文档，不连接录像、不重跑检测。' +
         (now === null ? '' : `载入时间 ${now}。`),
       boundaryNote:
         '调用边界：本页读写的只有本地载入的这份步骤文档；证据重绑定是产物变更，会进入撤销栈、让质量结果失效，并让该步原核验结果不再维持。',
