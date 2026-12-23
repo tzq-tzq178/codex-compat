@@ -233,6 +233,12 @@ h3,
   background: var(--v5-bad-bg);
   color: var(--v5-bad-ink);
 }
+/* components.css sizes .banner with display: flex; an author display rule beats the UA [hidden]
+   rule, so a notice that carries the hidden attribute would stay on screen (the expired banner
+   on a fresh result, the empty stale notice on the detect page). */
+.banner[hidden] {
+  display: none;
+}
 
 /* ---- forms ---- */
 label {

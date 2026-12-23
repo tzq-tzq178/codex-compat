@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### The local GUI becomes a v5 surface (0.3, pending release)
+## [0.3.0] — 2026-12-23
+
+Release round: the local GUI becomes a v5 surface — three entries, one asked question, a plain-language
+result page, a model list fetched from the address in one lookup, and a redacted diagnostic report in two
+languages.
+
+### The local GUI becomes a v5 surface
 
 - **Three entries, one asked question.** The first screen (检测) asks whether this gateway can run Codex and
   keeps to three fields — address, key, model — plus one primary button; everything else folds into advanced
@@ -29,12 +35,33 @@ released version with evidence in the repository.
 - **Visual and motion floors** (10/12/6px radii, 400/500/600 weights, 100/200/250ms transitions, 44px tap
   targets, ≥4.5:1 contrast, no sideways scroll at 390/320px, `prefers-reduced-motion` disables animation) are
   pinned by `tests/gui-v5-matrix.test.ts` (45 cases) and the browser probe `npm run check:gui-acceptance`
-  (68 checks, printing the minimum contrast per page).
+  (69 checks, printing the minimum contrast per page).
 - **A stale model lookup can no longer leave `#fetchModels` disabled.** Editing the address or key while a
   lookup is in flight releases the button at once; the late answer belongs to a dropped snapshot and neither
   fills the list nor re-enables a newer lookup. The frozen timing matrix lives in
   `tests/gui-model-lookup-timing.test.ts` (9 cases, T1–T9; red on `81f4c8d` for T2/T3/T4/T5/T9).
-- The vitest suite now has 72 files / 776 tests.
+- **A hidden banner stays hidden.** `components.css` sizes `.banner` with `display: flex`, which beat
+  the user-agent `[hidden]` rule and painted the "result expired" notice on a fresh result page (and an
+  empty stale notice on the detect page). `v5.css` now hides `.banner[hidden]` explicitly; the new
+  browser-probe check and a stylesheet pin keep it that way.
+- The vitest suite now has 72 files / 778 tests.
+
+### Known limitations in `0.3.0`
+
+- **The v5 page is loopback-only and speaks Chinese.** The server binds `127.0.0.1` only, sends no
+  telemetry, and its interface copy is Chinese; the diagnostic report is prepared in Chinese and English.
+  我的 API and 消息 are empty states by design: no saved API list and no message history exist yet.
+- **WebSocket continuation is not implemented.** The tool sends HTTP requests only; the stateful
+  `previous_response_id` shape belongs to Codex's WebSocket continuation and is not exercised by a check.
+- **Protocol compatibility is not task capability.** A passing run says the endpoint speaks the Codex
+  Responses dialect as measured by that run; it does not measure latency, cost or whether tools actually
+  complete the task, and `RESPONSES-COMPATIBLE` is not a Codex CLI compatibility certification.
+- **The real-world sample is bounded and partly self-reported.** The ~35-provider count is a self-reported
+  sign-up count without a complete ledger; the auditable ten-entry ledger ships in
+  `docs/cases/screening-ledger.md` (two entries with raw reports and recorded SHA-256). Neither of those two
+  positives is `CODEX-READY`, and the real Codex CLI end-to-end pass is a separate case.
+- **R13 and R14 were not run.** R13 (a newcomer's three-model path) and R14 (an outsider given only the
+  GitHub link) could not be executed in this environment; they are recorded as not-run gates, not passes.
 
 ## [0.2.1] — 2026-12-23
 

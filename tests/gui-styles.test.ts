@@ -138,3 +138,18 @@ describe('gui stylesheets: the contrast floors hold for the colours the pages ac
     expect(names, `undefined tokens: ${names.join(', ')}`).toHaveLength(0);
   });
 });
+
+describe('gui stylesheets: a hidden banner stays hidden', () => {
+  const v5 = readFileSync(new URL('../src/gui/shared/v5.css', import.meta.url), 'utf8');
+
+  // components.css sets `.banner { display: flex }`, which beats the UA `[hidden]` rule, so the
+  // expired notice showed on a fresh result page until v5.css overrode it.
+  it('overrides the legacy .banner display:flex for [hidden] banners', () => {
+    const hides = rules(v5).filter((rule) => rule.selector.includes('.banner[hidden]') && /display:\s*none/.test(rule.body));
+    expect(hides).toHaveLength(1);
+  });
+
+  it('keeps the real-browser probe that measures the unexpired notice', () => {
+    expect(probe).toContain('an unexpired result hides the expired notice');
+  });
+});

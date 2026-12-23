@@ -13,7 +13,7 @@ npm run build      # builds dist/ (the CLI), gui/ and dist/gui/server.js (the pa
 npm run gui        # prints GUI_PORT=<n> and GUI ready: http://127.0.0.1:<n>/
 
 # from the packaged CLI (0.2.0 and later)
-npx codex-compat-cli@0.2.1 gui
+npx codex-compat-cli@0.3.0 gui
 node dist/cli.js gui        # same thing from a checkout that has been built
 ```
 

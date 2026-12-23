@@ -34,7 +34,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli@0.2.1 gui
+npx codex-compat-cli@0.3.0 gui
 ```
 
 `gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
@@ -44,9 +44,14 @@ instead, and that route needs nothing but Node.
 The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
-package from **0.2.0** on (58 entries, 21 of them under `dist/gui/`). `--port` changes the port (the
-default is 4517) and `--open` opens your browser. If the port is already taken the server moves to a free one and
-says so in the same output rather than dying with `EADDRINUSE`. `Ctrl+C` stops it.
+package from **0.2.0** on (0.3.0: 59 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
+three-entry surface — 检测 (detect), 我的 API (my API) and 消息 (messages); 我的 API and 消息 stay empty by
+design until saved history exists. The detect screen asks one question (an address, a key and a model), can
+fetch the model list from that address when asked or let you type the model instead, and the result screen
+gives one plain-language conclusion, folds the evidence, and prepares a redacted diagnostic report in Chinese
+and English to copy. `--port` changes the port (the default is 4517) and `--open` opens your browser. If the
+port is already taken the server moves to a free one and says so in the same output rather than dying with
+`EADDRINUSE`. `Ctrl+C` stops it.
 
 The key you type there is handed to the run as an environment variable and never as an argument: it is not
 written to a log, a report or a run snapshot, and it is only ever sent to the address you typed.
@@ -96,8 +101,7 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — `0.2.1` is the published npm version**
-> (published 2026-12-23, `dist.shasum 95445c53…`). Mock evidence is not gateway evidence; the
+> **This tree is `0.3.0`.** Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -118,17 +122,17 @@ report](docs/assets/html-report.png), which is the one that shows the red and gr
 
 ![the GUI first flow: an address, a key and a model](docs/assets/gui-first-flow.png)
 
-*The GUI's first flow, captured from the packaged page (`node dist/cli.js gui`) on this checkout
-(2026-12-22): pick a mode, then give an address, a key and a model; everything else stays folded in the
-advanced options, and a demo run needs no endpoint at all. The header line that prints this machine's
-checkout path was replaced with a placeholder in the image.*
+*The v5 first screen, captured from the packaged page (`node dist/cli.js gui`) on this checkout
+(2026-12-23): three entries (检测 / 我的 API / 消息) and one asked question in three fields — address,
+key and model. The model list can be fetched from that address and picked, or typed by hand; everything
+else stays folded in the advanced options. A demo run needs no endpoint at all.*
 
 ![the result page of a demo run](docs/assets/gui-result.png)
 
-*The top of a demo (`--mock`) run's result page: the top-level conclusion, what it rests on, what it cannot
-prove, the untested list, and the config handover panel. It is a demo run, so the panel says there is no
-real address to hand to Codex instead of inventing one. A run against a real endpoint that reaches
-`RESPONSES-COMPATIBLE` adds the snippet and a copy button.*
+*The v5 result page of a demo (`--mock`) run: one plain-language conclusion and one next step, three
+answered questions (can it work / what is wrong / what to use), the folded evidence, and the redacted
+diagnostic report (Chinese / English) at the bottom of the page to copy. A demo run has no real address
+to hand to Codex, and the page says so instead of inventing one.*
 
 ## The verdict
 
@@ -250,8 +254,8 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.2.1` package ships `dist/`,
-`fixtures/`, `docs/*.md` and the root documents — 58 entries, 21 of them under `dist/gui/` (the page's build
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.3.0` package ships `dist/`,
+`fixtures/`, `docs/*.md` and the root documents — 59 entries, 22 of them under `dist/gui/` (the page's build
 output). The earlier `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
 `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
 document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
@@ -433,7 +437,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.2.1 check \
+          npx -y codex-compat-cli@0.3.0 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
@@ -647,7 +651,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (72 files, 776 tests)
+├── tests/          the vitest suite (72 files, 778 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

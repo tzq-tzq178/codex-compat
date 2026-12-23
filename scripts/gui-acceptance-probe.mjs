@@ -631,6 +631,28 @@ async function v5FlowChecks(session, base) {
   };
 
   await goto(`${base}/report/probe-pass`, '#conclusion');
+  // A fresh result is not expired: the notice carries `hidden`, and components.css's
+  // `.banner { display: flex }` must not paint it anyway.
+  const expiredNotice = await session.evaluate(`(() => {
+    const banner = document.getElementById('expiredBanner');
+    const style = banner === null ? null : getComputedStyle(banner);
+    return {
+      present: banner !== null,
+      hidden: banner === null ? null : banner.hidden,
+      display: style === null ? null : style.display,
+      height: banner === null ? null : Math.round(banner.getBoundingClientRect().height),
+    };
+  })()`);
+  checks.push({
+    name: 'U-06 an unexpired result hides the expired notice (display:none, zero height)',
+    ok:
+      expiredNotice.present === true &&
+      expiredNotice.hidden === true &&
+      expiredNotice.display === 'none' &&
+      expiredNotice.height === 0,
+    detail: JSON.stringify(expiredNotice),
+  });
+
   const preview = await session.evaluate(`(() => {
     const block = document.getElementById('reportZh');
     const btn = block === null ? null : block.querySelector('.js-copy');

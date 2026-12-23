@@ -30,7 +30,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli@0.2.1 gui
+npx codex-compat-cli@0.3.0 gui
 ```
 
 `gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
@@ -38,7 +38,8 @@ npx codex-compat-cli@0.2.1 gui
 `dist/gui/` 里那份，那条路径只依赖 Node。更早的发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
-（58 个条目，其中 21 个在 `dist/gui/` 下）。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
+（0.3.0：59 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
+我的 API 与消息在保存历史功能出现前按设计就是空的。检测页一问三件事（地址、Key、模型），模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
 
 你在页面里填的 Key 只作为环境变量交给这次运行、从不作为参数：它不会写进日志、报告或运行快照，也只会发往你填的那个地址。
@@ -79,8 +80,7 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版 —— npm 上已发布的是 `0.2.1`**（2026-12-23，`dist.shasum 95445c53…`）。
-> Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> **本检出是 `0.3.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
@@ -95,11 +95,11 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 
 ![GUI 首次流程：地址、Key、模型三件事](docs/assets/gui-first-flow.png)
 
-*GUI 首屏，2026-12-22 由当前检出上的已发布页面（`node dist/cli.js gui`）真实渲染截取：先选检测方式，再填地址、Key、模型三件事，其余收进「高级选项」；离线演示不需要任何端点。图里页眉那行本机检出路径已替换成占位文字。*
+*v5 首屏，2026-12-23 由本检出上的打包页面（`node dist/cli.js gui`）真实渲染截取：三个入口（检测 / 我的 API / 消息），第一屏一问三件事——地址、Key、模型；模型可从地址获取后点选，也可以直接手填，其余收进「高级选项」。离线演示不需要任何端点。*
 
 ![一次演示运行的结果页](docs/assets/gui-result.png)
 
-*一次演示（`--mock`）运行结果页的上部：顶层结论、结论的依据与上限、没验证的部分、未测试清单，以及「Codex 配置」交接面板。因为这是演示运行，面板明说没有可写进配置的真实地址，而不是编一个。真实端点跑到 `RESPONSES-COMPATIBLE` 的运行会多出配置片段与复制按钮。*
+*一次演示（`--mock`）运行的 v5 结果页：一句人话结论与「接下来做什么」、三问（能不能用 / 哪里不对 / 接下来做什么）、折叠的证据区，以及页面底部可复制的脱敏诊断报告（中文版 / English version）。演示运行没有可写进 Codex 配置的真实地址，面板会明说，而不是编一个。*
 
 英文主文档见 [README.md](README.md)。
 
@@ -174,8 +174,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.2.1` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 58 个条目，其中 21 个在 `dist/gui/` 下（页面的构建产物）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
+这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.3.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+一共 59 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
 （两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
 写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
@@ -384,7 +384,7 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（72 个文件、776 个用例）
+├── tests/          vitest 全量测试（72 个文件、778 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本
