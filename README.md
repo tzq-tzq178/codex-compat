@@ -96,8 +96,8 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — this tree is `0.2.1`, the release being prepared; `0.2.0` is the published npm version**
-> (published 2026-12-22, `dist.shasum 5b614957…`). Mock evidence is not gateway evidence; the
+> **Preview — `0.2.1` is the published npm version**
+> (published 2026-12-23, `dist.shasum 95445c53…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
