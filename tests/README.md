@@ -1,6 +1,6 @@
 # `tests/`
 
-The vitest suite: 23 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 70 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
@@ -23,7 +23,8 @@ The vitest suite: 23 files, run by `npm test`, gated together with lint, typeche
 | `baseline.test.ts` | The `--baseline` comparison: reading an earlier report, the per-assertion diff, the direction word, and refusing a report of the wrong shape. |
 | `release.test.ts` | The publishing gates, tested by exit code: a planted placeholder makes `scripts/check-placeholders.mjs` exit non-zero, and the pack gate reports the files it expects. |
 | `docs.test.ts` | The facts `docs/assertion-policy.md` restates: which ids are `critical`, which are `warning`, and each fix's confidence and scope — so the page cannot silently drift from the code. |
-| `gui-d03-view.test.ts` | The D03 view model over the committed samples: the level is quoted rather than recomputed, counters come from the assertion rows (51/4/0/12 for the bundled pass sample), "not applicable" and "not verified" stay separate, and an absent field stays missing instead of becoming a zero. |
+| `item-contract-repair.test.ts` | The 0.2.1 repair regressions (40 cases): `C-FUNCTION-CALL-ITEM` closes only on a `done` item carrying `status: "completed"` plus `id`/`name`/`call_id`/parseable `arguments`; `B-OUTPUT-ITEM-DONE` rejects done-only ghosts, duplicate `added`, unknown items, repeated `done` and out-of-order lifecycle events. |
+| `gui-d03-view.test.ts` | The D03 view model over the committed samples: the level is quoted rather than recomputed, counters come from the assertion rows (58/4/0/15 for the bundled pass sample), "not applicable" and "not verified" stay separate, and an absent field stays missing instead of becoming a zero. |
 | `gui-d03-render.test.ts` | What a reader actually sees: the four questions in order, a mock run carrying the simulated badge and a real report never carrying it, the rank-only ceiling note, and three exception states that keep every answer at `未提供`. |
 | `gui-page.test.ts` | The built page against its sources: every embedded sample still matches the sha256 in `gui/d03/manifest.json`, the body is baked in so a reader without JavaScript sees a page, the page makes no network request, and neither page nor manifest carries an absolute path from the building machine. |
 | `gui-d01-view.test.ts` | The start page's model: the previewed argv is the argv the execution side runs, a real endpoint needs an explicit confirmation flag, an unclassifiable endpoint is shown as unconfirmed rather than blocked, a literal key is refused and never reaches the argv, and a limit outside its range blocks the start. |

@@ -97,10 +97,22 @@ export interface ItemLifecycle {
   outputIndex?: number;
   /** Decoded-event index of `response.output_item.added`, when it arrived. */
   addedAt?: number;
+  /** How many `response.output_item.added` events announced this item. */
+  addedCount: number;
   /** Decoded-event index of the first `response.output_item.done`, when it arrived. */
   doneAt?: number;
   /** How many `output_item.done` events arrived for this item. */
   doneCount: number;
+  /**
+   * Event type of the first added/done event that referred to this item without
+   * a non-empty string `item.id` (missing, null, empty or wrong type).
+   */
+  missingIdEvent?: string;
+  /**
+   * Event type of the first added/done event that referred to this item without
+   * a non-empty string `item.type` (missing, null, empty or wrong type).
+   */
+  missingTypeEvent?: string;
   /** Delta events that referenced this item after its first `output_item.done`. */
   deltasAfterDone: number;
 }
@@ -233,9 +245,15 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   const lifecycleFor = (payload: Record<string, unknown>, item: Record<string, unknown> | undefined, eventIndex: number): ItemLifecycle => {
     const outputIndex = typeof payload.output_index === 'number' ? (payload.output_index as number) : null;
     const itemId = typeof item?.id === 'string' && item.id.length > 0 ? item.id : undefined;
-    const existing =
-      (itemId !== undefined ? lifecycleByItemId.get(itemId) : undefined) ??
-      (outputIndex !== null ? lifecycleByOutputIndex.get(outputIndex) : undefined);
+    const byId = itemId !== undefined ? lifecycleByItemId.get(itemId) : undefined;
+    const byIndex = outputIndex !== null ? lifecycleByOutputIndex.get(outputIndex) : undefined;
+    /*
+     * A different item id in an already-claimed output slot is a different item:
+     * merging it would let a ghost `done` close (or be counted against) an item
+     * it never named, hiding the defect instead of reporting it.
+     */
+    const byIndexUsable = byIndex !== undefined && (itemId === undefined || byIndex.itemId === undefined || byIndex.itemId === itemId);
+    const existing = byId ?? (byIndexUsable ? byIndex : undefined);
     if (existing) {
       if (itemId !== undefined && existing.itemId === undefined) {
         existing.itemId = itemId;
@@ -251,11 +269,13 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
       key: itemId !== undefined ? `id:${itemId}` : outputIndex !== null ? `index:${outputIndex}` : `event:${eventIndex}`,
       itemId,
       outputIndex: outputIndex === null ? undefined : outputIndex,
+      addedCount: 0,
       doneCount: 0,
       deltasAfterDone: 0,
     };
     if (itemId !== undefined) lifecycleByItemId.set(itemId, lc);
-    if (outputIndex !== null) lifecycleByOutputIndex.set(outputIndex, lc);
+    // A second item id claiming an occupied output slot must not displace the first.
+    if (outputIndex !== null && !lifecycleByOutputIndex.has(outputIndex)) lifecycleByOutputIndex.set(outputIndex, lc);
     lifecycles.push(lc);
     return lc;
   };
@@ -316,6 +336,9 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         outputItemTypes.push(itemType);
         const lifecycle = lifecycleFor(event.payload, item, event.index);
         if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.missingIdEvent === undefined && (typeof item?.id !== 'string' || item.id.length === 0)) lifecycle.missingIdEvent = event.type;
+        if (lifecycle.missingTypeEvent === undefined && (typeof item?.type !== 'string' || item.type.length === 0)) lifecycle.missingTypeEvent = event.type;
+        lifecycle.addedCount += 1;
         if (lifecycle.addedAt === undefined) lifecycle.addedAt = event.index;
         if (itemType === 'function_call' && item) {
           const acc = ensureToolCall(event.payload, item, event, itemByOutputIndex, toolByKey, toolOrder);
@@ -333,6 +356,8 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         }
         const lifecycle = lifecycleFor(event.payload, item, event.index);
         if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.missingIdEvent === undefined && (typeof item?.id !== 'string' || item.id.length === 0)) lifecycle.missingIdEvent = event.type;
+        if (lifecycle.missingTypeEvent === undefined && (typeof item?.type !== 'string' || item.type.length === 0)) lifecycle.missingTypeEvent = event.type;
         if (lifecycle.doneAt === undefined) lifecycle.doneAt = event.index;
         lifecycle.doneCount += 1;
         if (itemType === 'function_call' && item) {
@@ -491,14 +516,26 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   const lifecycleViolations: string[] = [];
   for (const lc of lifecycles) {
     const label = `${lc.itemType ?? 'output item'}${lc.itemId !== undefined ? ` ${lc.itemId}` : lc.outputIndex !== undefined ? ` #${lc.outputIndex}` : ''}`;
+    if (lc.addedAt === undefined && lc.doneCount > 0) {
+      lifecycleViolations.push(`${label}: closed with output_item.done without a prior response.output_item.added (added ${lc.addedCount} time(s), done ${lc.doneCount} time(s))`);
+    }
     if (lc.addedAt !== undefined && lc.doneCount === 0) {
       lifecycleViolations.push(`${label}: announced with output_item.added but never closed with output_item.done`);
+    }
+    if (lc.addedCount > 1) {
+      lifecycleViolations.push(`${label}: announced with response.output_item.added ${lc.addedCount} times (exactly one added per item is allowed)`);
     }
     if (lc.doneCount > 1) {
       lifecycleViolations.push(`${label}: closed with output_item.done ${lc.doneCount} times (exactly one done per item is allowed)`);
     }
     if (lc.addedAt !== undefined && lc.doneAt !== undefined && lc.doneAt < lc.addedAt) {
       lifecycleViolations.push(`${label}: closed with output_item.done before it was added`);
+    }
+    if (lc.missingIdEvent !== undefined) {
+      lifecycleViolations.push(`${label}: ${lc.missingIdEvent} carried no usable item.id (missing, empty or not a string)`);
+    }
+    if (lc.missingTypeEvent !== undefined) {
+      lifecycleViolations.push(`${label}: ${lc.missingTypeEvent} carried no usable item.type (missing, empty or not a string)`);
     }
     if (lc.deltasAfterDone > 0) {
       lifecycleViolations.push(`${label}: ${lc.deltasAfterDone} delta event(s) arrived after output_item.done`);

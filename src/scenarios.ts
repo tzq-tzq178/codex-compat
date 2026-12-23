@@ -782,18 +782,25 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   // the close, and every close before the terminal event. Codex dispatches and
   // caches items from `output_item.done`, so a stream that breaks this order
   // loses tool results or the whole turn, not just an optional event.
-  if (facts.outputItemAddedCount === 0) {
+  const lifecycleProblems = [...facts.lifecycleViolations];
+  for (const lc of facts.itemLifecycle) {
+    if (lc.itemType !== undefined && !KNOWN_ITEM_TYPES.has(lc.itemType)) {
+      const label = `${lc.itemType}${lc.itemId !== undefined ? ` ${lc.itemId}` : lc.outputIndex !== undefined ? ` #${lc.outputIndex}` : ''}`;
+      lifecycleProblems.push(`${label}: item.type="${lc.itemType}" is not a known Responses item type`);
+    }
+  }
+  if (facts.outputItemAddedCount === 0 && facts.outputItemDoneCount === 0) {
     collector.skip('B-OUTPUT-ITEM-DONE', 'no output items were announced, so there is no lifecycle to grade', 'not-applicable');
-  } else if (facts.lifecycleViolations.length === 0) {
+  } else if (lifecycleProblems.length === 0) {
     collector.pass(
       'B-OUTPUT-ITEM-DONE',
-      `${facts.itemLifecycle.length} item(s) added → done exactly once, in order, with no delta after done (${facts.outputItemAddedCount} added, ${facts.outputItemDoneCount} done)`,
+      `${facts.outputItemAddedCount} item(s) added → done exactly once, in order, with no delta after done (${facts.outputItemAddedCount} added, ${facts.outputItemDoneCount} done)`,
     );
   } else {
     collector.fail(
       'B-OUTPUT-ITEM-DONE',
-      `item lifecycle broken: ${facts.lifecycleViolations.slice(0, 4).join('; ')}`,
-      `${facts.itemLifecycle.length} item(s), added=${facts.outputItemAddedCount}, done=${facts.outputItemDoneCount}`,
+      `item lifecycle broken: ${lifecycleProblems.slice(0, 4).join('; ')}`,
+      `${facts.itemLifecycle.length} lifecycle(s) tracked, added=${facts.outputItemAddedCount}, done=${facts.outputItemDoneCount}`,
     );
   }
 
@@ -957,20 +964,50 @@ function collectCToolCall(collector: AssertionCollector, trace: FixtureScenario,
   }
 
   const doneItem = callItem.doneItem ?? {};
-  const doneStatus = typeof doneItem['status'] === 'string' ? (doneItem['status'] as string) : null;
-  if (doneStatus !== null && doneStatus !== 'completed') {
-    // A function_call that the item itself marks as incomplete/cancelled is
-    // not an executable tool call, however well-formed its arguments are.
+  /*
+   * The closed item is the executable tool call, so the item itself is graded:
+   * every required field must be present with the right type. A missing or null
+   * `status` used to read as "no status" and pass, and any field defaulting to
+   * truthy had the same hole — a gateway that drops a required field must fail
+   * here, not only in the per-field assertions that read merged accumulator
+   * values.
+   */
+  const itemProblems: string[] = [];
+  const statusValue = doneItem['status'];
+  if (statusValue === undefined) itemProblems.push('status is missing');
+  else if (statusValue === null) itemProblems.push('status is null');
+  else if (typeof statusValue !== 'string') itemProblems.push(`status is not a string (got ${typeof statusValue})`);
+  else if (statusValue.length === 0) itemProblems.push('status is an empty string');
+  else if (statusValue !== 'completed') itemProblems.push(`status="${statusValue}" — only a completed tool call is executable`);
+
+  if (typeof doneItem['id'] !== 'string' || (doneItem['id'] as string).length === 0) itemProblems.push('item.id is missing, empty or not a string');
+  if (typeof doneItem['type'] !== 'string' || (doneItem['type'] as string).length === 0) itemProblems.push('item.type is missing, empty or not a string');
+  else if ((doneItem['type'] as string) !== 'function_call') itemProblems.push(`item.type="${String(doneItem['type'])}" — the closed item is not a function_call`);
+  if (typeof doneItem['name'] !== 'string' || (doneItem['name'] as string).length === 0) itemProblems.push('name is missing, empty or not a string');
+  if (typeof doneItem['call_id'] !== 'string' || (doneItem['call_id'] as string).length === 0) itemProblems.push('call_id is missing, empty or not a string');
+
+  const doneArgs = doneItem['arguments'];
+  if (typeof doneArgs !== 'string') itemProblems.push('arguments is missing or not a string');
+  else if (doneArgs.length === 0) itemProblems.push('arguments is empty');
+  else {
+    try {
+      JSON.parse(doneArgs);
+    } catch {
+      itemProblems.push('arguments is not valid JSON');
+    }
+  }
+
+  if (itemProblems.length > 0) {
     collector.fail(
       'C-FUNCTION-CALL-ITEM',
-      `the closed function_call carries status="${doneStatus}" — only a completed tool call is executable`,
-      evidence,
-      { expected: 'output_item.done of type function_call with status="completed"' },
+      `the closed function_call item is malformed: ${itemProblems.join('; ')}`,
+      `${evidence} | status=${statusValue === undefined ? '(missing)' : JSON.stringify(statusValue)}`,
+      { expected: 'output_item.done carrying a function_call item with id, type, status="completed", name, call_id and JSON arguments' },
     );
   } else {
     collector.pass(
       'C-FUNCTION-CALL-ITEM',
-      `output_item.done item type="function_call"${doneStatus === null ? '' : ` status="${doneStatus}"`}, name="${String(callItem.name)}"`,
+      `output_item.done item type="function_call" status="completed", name="${String(callItem.name)}"`,
     );
   }
 

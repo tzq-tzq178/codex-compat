@@ -40,6 +40,21 @@ released version with evidence in the repository.
   `docs/how-it-works.md`, `docs/limitations.md` and `docs/assertion-policy.md` were regenerated from the
   same source; the registry/docs/pipeline/scenario tests carry the new red-then-green pins.
 
+### Acceptance re-run repair (0.2.1, pending release)
+
+- **`C-FUNCTION-CALL-ITEM` now grades the closed item itself.** A `function_call` item that closes through
+  `output_item.done` must carry `status: "completed"`, a non-empty string `id`, `name` and `call_id`, and
+  `arguments` that parse as JSON; `status` missing, `null`, empty, unknown or of the wrong type fails the id
+  instead of passing.
+- **`B-OUTPUT-ITEM-DONE` rejects ghost and duplicated lifecycles.** An item must be announced by
+  `output_item.added` before it closes; a done-only item, a second `added` for the same id, a done for an
+  unknown id, a missing/empty/wrong-type id and an unknown item type all fail, and the failure names the item
+  and the broken lifecycle constraint.
+- `tests/item-contract-repair.test.ts` pins 40 cases (red on `fd7a3a7`, green after the repair), including
+  idempotency and `analyzeStream`/`runScenario` agreement on the same event sequence; the repo
+  probe `npm run check:contract-probe` (`scripts/contract-probe.mjs`) re-runs them and checks the test totals
+  quoted in `README.md`, `README.zh-CN.md` and `tests/README.md` against `vitest list --json`.
+
 ## [0.2.0] — 2026-12-22
 
 Release round: the local GUI ships inside the npm package, the result page speaks in four
