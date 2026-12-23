@@ -1,5 +1,5 @@
 import type { SseFrame } from '../types.js';
-import { OPTIONAL_INTERMEDIATE_EVENT_TYPES, TERMINAL_EVENT_TYPES, isKnownEventType, safeJsonParse } from './schemas.js';
+import { KNOWN_ITEM_TYPES, OPTIONAL_INTERMEDIATE_EVENT_TYPES, TERMINAL_EVENT_TYPES, isKnownEventType, safeJsonParse } from './schemas.js';
 
 /**
  * The event state machine.
@@ -93,7 +93,12 @@ export interface ItemLifecycle {
   /** Join key: `id:<item id>` when the item carried one, else `index:<output_index>`. */
   key: string;
   itemId?: string;
+  /** First usable item.type seen on either event, kept for labels. */
   itemType?: string;
+  /** item.type as delivered by the first usable `output_item.added` event. */
+  addedType?: string;
+  /** item.type as delivered by the first usable `output_item.done` event. */
+  doneType?: string;
   outputIndex?: number;
   /** Decoded-event index of `response.output_item.added`, when it arrived. */
   addedAt?: number;
@@ -240,11 +245,50 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   const lifecycles: ItemLifecycle[] = [];
   const lifecycleByItemId = new Map<string, ItemLifecycle>();
   const lifecycleByOutputIndex = new Map<number, ItemLifecycle>();
+  /*
+   * Item id and output_index are bound one-to-one inside a response: one slot
+   * belongs to one item, and one item stays in one slot. The lifecycle map
+   * above deliberately creates a separate record for a different id in a
+   * claimed slot (so a ghost close cannot hide inside another item); these
+   * owner maps make sure the clash itself is still reported instead of
+   * vanishing. Each conflicting pair is recorded once.
+   */
+  const ownerByOutputIndex = new Map<number, string>();
+  const indexByItemId = new Map<string, number>();
+  const bindingViolations: string[] = [];
+  const bindingConflictKeys = new Set<string>();
+
+  const noteItemBinding = (itemId: string | undefined, outputIndex: number | null): void => {
+    if (itemId === undefined || outputIndex === null) return;
+    const ownerId = ownerByOutputIndex.get(outputIndex);
+    if (ownerId === undefined) {
+      ownerByOutputIndex.set(outputIndex, itemId);
+    } else if (ownerId !== itemId) {
+      const ids = [ownerId, itemId].sort();
+      const key = `index:${outputIndex}:${ids[0]}:${ids[1]}`;
+      if (!bindingConflictKeys.has(key)) {
+        bindingConflictKeys.add(key);
+        bindingViolations.push(`output_index ${outputIndex} claimed by item ids ${ids[0]} and ${ids[1]}`);
+      }
+    }
+    const firstIndex = indexByItemId.get(itemId);
+    if (firstIndex === undefined) {
+      indexByItemId.set(itemId, outputIndex);
+    } else if (firstIndex !== outputIndex) {
+      const indexes = [firstIndex, outputIndex].sort((a, b) => a - b);
+      const key = `id:${itemId}:${indexes[0]}:${indexes[1]}`;
+      if (!bindingConflictKeys.has(key)) {
+        bindingConflictKeys.add(key);
+        bindingViolations.push(`item id ${itemId} appeared at output_index ${indexes[0]} and output_index ${indexes[1]}`);
+      }
+    }
+  };
 
   /** Find or create the lifecycle record for an item event (added or done). */
   const lifecycleFor = (payload: Record<string, unknown>, item: Record<string, unknown> | undefined, eventIndex: number): ItemLifecycle => {
     const outputIndex = typeof payload.output_index === 'number' ? (payload.output_index as number) : null;
     const itemId = typeof item?.id === 'string' && item.id.length > 0 ? item.id : undefined;
+    noteItemBinding(itemId, outputIndex);
     const byId = itemId !== undefined ? lifecycleByItemId.get(itemId) : undefined;
     const byIndex = outputIndex !== null ? lifecycleByOutputIndex.get(outputIndex) : undefined;
     /*
@@ -333,9 +377,11 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         outputItemAddedCount += 1;
         const item = asRecord(event.payload.item);
         const itemType = typeof item?.type === 'string' ? (item.type as string) : 'unknown';
+        const usableType = typeof item?.type === 'string' && item.type.length > 0 ? (item.type as string) : undefined;
         outputItemTypes.push(itemType);
         const lifecycle = lifecycleFor(event.payload, item, event.index);
-        if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.itemType === undefined && usableType !== undefined) lifecycle.itemType = usableType;
+        if (lifecycle.addedType === undefined && usableType !== undefined) lifecycle.addedType = usableType;
         if (lifecycle.missingIdEvent === undefined && (typeof item?.id !== 'string' || item.id.length === 0)) lifecycle.missingIdEvent = event.type;
         if (lifecycle.missingTypeEvent === undefined && (typeof item?.type !== 'string' || item.type.length === 0)) lifecycle.missingTypeEvent = event.type;
         lifecycle.addedCount += 1;
@@ -351,11 +397,13 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
         outputItemDoneCount += 1;
         const item = asRecord(event.payload.item);
         const itemType = typeof item?.type === 'string' ? (item.type as string) : 'unknown';
+        const usableType = typeof item?.type === 'string' && item.type.length > 0 ? (item.type as string) : undefined;
         if ((itemType === 'function_call' || itemType === 'message') && !outputItemTypes.includes(itemType)) {
           outputItemTypes.push(itemType);
         }
         const lifecycle = lifecycleFor(event.payload, item, event.index);
-        if (lifecycle.itemType === undefined && itemType !== 'unknown') lifecycle.itemType = itemType;
+        if (lifecycle.itemType === undefined && usableType !== undefined) lifecycle.itemType = usableType;
+        if (lifecycle.doneType === undefined && usableType !== undefined) lifecycle.doneType = usableType;
         if (lifecycle.missingIdEvent === undefined && (typeof item?.id !== 'string' || item.id.length === 0)) lifecycle.missingIdEvent = event.type;
         if (lifecycle.missingTypeEvent === undefined && (typeof item?.type !== 'string' || item.type.length === 0)) lifecycle.missingTypeEvent = event.type;
         if (lifecycle.doneAt === undefined) lifecycle.doneAt = event.index;
@@ -513,9 +561,18 @@ export function analyzeStream(frames: SseFrame[]): StreamFacts {
   // closed, and it must not turn into a phantom "open" item either.
   const itemsWithoutDone = lifecycles.filter((lc) => lc.addedAt !== undefined && lc.doneCount === 0).length;
 
-  const lifecycleViolations: string[] = [];
+  const lifecycleViolations: string[] = [...bindingViolations];
   for (const lc of lifecycles) {
     const label = `${lc.itemType ?? 'output item'}${lc.itemId !== undefined ? ` ${lc.itemId}` : lc.outputIndex !== undefined ? ` #${lc.outputIndex}` : ''}`;
+    if (lc.addedType !== undefined && !KNOWN_ITEM_TYPES.has(lc.addedType)) {
+      lifecycleViolations.push(`${label}: response.output_item.added item.type="${lc.addedType}" is not a known Responses item type`);
+    }
+    if (lc.doneType !== undefined && !KNOWN_ITEM_TYPES.has(lc.doneType)) {
+      lifecycleViolations.push(`${label}: response.output_item.done item.type="${lc.doneType}" is not a known Responses item type`);
+    }
+    if (lc.addedType !== undefined && lc.doneType !== undefined && lc.addedType !== lc.doneType) {
+      lifecycleViolations.push(`${label}: item.type changed between output_item.added ("${lc.addedType}") and output_item.done ("${lc.doneType}")`);
+    }
     if (lc.addedAt === undefined && lc.doneCount > 0) {
       lifecycleViolations.push(`${label}: closed with output_item.done without a prior response.output_item.added (added ${lc.addedCount} time(s), done ${lc.doneCount} time(s))`);
     }

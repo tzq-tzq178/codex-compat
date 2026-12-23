@@ -132,6 +132,23 @@ export function isKnownEventType(type: string): boolean {
   return KNOWN.has(type);
 }
 
+/** The output item types this tool recognises; the single source for item-type checks. */
+export const KNOWN_ITEM_TYPES = new Set([
+  'message',
+  'function_call',
+  'function_call_output',
+  'reasoning',
+  'web_search_call',
+  'file_search_call',
+  'computer_call',
+  'image_generation_call',
+  'code_interpreter_call',
+  'local_shell_call',
+  'mcp_call',
+  'mcp_list_tools',
+  'mcp_approval_request',
+]);
+
 export const TERMINAL_EVENT_TYPES = new Set(['response.completed', 'response.failed', 'response.incomplete', 'error']);
 
 export const OPTIONAL_INTERMEDIATE_EVENT_TYPES = new Set([

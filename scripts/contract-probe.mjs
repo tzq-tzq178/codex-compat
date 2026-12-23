@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VITEST = join(REPO_ROOT, 'node_modules', 'vitest', 'vitest.mjs');
 const REPAIR_TEST = 'tests/item-contract-repair.test.ts';
-const EXPECTED_REPAIR_TESTS = 40;
+const EXPECTED_REPAIR_TESTS = 55;
 
 function runVitest(args) {
   const run = spawnSync(process.execPath, [VITEST, ...args], {
@@ -107,6 +107,9 @@ const required = [
   ['added then done passes', 'B-OUTPUT-ITEM-DONE added then done passes'],
   ['done without any added (done-only ghost) fails', 'B-OUTPUT-ITEM-DONE done-only ghost fails'],
   ['duplicate added for the same item fails', 'B-OUTPUT-ITEM-DONE duplicate added fails'],
+  ['two items claiming the same output_index fails (done in add order)', 'B-OUTPUT-ITEM-DONE same output_index (add order) fails'],
+  ['unknown item type on done only fails (same output_index)', 'B-OUTPUT-ITEM-DONE unknown type on done fails'],
+  ['item type changed between added and done fails', 'B-OUTPUT-ITEM-DONE type changed fails'],
 ];
 for (const [title, label] of required) {
   const state = titles.get(title);

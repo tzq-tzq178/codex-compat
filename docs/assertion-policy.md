@@ -265,7 +265,7 @@ paragraph with evidence: date, versions, and which fixes actually fired.
 | `B-AT-LEAST-ONE-OUTPUT-ITEM` | `response.output_item.added` observed | `F-OUTPUT-ITEM-DROPPED` |
 | `B-TERMINAL-SUCCESS` | `response.completed` after at least one output item | `F-TERMINAL-EVENT-MISSING` |
 | `B-DELTA-ASSEMBLY` | delta assembly equals the final output text | `F-SSE-BUFFERED` |
-| `B-OUTPUT-ITEM-DONE` | added → (deltas) → done exactly once → no later deltas → completed last | `F-OUTPUT-ITEM-DROPPED` |
+| `B-OUTPUT-ITEM-DONE` | added → (deltas) → done exactly once → no later deltas → completed last; one `item.id` ↔ one `output_index` per response; a known `item.type` on both sides and unchanged between them | `F-OUTPUT-ITEM-DROPPED` |
 | `B-MULTI-BYTE-UTF8` | no U+FFFD replacement characters | `F-SSE-BUFFERED` |
 | `B-TERMINAL-FAILED-SHAPE` | failed terminal detected with an error payload | `F-FAILED-TREATED-AS-SUCCESS` |
 | `B-TERMINAL-INCOMPLETE-SHAPE` | incomplete terminal detected | `F-FAILED-TREATED-AS-SUCCESS` |

@@ -50,7 +50,14 @@ released version with evidence in the repository.
   `output_item.added` before it closes; a done-only item, a second `added` for the same id, a done for an
   unknown id, a missing/empty/wrong-type id and an unknown item type all fail, and the failure names the item
   and the broken lifecycle constraint.
-- `tests/item-contract-repair.test.ts` pins 40 cases (red on `fd7a3a7`, green after the repair), including
+- **The lifecycle invariants are now enforced on both sides.** Within one response, `item.id` ↔
+  `output_index` is a two-way unique binding: two ids claiming the same index, or one id moving to another
+  index, both fail and the message names the index(es) and the id(s). `item.type` must be a known type on
+  `added` and on `done`, and must be identical between the two; a type that is unknown or changed fails with
+  both values in the message. The accepted shapes (two items on different indexes, a reasoning item plus a
+  completed function call, an unknown SSE event name as a warning, an empty stream skipped here) stay green.
+- `tests/item-contract-repair.test.ts` pins 55 cases (B1-1…B1-18 boundary rows included; red on `9576702`
+  for the index-reuse, done-side-type, type-change and id-index cases, green after the repair), including
   idempotency and `analyzeStream`/`runScenario` agreement on the same event sequence; the repo
   probe `npm run check:contract-probe` (`scripts/contract-probe.mjs`) re-runs them and checks the test totals
   quoted in `README.md`, `README.zh-CN.md` and `tests/README.md` against `vitest list --json`.

@@ -249,6 +249,89 @@ const B_CASES: BCase[] = [
     ].join(''),
     contains: 'not a known Responses item type',
   },
+  {
+    name: 'two items claiming the same output_index fails (done in add order)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bAdded(C_ITEM, 2, 0), bDone(A_DONE, 3, 0), bDone(C_DONE, 4, 0), bCompleted(5)].join(''),
+    contains: 'output_index 0 claimed by item ids msg_repair_a and msg_repair_c',
+  },
+  {
+    name: 'two items claiming the same output_index fails (reverse done order)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bAdded(C_ITEM, 2, 0), bDone(C_DONE, 3, 0), bDone(A_DONE, 4, 0), bCompleted(5)].join(''),
+    contains: 'output_index 0 claimed by item ids msg_repair_a and msg_repair_c',
+  },
+  {
+    name: 'a second item reusing a closed item output_index fails',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone(A_DONE, 2, 0), bAdded(C_ITEM, 3, 0), bDone(C_DONE, 4, 0), bCompleted(5)].join(''),
+    contains: 'output_index 0 claimed by item ids msg_repair_a and msg_repair_c',
+  },
+  {
+    name: 'unknown item type on done only fails (same output_index)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone({ ...A_DONE, type: 'quantum_item' }, 2, 0), bCompleted(3)].join(''),
+    contains: 'item.type changed between output_item.added ("message") and output_item.done ("quantum_item")',
+  },
+  {
+    name: 'item type changed between added and done fails',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone({ ...A_DONE, type: 'function_call' }, 2, 0), bCompleted(3)].join(''),
+    contains: 'item.type changed between output_item.added ("message") and output_item.done ("function_call")',
+  },
+  {
+    name: 'unknown item type on added only fails',
+    expect: 'fail',
+    body: [bCreated(0), bAdded({ ...A_ITEM, type: 'quantum_item' }, 1, 0), bDone(A_DONE, 2, 0), bCompleted(3)].join(''),
+    contains: 'item.type changed between output_item.added ("quantum_item") and output_item.done ("message")',
+  },
+  {
+    name: 'the same item id closing on a different output_index fails',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone(A_DONE, 2, 1), bCompleted(3)].join(''),
+    contains: 'item id msg_repair_a appeared at output_index 0 and output_index 1',
+  },
+  {
+    name: 'the same item id claiming two output_index slots fails',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bAdded(A_ITEM, 2, 1), bDone(A_DONE, 3, 0), bDone(A_DONE, 4, 1), bCompleted(5)].join(''),
+    contains: 'item id msg_repair_a appeared at output_index 0 and output_index 1',
+  },
+  {
+    name: 'item type null on done fails (same output_index)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone({ ...A_DONE, type: null }, 2, 0), bCompleted(3)].join(''),
+    contains: 'carried no usable item.type',
+  },
+  {
+    name: 'item type missing on done fails (same output_index)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone({ ...A_DONE, type: undefined }, 2, 0), bCompleted(3)].join(''),
+    contains: 'carried no usable item.type',
+  },
+  {
+    name: 'item type of the wrong type on done fails (same output_index)',
+    expect: 'fail',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone({ ...A_DONE, type: 42 }, 2, 0), bCompleted(3)].join(''),
+    contains: 'carried no usable item.type',
+  },
+  {
+    name: 'two items on different output_index slots in sequence passes',
+    expect: 'pass',
+    body: [bCreated(0), bAdded(A_ITEM, 1, 0), bDone(A_DONE, 2, 0), bAdded(C_ITEM, 3, 1), bDone(C_DONE, 4, 1), bCompleted(5)].join(''),
+  },
+  {
+    name: 'a legal reasoning item and a completed function_call on different slots pass',
+    expect: 'pass',
+    body: [
+      bCreated(0),
+      bAdded({ id: 'rs_repair_a', type: 'reasoning', summary: [] }, 1, 0),
+      bDone({ id: 'rs_repair_a', type: 'reasoning', summary: [] }, 2, 0),
+      bAdded({ id: 'fc_repair_b', type: 'function_call', status: 'in_progress', arguments: '', call_id: 'call_repair_b', name: 'get_weather' }, 3, 1),
+      bDone({ id: 'fc_repair_b', type: 'function_call', status: 'completed', arguments: '{}', call_id: 'call_repair_b', name: 'get_weather' }, 4, 1),
+      bCompleted(5),
+    ].join(''),
+  },
 ];
 
 describe('B-OUTPUT-ITEM-DONE repair coverage (0.2.1)', () => {
@@ -265,6 +348,31 @@ describe('B-OUTPUT-ITEM-DONE repair coverage (0.2.1)', () => {
       }
     });
   }
+});
+
+describe('B-OUTPUT-ITEM-DONE frozen boundary guards (0.2.1)', () => {
+  it('an unknown SSE event name does not disturb the lifecycle (B row passes, unknown event warns)', async () => {
+    const body = [
+      bCreated(0),
+      sse('response.future_event', { type: 'response.future_event', sequence_number: 1 }),
+      bAdded(A_ITEM, 2, 0),
+      bDone(A_DONE, 3, 0),
+      bCompleted(4),
+    ].join('');
+    const result = await runB(body);
+    const row = worst(result, 'B-OUTPUT-ITEM-DONE');
+    expect(row?.status).toBe('pass');
+    const unknown = worst(result, 'B-UNKNOWN-EVENT-TOLERATED');
+    expect(unknown?.status).toBe('warn');
+  });
+
+  it('an empty stream skips the lifecycle row and fails B-EMPTY-STREAM', async () => {
+    const result = await runB('');
+    const row = worst(result, 'B-OUTPUT-ITEM-DONE');
+    expect(row?.status).toBe('skip');
+    const empty = worst(result, 'B-EMPTY-STREAM');
+    expect(empty?.status).toBe('fail');
+  });
 });
 
 /* ------------------------------------------------------------------ */

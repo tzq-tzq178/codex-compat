@@ -1,7 +1,7 @@
 import { AssertionCollector } from './validators/assert.js';
 import { ALL_CHECK_IDS, checkDefinition, transportFailureId, type CheckId } from './validators/registry.js';
 import { analyzeStream, classifyTerminal, extractMessageText, extractOutputText, type StreamFacts, type ToolCallAccumulator } from './validators/state.js';
-import { parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
+import { KNOWN_ITEM_TYPES, parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
 import { SCENARIOS, type ScenarioId } from './constants.js';
 import type { ExecutionFailureKind, HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
 import { Runner, RunnerError } from './runner.js';
@@ -608,22 +608,6 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
   }
 }
 
-const KNOWN_ITEM_TYPES = new Set([
-  'message',
-  'function_call',
-  'function_call_output',
-  'reasoning',
-  'web_search_call',
-  'file_search_call',
-  'computer_call',
-  'image_generation_call',
-  'code_interpreter_call',
-  'local_shell_call',
-  'mcp_call',
-  'mcp_list_tools',
-  'mcp_approval_request',
-]);
-
 /* ------------------------------------------------------------------ */
 /* Scenario B: streaming text                                          */
 /* ------------------------------------------------------------------ */
@@ -783,12 +767,6 @@ function reportStreamAnomalies(collector: AssertionCollector, facts: StreamFacts
   // caches items from `output_item.done`, so a stream that breaks this order
   // loses tool results or the whole turn, not just an optional event.
   const lifecycleProblems = [...facts.lifecycleViolations];
-  for (const lc of facts.itemLifecycle) {
-    if (lc.itemType !== undefined && !KNOWN_ITEM_TYPES.has(lc.itemType)) {
-      const label = `${lc.itemType}${lc.itemId !== undefined ? ` ${lc.itemId}` : lc.outputIndex !== undefined ? ` #${lc.outputIndex}` : ''}`;
-      lifecycleProblems.push(`${label}: item.type="${lc.itemType}" is not a known Responses item type`);
-    }
-  }
   if (facts.outputItemAddedCount === 0 && facts.outputItemDoneCount === 0) {
     collector.skip('B-OUTPUT-ITEM-DONE', 'no output items were announced, so there is no lifecycle to grade', 'not-applicable');
   } else if (lifecycleProblems.length === 0) {
