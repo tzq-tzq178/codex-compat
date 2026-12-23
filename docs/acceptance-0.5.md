@@ -13,6 +13,9 @@ and the evidence for each acceptance row in the 0.5 work order.
 Status symbols: 🟢 Green = executed with passing evidence; 🔴 Red = executed and
 failing; ⬜ Pending; 🟡 Blocked.
 
+The table has **29** rows — P01–P04 (4), M01–M05 (5), T01–T07 (7), C01–C05 (5),
+S01–S03 (3), R01–R05 (5) — and all 29 are 🟢.
+
 | ID | Item | Pass criterion | State | Evidence |
 |---|---|---|---|---|
 | P01 | Messages protocol detection | a valid Messages request reaches the Messages chain | 🟢 | `tests/gateway-detect.test.ts` (routes `/v1/messages`; accepts text + tool blocks) |
@@ -31,11 +34,11 @@ failing; ⬜ Pending; 🟡 Blocked.
 | T05 | Multi-round tool calls | consecutive tool rounds until the task ends | 🟢 | `tests/gateway-tools.test.ts` (`supports two consecutive tool rounds and finishes with end_turn text`); Claude Code E2E C05 |
 | T06 | Text mixed with tool calls | block contents and indexes correct | 🟢 | `tests/gateway-tools.test.ts` (`non-streaming: keeps text then tool_use and sets stop_reason tool_use`; `streaming: text block index 0 and tool block index 1, closed before message_delta`) |
 | T07 | Tool execution failure | error result passed back to the model | 🟢 | `tests/gateway-tools.test.ts` (`passes an is_error tool_result back as function_call_output without turning it into a gateway error`); Claude Code E2E missing-file recovery |
-| C01 | Claude Code basic conversation | real client completes a conversation | 🟢 | Claude Code 2.1.357 E2E: `pong`, `end_turn`, 1 turn, exit 0 |
-| C02 | Claude Code file read | tool executes and result returns | 🟢 | Claude Code 2.1.357 E2E: `Read` → `ALPHA-7 code`, matching `tool_use.id` / `tool_result.tool_use_id`, exit 0 |
-| C03 | Claude Code file edit | actual file change matches the task | 🟢 | Claude Code 2.1.357 E2E: `Edit` changed `sample.txt` to `BETA-9 code`, 6 turns, exit 0 |
-| C04 | Claude Code command execution | command result enters the next model context | 🟢 | Claude Code 2.1.357 E2E: `Bash` `node -e "console.log('CMD-42-OK')"` → answer `CMD-42-OK`, exit 0 |
-| C05 | Claude Code multi-round task | read, modify, verify and final answer | 🟢 | Claude Code 2.1.357 E2E: read `task.txt` (`value=10`), edit to `value=20`, `node verify.mjs` → `VERIFY OK: value=20`; `node verify.mjs` in the isolated directory exits 0 |
+| C01 | Claude Code basic conversation | real client completes a conversation | 🟢 | Claude Code 2.1.357 E2E: `pong`, `end_turn`, 1 turn; `c01.out.json` (`subtype:"success"`, `is_error:false`); `claude-sessions/c01.jsonl` |
+| C02 | Claude Code file read | tool executes and result returns | 🟢 | Claude Code 2.1.357 E2E: `Read` → `ALPHA-7 code`, 2 turns, matching ids; `claude-sessions/c02.jsonl` L34–L35 (`tool_use` Read `call_cafdc30fb9564957919a4f91e84b0f63` → `tool_result` same id, content `1 ALPHA-7 code`); `c02.out.json` (`subtype:"success"`, `is_error:false`) |
+| C03 | Claude Code file edit | actual file change matches the task | 🟢 | Claude Code 2.1.357 E2E: `Edit` changed `sample.txt` to `BETA-9 code`, 6 turns; `claude-sessions/c03.jsonl` L44–L45 (Edit `call_3c505b654234408b851305a66f6612bf` → updated successfully), L47–L48 (bytes `ef bb bf 42 45 54 41 2d 39 20 63 6f 64 65`); `c03.out.json` |
+| C04 | Claude Code command execution | command result enters the next model context | 🟢 | Claude Code 2.1.357 E2E: `Bash` `node -e "console.log('CMD-42-OK')"` → answer `CMD-42-OK`, 2 turns; `claude-sessions/c04.jsonl` L32–L33 (`tool_use` Bash `call_ffb1c1d07d0c4f60bb5f34f2064446c7`, command `node -e "console.log('CMD-42-OK')"` → `tool_result` same id, `is_error:false`, content `CMD-42-OK`); `c04.out.json` (`subtype:"success"`, `is_error:false`) |
+| C05 | Claude Code multi-round task | read, modify, verify and final answer | 🟢 | Claude Code 2.1.357 E2E: read `task.txt` (`value=10`), edit to `value=20`, `node verify.mjs` → `VERIFY OK: value=20`; `claude-sessions/c05.jsonl` L40–L41 (Write `call_69db8217517646a89f7770951d082100`), L45–L46 (Bash `call_e83533f754214cd68621c1055b1706e6` → `VERIFY OK: value=20`, `is_error:false`); `c05.out.json`; `task.txt` content `value=20` |
 | S01 | SSE normal end | end events complete and unique | 🟢 | `tests/gateway-sse.test.ts` (one `message_start`/`message_stop`, no events after `message_stop`, CRLF/comments/ping/split UTF-8) |
 | S02 | SSE upstream failure | legal error propagation, connection ends | 🟢 | `tests/gateway-sse.test.ts` (HTTP error before stream start is JSON; `response.failed` mid-stream emits an `error` event and never `message_stop`; truncated stream and destroyed connection emit `error` and end) |
 | S03 | Client cancel | upstream request and resources released | 🟢 | `tests/gateway-sse.test.ts` (`aborts the upstream request when the client disconnects and keeps serving`) |
@@ -179,14 +182,38 @@ first smoke test), `ANTHROPIC_MODEL=claude-e2e`,
 `CLAUDE_CODE_GIT_BASH_PATH=<Git bash>`; working directory an isolated temp
 directory.
 
-| Run | Command summary | Result | Evidence |
+| Run | Command summary | Result (from the client's JSON result / transcript) | Evidence (archive-relative) |
 |---|---|---|---|
-| C01 | `claude -p "Reply with exactly one word: pong" --output-format json --max-turns 3` | exit 0, `result:"pong"`, `stop_reason:end_turn`, `is_error:false`, 1 turn | JSON output + request log |
-| C02 | ask to read `sample.txt` (`ALPHA-7 code`) | exit 0, result `ALPHA-7 code`, 2 turns, `tool_use:Read` id `call_cafdc30fb9564957919a4f91e84b0f63` and matching `tool_result.tool_use_id` | protocol log seq 8 |
-| C03 | ask to replace `BETA-9 code` with `sample.txt` edit | exit 0, file content became `BETA-9 code`, 6 turns; tools Read, Bash, Edit, Bash, Bash | JSON + file diff |
-| C04 | `Bash`: `node -e "console.log('CMD-42-OK')"` | exit 0, answer contains `CMD-42-OK`, 2 turns, matching ids | protocol log |
-| C05 | `task.txt` `value=10`; read → edit to `value=20` → `node verify.mjs` | exit 0, file `value=20`, answer includes `VERIFY OK: value=20`; `node verify.mjs` in the directory exits 0 | JSON + file + command exit |
-| failure-recovery | `Read` of a missing file, then continue | exit 0; the failed call returns `tool_result` with `is_error:true`; the next `Read` succeeds and the answer is `BETA-9 code`, 3 turns | protocol log |
+| C01 | `claude -p "Reply with exactly one word: pong" --output-format json --max-turns 3` | `result:"pong"`, `stop_reason:end_turn`, `subtype:"success"`, `is_error:false`, 1 turn | `c01.out.json`; `claude-sessions/c01.jsonl` (no tool calls, 34 lines) |
+| C02 | ask to read `sample.txt` (`ALPHA-7 code`) | result `ALPHA-7 code`, 2 turns, `subtype:"success"`, `is_error:false`; `tool_use:Read` id `call_cafdc30fb9564957919a4f91e84b0f63` with matching `tool_result.tool_use_id` (content `1 ALPHA-7 code`) | `c02.out.json`; `claude-sessions/c02.jsonl` L34–L35 |
+| C03 | ask to change `sample.txt` from `ALPHA-7 code` to `BETA-9 code` | result `done`, 6 turns, `subtype:"success"`, `is_error:false`; tools Read, Bash (`od`), Edit, Bash (`od`), Bash; file content became `BETA-9 code` (bytes `ef bb bf 42 45 54 41 2d 39 20 63 6f 64 65`) | `c03.out.json`; `claude-sessions/c03.jsonl` L31–L52; `sample.txt` |
+| C04 | `Bash`: `node -e "console.log('CMD-42-OK')"` | result `CMD-42-OK`, 2 turns, `subtype:"success"`, `is_error:false`; `tool_use` Bash id `call_ffb1c1d07d0c4f60bb5f34f2064446c7` and matching `tool_result` (`is_error:false`, content `CMD-42-OK`) | `c04.out.json`; `claude-sessions/c04.jsonl` L32–L33 |
+| C05 | `task.txt` `value=10`; read → edit to `value=20` → `node verify.mjs` | result includes `VERIFY OK: value=20`, 4 turns, `subtype:"success"`, `is_error:false`; file `task.txt` content `value=20`; the `Bash` tool result content is `VERIFY OK: value=20` with `is_error:false` | `c05.out.json`; `claude-sessions/c05.jsonl` L31–L46; `task.txt`, `verify.mjs` |
+| failure-recovery | `Read` of a missing file, then continue | result `BETA-9 code`, 3 turns, `subtype:"success"`, `is_error:false`; the failed `Read` returns `tool_result` with `is_error:true`; the next `Read` succeeds | `c-fail-recover.out.json`; `claude-sessions/c-fail-recover.jsonl` L31–L39; `e2e-protocol-log.jsonl` seq 33–35 |
+
+### Evidence archive and its coverage
+
+The raw E2E records are kept outside the repository (the delivery note names
+the archive directory). Line numbers above are 1-based JSONL line numbers.
+
+- `c01.out.json` … `c05.out.json`, `c-fail-recover.out.json` — the
+  `type:"result"` JSON printed by Claude Code. They record `subtype:"success"`,
+  `is_error:false`, `num_turns`, `stop_reason`, `result` and `session_id`. A
+  process exit code is not part of that JSON and is not claimed here.
+- `claude-sessions/<run>.jsonl` — Claude Code's own session transcript for
+  that run, matched by `session_id` (the `.out.json` key equals the original
+  transcript's filename stem). It carries the `tool_use` / `tool_result` blocks
+  with ids, inputs and outputs.
+- `e2e-protocol-log.jsonl` — the redacted HTTP capture written by the logging
+  proxy. It holds only the **last** run (failure-recovery): `seq` 30–35 (400
+  rejections 30–32, then 200 streams 33–35). The log was cleared before each
+  run, so the per-request log lines of C01–C05 were overwritten and are **not**
+  in the archive. C02's `Read` / `tool_result` pair is evidenced by
+  `claude-sessions/c02.jsonl` L34–L35 and `c02.out.json`; C04's `Bash` /
+  `tool_result` pair by `claude-sessions/c04.jsonl` L32–L33 and `c04.out.json`
+  — not by the protocol log.
+- `sample.txt` (`BETA-9 code`), `task.txt` (`value=20`), `verify.mjs` — files
+  left in the isolated working directory.
 
 Runtime note: Claude Code 2.1.357 opens with a request whose `messages` array
 contains a `role:"system"` entry (its `# Environment` block). The gateway
@@ -222,5 +249,26 @@ malformed Messages fields with 400 in the Messages envelope").
   empty `input` object (`{}`) on the Messages side.
 - The gateway is a protocol adapter, not a credential vault: an upstream key
   comes from `keyEnv` or the inbound request; keys are never logged.
-- Changes were not committed to `main` as part of writing this page; see the
-  delivery note for the final commit, verification and CI evidence.
+- The 0.5 change is committed on `main` as
+  `7343a8b2be5b108633b43eea8e432900699c1179`; see the delivery note for
+  verification and CI evidence.
+
+## Evidence-repair note (2026-12-24, after acceptance review)
+
+A review of the first delivery found two evidence defects in this page: the C02
+row cited "protocol log seq 8", which does not exist in the archived capture,
+and the C04 row cited the protocol log, which does not contain that run. Both
+were corrected without touching code:
+
+- The six Claude Code session transcripts (C01–C05, failure-recovery) were
+  archived under `claude-sessions/` next to the existing `.out.json` results,
+  and every E2E row above now cites the transcript line numbers (`tool_use` /
+  `tool_result` ids) and the matching `session_id` in the result JSON.
+- The protocol log was found to cover only the final run (`seq` 30–35); its
+  header now states that, and the C01–C05 rows no longer cite it.
+- Statements claiming a process "exit 0" were replaced with the fields the
+  archived JSON actually records (`subtype:"success"`, `is_error:false`,
+  `stop_reason`, `num_turns`); no exit code is stored in this archive.
+- The acceptance table was recounted: **29** rows (the first delivery note said
+  30 — that number was wrong). No acceptance state was changed, and the
+  acceptance freeze stays in place until the review re-checks C02 and C04.
