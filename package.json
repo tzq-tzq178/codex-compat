@@ -1,6 +1,6 @@
 {
   "name": "codex-compat-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Diagnostic CLI that answers one question: can this LLM endpoint actually run Codex? It replays hand-crafted Codex-style Responses API traces and grades the endpoint.",
   "keywords": [
     "codex",

@@ -34,7 +34,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli@0.3.0 gui
+npx codex-compat-cli@0.4.0 gui
 ```
 
 `gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
@@ -44,12 +44,17 @@ instead, and that route needs nothing but Node.
 The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
-package from **0.2.0** on (0.3.0: 59 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
+package from **0.2.0** on (0.4.0: 59 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
 three-entry surface — 检测 (detect), 我的 API (my API) and 消息 (messages); 我的 API and 消息 stay empty by
-design until saved history exists. The detect screen asks one question (an address, a key and a model), can
-fetch the model list from that address when asked or let you type the model instead, and the result screen
-gives one plain-language conclusion, folds the evidence, and prepares a redacted diagnostic report in Chinese
-and English to copy. `--port` changes the port (the default is 4517) and `--open` opens your browser. If the
+design (no saved API list and no message history exist). The detect screen asks one question (an address, a
+key and a model), can fetch the model list from that address when asked or let you type the model instead,
+and the result screen gives one plain-language conclusion, folds the evidence, and prepares a redacted
+diagnostic report in Chinese and English to copy. Since **0.4.0** the result page can also preview and write
+the Codex config (`~/.codex/config.toml`, or `$CODEX_HOME/config.toml`) — with a backup, and a confirmation
+bound to the preview it confirmed, so a stale preview is refused instead of overwriting anything — send one
+consent-gated minimal request to verify the written config, and `/history` lists finished local runs, compares
+each with the previous run of the same masked endpoint and model, and offers a rerun. `--port` changes the
+port (the default is 4517) and `--open` opens your browser. If the
 port is already taken the server moves to a free one and says so in the same output rather than dying with
 `EADDRINUSE`. `Ctrl+C` stops it.
 
@@ -101,7 +106,7 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **This tree is `0.3.0`.** Mock evidence is not gateway evidence; the
+> **This tree is `0.4.0`.** Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -254,7 +259,7 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.3.0` package ships `dist/`,
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.4.0` package ships `dist/`,
 `fixtures/`, `docs/*.md` and the root documents — 59 entries, 22 of them under `dist/gui/` (the page's build
 output). The earlier `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
 `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
@@ -437,7 +442,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.3.0 check \
+          npx -y codex-compat-cli@0.4.0 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \

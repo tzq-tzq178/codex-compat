@@ -30,7 +30,7 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli@0.3.0 gui
+npx codex-compat-cli@0.4.0 gui
 ```
 
 `gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
@@ -38,8 +38,8 @@ npx codex-compat-cli@0.3.0 gui
 `dist/gui/` 里那份，那条路径只依赖 Node。更早的发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
-（0.3.0：59 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
-我的 API 与消息在保存历史功能出现前按设计就是空的。检测页一问三件事（地址、Key、模型），模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
+（0.4.0：59 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
+我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页一问三件事（地址、Key、模型），模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
 
 你在页面里填的 Key 只作为环境变量交给这次运行、从不作为参数：它不会写进日志、报告或运行快照，也只会发往你填的那个地址。
@@ -80,7 +80,7 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **本检出是 `0.3.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> **本检出是 `0.4.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
@@ -174,7 +174,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.3.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.4.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
 一共 59 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
 （两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
 写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。

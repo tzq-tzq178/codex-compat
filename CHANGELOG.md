@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### Codex config init and local run history (0.4, pending release)
+## [0.4.0] — 2026-12-24
+
+Release round: the local GUI can preview and write the Codex config with a confirmation bound to the
+preview, send one consent-gated minimal request to verify it, and list local run history with a
+comparison against the previous run.
+
+### Codex config init and local run history
 
 - **Codex config init.** The result page links to a preview of the change to `~/.codex/config.toml`
   (or `$CODEX_HOME/config.toml`): only `model`, `model_provider` and `[model_providers.codex-compat]`
@@ -36,6 +42,27 @@ released version with evidence in the repository.
   real run links back to the detect form (address and key must be re-entered). Real endpoints stay
   masked; keys are never stored.
 - The vitest suite now has 74 files / 818 tests.
+
+### Known limitations in `0.4.0`
+
+- **The init flow manages three config entries only.** Only `model`, `model_provider` and
+  `[model_providers.codex-compat]` are written; other keys and tables are carried through untouched, and a
+  URL that embeds credentials is refused. Only the environment variable name is written — never a key.
+- **A preview token does not survive a restart.** Tokens are signed with a per-process secret and expire
+  after 10 minutes (overridable with `GUI_INIT_PLAN_TTL_MS`); restarting the page invalidates outstanding
+  previews and a fresh preview is required.
+- **History reads local records only.** `/history` lists finished runs found on disk; real endpoints stay
+  masked, and a real run links back to the detect form because address and key must be re-entered (keys are
+  never stored).
+- **The minimal call is one non-streaming request.** It sends one consent-gated `POST …/responses` with
+  `store: false` and no redirect following; failures are classified, nothing about model output is graded.
+- **Concurrency protection is in-process.** Check-and-apply runs in one event loop and the file is re-read
+  right before the atomic rename, but there is no OS file lock — an external process writing between that
+  second read and the rename could still be overwritten.
+- **The v5 page stays loopback-only and speaks Chinese; WebSocket continuation is still not implemented.**
+  Protocol compatibility is not task capability: a passing run says the wire format held, not that tools
+  complete a task or that latency or cost is acceptable.
+- **R13 and R14 were not run** and are recorded as not-run gates, not passes.
 
 ## [0.3.0] — 2026-12-23
 
