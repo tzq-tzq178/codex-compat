@@ -34,7 +34,11 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli@0.4.0 gui
+npx codex-compat-cli@0.5.0 gui
+
+# A local protocol gateway for Anthropic Messages and OpenAI Responses clients (loopback only).
+npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
+  --upstream-protocol openai-responses --model gpt-5-codex
 ```
 
 `gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
@@ -44,7 +48,7 @@ instead, and that route needs nothing but Node.
 The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
-package from **0.2.0** on (0.4.0: 59 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
+package from **0.2.0** on (0.5.0: 60 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
 three-entry surface — 检测 (detect), 我的 API (my API) and 消息 (messages); 我的 API and 消息 stay empty by
 design (no saved API list and no message history exist). The detect screen asks one question (an address, a
 key and a model), can fetch the model list from that address when asked or let you type the model instead,
@@ -57,6 +61,12 @@ each with the previous run of the same masked endpoint and model, and offers a r
 port (the default is 4517) and `--open` opens your browser. If the
 port is already taken the server moves to a free one and says so in the same output rather than dying with
 `EADDRINUSE`. `Ctrl+C` stops it.
+
+Since **0.5.0** the same binary also starts a local protocol gateway (`gateway`): one loopback server that
+accepts Anthropic Messages (`POST /v1/messages`) and OpenAI Responses (`POST /v1/responses`) and routes each
+model to an upstream, translating Messages ↔ Responses — text, tool calls and SSE — so a Claude Code client
+can be pointed at a Responses-only gateway. See [Local protocol gateway: `gateway`](#local-protocol-gateway-gateway)
+below, and the acceptance record in [docs/acceptance-0.5.md](docs/acceptance-0.5.md).
 
 The key you type there is handed to the run as an environment variable and never as an argument: it is not
 written to a log, a report or a run snapshot, and it is only ever sent to the address you typed.
@@ -106,7 +116,7 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **This tree is `0.4.0`.** Mock evidence is not gateway evidence; the
+> **This tree is `0.5.0`.** Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -259,10 +269,10 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.4.0` package ships `dist/`,
-`fixtures/`, `docs/*.md` and the root documents — 59 entries, 22 of them under `dist/gui/` (the page's build
-output). The earlier `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
-`npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.5.0` package ships `dist/`,
+`fixtures/`, `docs/*.md` and the root documents — 60 entries, 22 of them under `dist/gui/` (the page's build
+output; the gateway is compiled into `dist/cli.js`). The earlier `0.1.8` package had 36 entries and no `dist/gui/`
+(both counts printed by `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
 document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
 the tree in front of you. A `--baseline examples/verdicts/pass/report.json` style command therefore needs a
 checkout; the flag itself is documented in [docs/how-it-works.md](docs/how-it-works.md).
@@ -302,8 +312,9 @@ checkout; the flag itself is documented in [docs/how-it-works.md](docs/how-it-wo
 --quiet                   print one summary line instead of the full report (onto stderr in JSON mode)
 ```
 
-Other commands: `codex-smoke` (detect the CLI and drive one real session), `mock` (serve the fake endpoint
-for manual testing), `fixes` (list every remediation this tool can recommend), `help`.
+Other commands: `gui` (the local page, above), `gateway` (the local protocol gateway, below), `codex-smoke`
+(detect the CLI and drive one real session), `mock` (serve the fake endpoint for manual testing), `fixes`
+(list every remediation this tool can recommend), `help`.
 
 `mock` binds `127.0.0.1` unless you say otherwise. `--host` and `--bind` (synonyms) change that, and binding
 anything else — `0.0.0.0`, a LAN address — puts the fake endpoint on the network: whoever can reach that
@@ -426,6 +437,48 @@ Exit codes: `0` no configuration problem, `1` configuration problems found, `2` 
 `doctor` never judges an endpoint: a config can be flawless and the gateway still refuse every request — that is what
 `check` is for.
 
+## Local protocol gateway: `gateway`
+
+`gateway` (new in **0.5.0**) is a small loopback HTTP server that speaks both protocols this tool knows and
+routes each request by model to an upstream you name. It is for pointing a Claude Code client at a gateway that
+only speaks OpenAI Responses — the wire translation runs here, on this machine.
+
+- `POST /v1/messages` — Anthropic Messages
+- `POST /v1/responses` — OpenAI Responses
+
+The path fixes the entry protocol; the body never re-routes a request (a conflicting body is rejected in that
+path's own error format). Supported upstream combinations: Messages → Messages (pass-through, only the model is
+replaced), Messages → Responses (request, response and SSE translation), Responses → Responses (pass-through
+with the HTTP boundary). Responses → Messages is refused with `400` and `unsupported protocol combination`.
+The translation maps `system` → `instructions`, text and tool blocks ↔ input items, `tool_use` ↔
+`function_call`, `tool_result` ↔ `function_call_output`, `tools` / `tool_choice`, `max_tokens` →
+`max_output_tokens`, `stop_reason` and usage; streamed `input_json_delta` fragments are reassembled into tool
+arguments.
+
+```bash
+# one shared upstream (flag mode); a loopback upstream needs no allow flag
+npx codex-compat-cli@0.5.0 gateway --port 4570 \
+  --upstream-url http://127.0.0.1:8080/v1 \
+  --upstream-protocol openai-responses \
+  --model claude-gateway
+
+# or a routes file: [{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]
+npx codex-compat-cli@0.5.0 gateway --routes ./gateway-routes.json
+```
+
+It binds `127.0.0.1` only (default port 4570; `--port 0` picks a free one) and prints its two entry addresses.
+An upstream on a public host needs `--allow-remote`, a non-loopback private one needs `--allow-private`; the
+refusal happens before the server listens. The upstream key is read from the variable named by `keyEnv` /
+`--key-env`; with neither, the inbound request's key is forwarded. Keys are never logged.
+
+Acceptance record: [docs/acceptance-0.5.md](docs/acceptance-0.5.md) — 29 frozen rows (P01–P04, M01–M05,
+T01–T07, C01–C05, S01–S03, R01–R05), the protocol-detection precedence, the SSE lifecycle matrix, and the real
+Claude Code 2.1.357 end-to-end runs with their archived transcripts. What it is not: a credential vault, or a
+claim about any hosted vendor — the end-to-end runs went through a local loopback upstream. Known limits:
+`stop_sequences`, `metadata` and `thinking` are dropped when translating Messages → Responses; a Responses
+`function_call` whose arguments are not valid JSON becomes an empty input object on the Messages side;
+WebSocket continuation is still not implemented, and `Responses → Messages` is refused rather than translated.
+
 ## In CI
 
 ```yaml
@@ -442,7 +495,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.4.0 check \
+          npx -y codex-compat-cli@0.5.0 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
@@ -652,6 +705,7 @@ start being calibrated against reality.
 codex-compat/
 ├── src/            the tool — CLI, request runner, validators, the four report renderers
 │   ├── codex-smoke/    drives a real Codex CLI session in a throwaway CODEX_HOME
+│   ├── gateway/        the local protocol gateway (Messages ↔ Responses)
 │   ├── mock/           the bundled fake endpoint and the fault transforms it can apply
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
@@ -668,6 +722,7 @@ codex-compat/
 | --- | --- | --- |
 | `src/` | The tool. One module per concern: argument parsing, the request runner and its timers, SSE parsing, the validators, the report. Module-by-module detail is in [`src/README.md`](src/README.md). | Anyone adding behaviour |
 | `src/codex-smoke/` | The one path that leaves the checker's own process: it runs the real Codex CLI against the endpoint in a throwaway `CODEX_HOME`, and reports only that directory's basename. | Changes to the smoke path or the probe |
+| `src/gateway/` | The local protocol gateway: path-protocol detection, Messages ↔ Responses request/response/SSE translation, per-model routing and the loopback server. | Changing the gateway's protocol mapping |
 | `src/mock/` | The bundled fake endpoint and the transforms that turn a passing trace into a failing one (`fail-no-tools`, `fail-bad-stream`, …). It is started in-process by a run and by the tests. | Adding a failure shape |
 | `src/report/` | The four renderers (terminal, JSON, Markdown, HTML) and the shared coverage/redaction helpers they agree through. | Adding or changing a report field |
 | `src/security/` | The guardrails: request limits and their clamps, the redaction layer, and the URL policy that classifies loopback / private / public hosts. | Touching limits, redaction or URL handling |

@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### Protocol gateway: Anthropic Messages entry and the Claude Code tool loop (0.5, pending release)
+## [0.5.0] — 2026-12-24
+
+Release round: the package gains a local protocol gateway (`gateway`) with an Anthropic Messages entry, a
+Messages ↔ Responses translation layer, and a Claude Code tool loop exercised end to end against a real CLI
+through that gateway.
+
+### Protocol gateway: Anthropic Messages entry and the Claude Code tool loop
 
 - New `gateway` subcommand: one loopback HTTP server routes by exact path —
   `POST /v1/messages` to the Anthropic Messages chain and `POST /v1/responses`
@@ -30,6 +36,20 @@ released version with evidence in the repository.
   Responses regression; the real Claude Code 2.1.357 tool loop was exercised
   end to end. Acceptance record: `docs/acceptance-0.5.md`. The vitest suite
   now has 79 files / 882 tests.
+
+### Known limitations in `0.5.0`
+
+- **The gateway is HTTP only.** WebSocket continuation is still not implemented (inherited from 0.4.0);
+  Responses entry → Anthropic Messages upstream is refused by design with `400 unsupported protocol
+  combination`; `messages` → `messages` passes through with only the model replaced.
+- **Translation drops fields with no Responses equivalent.** Messages `stop_sequences`, `metadata` and
+  `thinking` are dropped on the Messages → Responses leg.
+- **Invalid tool arguments degrade.** A Responses `function_call` whose arguments are not valid JSON becomes
+  an empty `input` object on the Messages side.
+- **It is a protocol adapter, not a credential vault.** An upstream key comes from `keyEnv` or the inbound
+  request and is never logged; the gateway binds `127.0.0.1` only.
+- **One CLI version was exercised end to end.** Claude Code 2.1.357 through a local loopback gateway to a
+  real Responses upstream; protocol compatibility is not task capability, and no hosted vendor is claimed.
 
 ## [0.4.0] — 2026-12-24
 

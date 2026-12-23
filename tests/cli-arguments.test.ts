@@ -65,7 +65,7 @@ describe('argument parse errors are infrastructure failures, not verdicts', () =
   it('keeps --help and --version at exit 0', async () => {
     const version = await run(['--version']);
     expect(version.code).toBe(EXIT_OK);
-    expect(version.stdout).toContain('0.4.0');
+    expect(version.stdout).toContain('0.5.0');
 
     const help = await run(['check', '--help']);
     expect(help.code).toBe(EXIT_OK);

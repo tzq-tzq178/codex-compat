@@ -30,7 +30,11 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli@0.4.0 gui
+npx codex-compat-cli@0.5.0 gui
+
+# 给 Anthropic Messages 与 OpenAI Responses 客户端用的本地协议网关（只绑定回环）：
+npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
+  --upstream-protocol openai-responses --model gpt-5-codex
 ```
 
 `gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
@@ -38,9 +42,14 @@ npx codex-compat-cli@0.4.0 gui
 `dist/gui/` 里那份，那条路径只依赖 Node。更早的发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
-（0.4.0：59 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
+（0.5.0：60 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
 我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页一问三件事（地址、Key、模型），模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
+
+**0.5.0** 起同一个二进制还能起一个本地协议网关（`gateway`）：一个回环服务同时接收 Anthropic Messages（`POST /v1/messages`）与
+OpenAI Responses（`POST /v1/responses`），按模型把请求路由到你指定的上游，在 Messages ↔ Responses 之间翻译（文本、工具调用、SSE），
+好让 Claude Code 客户端能接到只讲 Responses 的网关上。详见下文[本地协议网关：`gateway`](#本地协议网关gateway)，验收记录见
+[docs/acceptance-0.5.md](docs/acceptance-0.5.md)。
 
 你在页面里填的 Key 只作为环境变量交给这次运行、从不作为参数：它不会写进日志、报告或运行快照，也只会发往你填的那个地址。
 
@@ -80,7 +89,7 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **本检出是 `0.4.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> **本检出是 `0.5.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
@@ -174,8 +183,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.4.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 59 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
+这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.5.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+一共 60 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物；网关编译进 `dist/cli.js`）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
 （两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
 写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
@@ -204,7 +213,7 @@ stdout 只放报告：场景进度与 `note:` 行走 stderr，所以 `check --fo
 一份完整 JSON 文档。`--quiet` 的汇总行同守这条规矩：终端模式走 `stdout`；当 `--format json` 且没有别的格式、
 `stdout` 归 JSON 文档时，它走 `stderr`。`--quiet` 只压掉终端渲染，不会把你要的 JSON 文档一起吞掉。
 
-其余子命令：`codex-smoke`（探测并驱动一次真实 CLI 会话）、`mock`（手动起假端点）、`fixes`（列出全部修复建议）。
+其余子命令：`gui`（本地页面，见上文）、`gateway`（本地协议网关，见下文）、`codex-smoke`（探测并驱动一次真实 CLI 会话）、`mock`（手动起假端点）、`fixes`（列出全部修复建议）。
 
 `mock` 默认只绑 `127.0.0.1`；`--host` 与 `--bind` 是同义词，绑成 `0.0.0.0` 或内网地址就等于把假端点放进网络：
 能连上那个地址的人都能看到它重放的报文，所以这种情况工具会显著警告，并在启动时把实际绑定的地址打出来。
@@ -269,6 +278,40 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 退出码：`0` 无配置问题，`1` 发现配置问题，`2` 文件缺失或无法解析。`doctor` 从不判定端点：配置可以完全正确，而网关照样
 拒绝每一个请求——那是 `check` 的事。
+
+## 本地协议网关：`gateway`
+
+`gateway`（**0.5.0** 新增）是一个只绑定回环的小型 HTTP 服务，同时讲本工具知道的两种协议，并按模型把每个请求路由到你指定的上游。
+它的用途是把 Claude Code 客户端接到只讲 OpenAI Responses 的网关上——协议翻译就在这台机器上完成。
+
+- `POST /v1/messages` —— Anthropic Messages
+- `POST /v1/responses` —— OpenAI Responses
+
+路径决定入口协议；请求体不会把请求改道（协议冲突的请求体会按该路径自己的错误格式被拒绝）。支持的组合：Messages → Messages（透传，只替换模型）、
+Messages → Responses（请求、响应与 SSE 翻译）、Responses → Responses（透传并走 HTTP 边界）。Responses → Messages 以 `400` 与
+`unsupported protocol combination` 拒绝。翻译对应关系：`system` → `instructions`、文本与工具块 ↔ input items、`tool_use` ↔
+`function_call`、`tool_result` ↔ `function_call_output`、`tools` / `tool_choice`、`max_tokens` → `max_output_tokens`、
+`stop_reason` 与 usage；流式 `input_json_delta` 分片会被重组成工具参数。
+
+```bash
+# 单个共享上游（flag 模式）；回环上游不需要 allow 开关
+npx codex-compat-cli@0.5.0 gateway --port 4570 \
+  --upstream-url http://127.0.0.1:8080/v1 \
+  --upstream-protocol openai-responses \
+  --model claude-gateway
+
+# 或者用路由文件：[{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]
+npx codex-compat-cli@0.5.0 gateway --routes ./gateway-routes.json
+```
+
+它只绑 `127.0.0.1`（默认端口 4570；`--port 0` 自动选空闲端口），启动后打印两个入口地址。公网上游需要 `--allow-remote`，
+非回环私网上游需要 `--allow-private`；拒绝发生在服务开始监听之前。上游密钥从 `keyEnv` / `--key-env` 指名的变量读取；
+两者都没给时转发入站请求的密钥。密钥从不写日志。
+
+验收记录见 [docs/acceptance-0.5.md](docs/acceptance-0.5.md)：29 条冻结行（P01–P04、M01–M05、T01–T07、C01–C05、S01–S03、R01–R05）、
+协议检测优先级、SSE 生命周期矩阵，以及真实 Claude Code 2.1.357 的端到端运行与归档会话记录。它不是什么：不是密钥保管库，也不对任何托管厂商下结论——
+端到端运行走的是本地回环上游。已知限制：Messages → Responses 翻译会丢弃 `stop_sequences`、`metadata` 与 `thinking`；Responses 的
+`function_call` 参数若不是合法 JSON，在 Messages 侧变成空 input 对象；WebSocket 续接仍未实现；Responses → Messages 是明确拒绝而不是翻译。
 
 ## 安全姿态
 
@@ -380,6 +423,7 @@ node dist/cli.js check \
 codex-compat/
 ├── src/            工具本体 —— CLI、请求执行、校验器、四种报告渲染
 │   ├── codex-smoke/    在一次性 CODEX_HOME 里驱动真实 Codex CLI 会话
+│   ├── gateway/        本地协议网关（Messages ↔ Responses）
 │   ├── mock/           内置假端点，以及它能施加的各种故障变形
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
@@ -396,6 +440,7 @@ codex-compat/
 | --- | --- | --- |
 | `src/` | 工具本体：每个模块一个职责 —— 参数解析、请求执行与计时、SSE 解析、校验器、报告。逐模块说明见 [`src/README.md`](src/README.md)。 | 加行为的人 |
 | `src/codex-smoke/` | 唯一离开校验器自身进程的路径：在一次性 `CODEX_HOME` 里用真实 Codex CLI 打这个端点，报告里只出现该临时目录的目录名。 | 改冒烟路径或探测逻辑 |
+| `src/gateway/` | 本地协议网关：按路径的协议检测、Messages ↔ Responses 请求/响应/SSE 翻译、按模型路由与回环服务。 | 改网关的协议映射时 |
 | `src/mock/` | 内置假端点，以及把一个通过的报文变成失败的变形（`fail-no-tools`、`fail-bad-stream` 等）。运行和测试都就地启动它。 | 需要新的失败形态时 |
 | `src/report/` | 四种渲染（终端、JSON、Markdown、HTML）与它们共用的覆盖率／脱敏辅助函数。 | 报告要加字段时 |
 | `src/security/` | 护栏：请求限额及取值钳制、脱敏层、把主机分成 loopback／私有／公网的 URL 策略。 | 动限额、脱敏或 URL 处理时 |
