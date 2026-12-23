@@ -52,6 +52,16 @@ import {
   renderV5EmptyPage,
 } from '../src/gui/v5/render.js';
 import { buildV5Result } from '../src/gui/v5/result.js';
+import { t } from '../src/gui/v5/strings.js';
+import {
+  buildHistoryComparison,
+  buildHistoryEntries,
+  previousEntry,
+} from '../src/gui/v5/history.js';
+import { renderV5HistoryPage } from '../src/gui/v5/render-history.js';
+import { renderV5InitPage } from '../src/gui/v5/render-init.js';
+import { applyCodexInit, planCodexInit, resolveCodexConfigPath } from '../src/codex-config/init.js';
+import { verifyCodexConfig } from '../src/codex-config/verify.js';
 
 /**
  * The variable this process hands a typed-in key through. It is the CLI's own first
@@ -1242,6 +1252,187 @@ async function lookupModels({ baseUrl, apiKey, allowPrivate, allowRemote }) {
   return { state: 'ok', models: ids.slice(0, 200), reasonClass: null, reasonText: null };
 }
 
+// ---------------------------------------------------------------------------
+// 0.4: local history + Codex config init
+// ---------------------------------------------------------------------------
+
+function readReportForRecord(record) {
+  const file =
+    typeof record.reportPath === 'string' && record.reportPath !== ''
+      ? record.reportPath
+      : join(runDirFor(String(record.runId)), 'codex-compat-report.json');
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function historyRowsFor() {
+  const { runs: list } = listRuns();
+  const sources = list.map((record) => ({ record, report: readReportForRecord(record) }));
+  const entries = buildHistoryEntries(sources);
+  return entries.map((entry, index) => {
+    const previous = previousEntry(entries, index);
+    return { entry, previous, comparison: previous === null ? null : buildHistoryComparison(entry, previous) };
+  });
+}
+
+function readConfigFile(file) {
+  try {
+    return { ok: true, text: existsSync(file) ? readFileSync(file, 'utf8') : null };
+  } catch (error) {
+    return { ok: false, error: `读不到现有配置：${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/**
+ * The address/model a result page may show as a handover: the live config while the run is in
+ * memory; after a restart only a loopback address survives un-masked on disk, so only that can be
+ * read back into a config. A masked host never becomes a base_url.
+ */
+function configViewFor(live, record) {
+  if (live !== null) {
+    return {
+      baseUrl: live.config?.baseUrl ?? null,
+      model: live.config?.model ?? null,
+      apiKeyEnv: live.config?.apiKeyEnv ?? null,
+    };
+  }
+  const recordConfig = record.config ?? {};
+  const recordBaseUrl = typeof recordConfig.baseUrl === 'string' ? recordConfig.baseUrl : null;
+  return {
+    baseUrl: recordBaseUrl !== null && isReadableAddress(recordBaseUrl) ? recordBaseUrl : null,
+    model: typeof recordConfig.model === 'string' ? recordConfig.model : null,
+    apiKeyEnv: typeof recordConfig.apiKeyEnv === 'string' ? recordConfig.apiKeyEnv : null,
+  };
+}
+
+/** The v5 result model for one run, built exactly the way the result page builds it. */
+function v5ModelFor(runId) {
+  const live = runs.get(runId) ?? null;
+  const record = live === null ? readRunRecord(runId) : snapshotOf(live);
+  if (record === null) return null;
+  let report = null;
+  if (typeof record.reportPath === 'string' && existsSync(record.reportPath)) {
+    try {
+      report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
+    } catch {
+      report = null;
+    }
+  }
+  const liveConfig = configViewFor(live, record);
+  const model = buildV5Result({
+    report,
+    runState: record.state,
+    config: liveConfig,
+    reportPath: typeof record.reportPath === 'string' && record.reportPath !== '' ? shownRecordPath(record.reportPath) : null,
+  });
+  return { live, record, model };
+}
+
+/**
+ * Everything the init/verify routes need for one run. The address and model come from the live
+ * in-memory config when there is one (a record on disk masks non-loopback hosts), so a real run
+ * can be configured right after it finishes but a masked history record never can.
+ */
+function initContextFor(runId) {
+  const ctx = v5ModelFor(runId);
+  if (ctx === null) return { ok: false, error: '没有这次运行，磁盘上也没有它的记录。' };
+  const { live, record, model } = ctx;
+  const recordConfig = record.config ?? {};
+  const baseUrl = live !== null ? (live.config?.baseUrl ?? null) : (typeof recordConfig.baseUrl === 'string' ? recordConfig.baseUrl : null);
+  const modelName = live !== null ? (live.config?.model ?? null) : (typeof recordConfig.model === 'string' ? recordConfig.model : null);
+  const keyEnv = (live !== null ? live.config?.apiKeyEnv : recordConfig.apiKeyEnv) ?? 'CODEX_COMPAT_API_KEY';
+  if (!model.config.allowed || model.config.snippet === null) {
+    const reason = model.config.reasonKey === null ? '' : ` ${t(model.config.reasonKey)}`;
+    return { ok: false, error: `${t('result.config.notAvailable')}${reason}`.trim() };
+  }
+  if (typeof baseUrl !== 'string' || baseUrl === '' || typeof modelName !== 'string' || modelName === '') {
+    return { ok: false, error: t('result.config.reasons.noSnapshot') };
+  }
+  const target = resolveCodexConfigPath();
+  const read = readConfigFile(target.path);
+  if (!read.ok) return { ok: false, error: read.error };
+  const plan = planCodexInit(
+    { baseUrl, model: modelName, keyEnv, verdictLevel: model.level ?? '' },
+    target,
+    read.text,
+  );
+  return { ok: true, target, plan };
+}
+
+function renderInitView(runId, extra = {}) {
+  const ctx = initContextFor(runId);
+  if (!ctx.ok) {
+    return {
+      ctxOk: false,
+      planOk: false,
+      page: renderV5InitPage({
+        css: CSS,
+        runId,
+        targetDisplay: resolveCodexConfigPath().display,
+        plan: { ok: false, error: ctx.error },
+        applied: null,
+        stale: false,
+        verify: null,
+        error: null,
+      }),
+    };
+  }
+  return {
+    ctxOk: true,
+    ctx,
+    planOk: ctx.plan.ok,
+    plan: ctx.plan,
+    page: renderV5InitPage({
+      css: CSS,
+      runId,
+      targetDisplay: ctx.target.display,
+      plan: ctx.plan,
+      applied: extra.applied ?? null,
+      stale: extra.stale === true,
+      verify: extra.verify ?? null,
+      error: extra.error ?? null,
+    }),
+  };
+}
+
+/** Register a run for a config whose view already said `ready` and start it on the next tick. */
+function enqueueRun(config) {
+  const run = {
+    id: config.runId,
+    state: 'pending',
+    mode: config.mode === 'real' ? 'real' : 'mock',
+    // P0-2: `--only` carries a single scenario, so anything wider runs the full surface. The
+    // denominator D02 shows has to be the surface that actually ran, not the boxes that were
+    // ticked — a one-scenario choice is the only one the command line can express.
+    selection: config.scenarios.length === 1 ? config.scenarios : ['a', 'b', 'c', 'd', 'e'],
+    scenarioStatus: {},
+    counts: { requests: null, maxRequests: null, timeouts: null, skipped: null },
+    notes: [],
+    reportPath: null,
+    stopRequestedAt: null,
+    cliExitCode: null,
+    lastError: null,
+    reportFailure: null,
+    stderrTail: null,
+    startedAt: null,
+    endedAt: null,
+    config: d01ConfigSnapshot(config),
+    // P0-8: the literal never leaves this object; it is registered into the record's redactor
+    // so nothing the record copies out of stderr can carry it.
+    secretLiteral: typeof config.keyValue === 'string' ? config.keyValue : null,
+    argsJson: JSON.stringify({ args: renderD01(config).view.args }),
+    child: null,
+    pid: null,
+  };
+  runs.set(run.id, run);
+  note(run, '已加入执行队列。');
+  setTimeout(() => spawnRun(run), 0).unref();
+  return run;
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   const path = url.pathname;
@@ -1345,36 +1536,7 @@ const server = createServer(async (request, response) => {
         }
         return send(response, 400, 'text/plain; charset=utf-8', `尚不能启动：${view.blockers.join('；')}\n`);
       }
-      const run = {
-        id: config.runId,
-        state: 'pending',
-        mode: config.mode === 'real' ? 'real' : 'mock',
-        // P0-2: `--only` carries a single scenario, so anything wider runs the full surface. The
-        // denominator D02 shows has to be the surface that actually ran, not the boxes that were
-        // ticked — a one-scenario choice is the only one the command line can express.
-        selection: config.scenarios.length === 1 ? config.scenarios : ['a', 'b', 'c', 'd', 'e'],
-        scenarioStatus: {},
-        counts: { requests: null, maxRequests: null, timeouts: null, skipped: null },
-        notes: [],
-        reportPath: null,
-        stopRequestedAt: null,
-        cliExitCode: null,
-        lastError: null,
-        reportFailure: null,
-        stderrTail: null,
-        startedAt: null,
-        endedAt: null,
-        config: d01ConfigSnapshot(config),
-        // P0-8: the literal never leaves this object; it is registered into the record's redactor
-        // so nothing the record copies out of stderr can carry it.
-        secretLiteral: typeof config.keyValue === 'string' ? config.keyValue : null,
-        argsJson: JSON.stringify({ args: view.args }),
-        child: null,
-        pid: null,
-      };
-      runs.set(run.id, run);
-      note(run, '已加入执行队列。');
-      setTimeout(() => spawnRun(run), 0).unref();
+      const run = enqueueRun(config);
       return redirect(response, `/run/${run.id}`);
     }
 
@@ -1441,16 +1603,7 @@ const server = createServer(async (request, response) => {
         return send(response, 404, 'text/plain; charset=utf-8', '这次运行还没有报告。\n');
       }
       const report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
-      // The snippet may only be built from the address the operator typed, never from the
-      // masked copy a record carries on disk — a masked host cannot become a working base_url.
-      const liveConfig =
-        live === null
-          ? null
-          : {
-              baseUrl: live.config?.baseUrl ?? null,
-              model: live.config?.model ?? null,
-              apiKeyEnv: live.config?.apiKeyEnv ?? null,
-            };
+      const liveConfig = configViewFor(live, record);
       const model = buildV5Result({
         report,
         runState: record.state,
@@ -1458,6 +1611,101 @@ const server = createServer(async (request, response) => {
         reportPath: shownRecordPath(record.reportPath),
       });
       const page = renderV5ResultPage(model, { css: CSS, runId: reportMatch[1] });
+      return send(response, 200, 'text/html; charset=utf-8', page);
+    }
+
+    if (request.method === 'GET' && (path === '/history' || path === '/history/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderV5HistoryPage(historyRowsFor(), { css: CSS }));
+    }
+
+    if (request.method === 'POST' && path === '/history/rerun') {
+      const body = new URLSearchParams(await readBody(request));
+      const oldId = textOr(body.get('runId'));
+      const record = oldId === null ? null : readRunRecord(oldId);
+      const cfg = record !== null && record.mode === 'mock' && record.config !== null ? record.config : null;
+      if (record === null || cfg === null || typeof cfg.mockScenario !== 'string') {
+        return send(response, 400, 'text/plain; charset=utf-8', '只有模拟记录可以一键重新验证；真实检测需要重新填写地址和 Key。\n');
+      }
+      const config = {
+        ...defaults(),
+        runId: randomUUID().slice(0, 8),
+        mode: 'mock',
+        scenarios: Array.isArray(cfg.scenarios) ? cfg.scenarios : [],
+        mockScenario: cfg.mockScenario,
+        maxRequests: cfg.limits?.maxRequests ?? null,
+        timeoutMs: cfg.limits?.timeoutMs ?? null,
+        idleTimeoutMs: cfg.limits?.idleTimeoutMs ?? null,
+        maxResponseBytes: cfg.limits?.maxResponseBytes ?? null,
+        minLevel: typeof cfg.minLevel === 'string' ? cfg.minLevel : null,
+        modelManual: typeof cfg.modelManual === 'string' ? cfg.modelManual : null,
+      };
+      const { view } = renderD01(config);
+      if (!view.ready) {
+        return send(response, 400, 'text/plain; charset=utf-8', `尚不能启动：${view.blockers.join('；')}\n`);
+      }
+      const run = enqueueRun(config);
+      return redirect(response, `/run/${run.id}`);
+    }
+
+    const initMatch = /^\/init\/([A-Za-z0-9_-]+)$/.exec(path);
+    if (request.method === 'GET' && initMatch) {
+      const view = renderInitView(initMatch[1]);
+      return send(response, view.ctxOk ? 200 : 404, 'text/html; charset=utf-8', view.page);
+    }
+
+    const initApplyMatch = /^\/init\/([A-Za-z0-9_-]+)\/apply$/.exec(path);
+    if (request.method === 'POST' && initApplyMatch) {
+      const runId = initApplyMatch[1];
+      await readBody(request);
+      const view = renderInitView(runId);
+      if (!view.ctxOk) return send(response, 404, 'text/html; charset=utf-8', view.page);
+      if (!view.planOk) return send(response, 400, 'text/html; charset=utf-8', view.page);
+      const applied = applyCodexInit(view.plan);
+      if (!applied.ok) {
+        // A file changed between the preview and the click: never overwrite silently — show a
+        // fresh preview and say why nothing was written.
+        const refreshed = renderInitView(runId, {
+          stale: applied.stale === true,
+          error: applied.stale === true ? null : applied.error,
+        });
+        return send(response, applied.stale === true ? 409 : 500, 'text/html; charset=utf-8', refreshed.page);
+      }
+      const page = renderV5InitPage({
+        css: CSS,
+        runId,
+        targetDisplay: view.ctx.target.display,
+        plan: view.plan,
+        applied: { wrote: applied.wrote, backupName: applied.backupName, adds: applied.adds, removes: applied.removes },
+        stale: false,
+        verify: null,
+        error: null,
+      });
+      return send(response, 200, 'text/html; charset=utf-8', page);
+    }
+
+    const initVerifyMatch = /^\/init\/([A-Za-z0-9_-]+)\/verify$/.exec(path);
+    if (request.method === 'POST' && initVerifyMatch) {
+      const runId = initVerifyMatch[1];
+      const body = new URLSearchParams(await readBody(request));
+      const view = renderInitView(runId);
+      if (!view.ctxOk) return send(response, 404, 'text/html; charset=utf-8', view.page);
+      if (!view.planOk) return send(response, 400, 'text/html; charset=utf-8', view.page);
+      const verify = await verifyCodexConfig({
+        configPath: view.ctx.target.path,
+        apiKey: textOr(body.get('apiKey')),
+        env: process.env,
+        consent: body.get('consent') === '1' || body.get('consent') === 'on',
+      });
+      const page = renderV5InitPage({
+        css: CSS,
+        runId,
+        targetDisplay: view.ctx.target.display,
+        plan: view.plan,
+        applied: null,
+        stale: false,
+        verify,
+        error: null,
+      });
       return send(response, 200, 'text/html; charset=utf-8', page);
     }
 

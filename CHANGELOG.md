@@ -10,6 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### Codex config init and local run history (0.4, pending release)
+
+- **Codex config init.** The result page links to a preview of the change to `~/.codex/config.toml`
+  (or `$CODEX_HOME/config.toml`): only `model`, `model_provider` and `[model_providers.codex-compat]`
+  are managed, every other key and table is carried through, a URL with credentials is refused, the
+  old file is backed up before the write, a second apply is a no-op, and a file changed after the
+  preview is never overwritten silently. Only the environment variable name is written — never a key.
+- **Minimal call after init.** The page can read the written config back and send one consent-gated
+  `POST …/responses` (non-streaming, `store: false`, no redirect following); the key comes from the
+  form for that request only or from the configured environment variable, and never reaches the
+  result, a log or disk. Failures are classified (key missing, auth, redirect, quota, 404, bad
+  request, server, network) with plain-language next steps.
+- **Local run history.** `/history` lists finished runs newest first from the existing on-disk
+  records, compares a run with the previous one of the same masked endpoint and model using the
+  CLI's own baseline rules, shows per-assertion changes, offers a one-click mock rerun, and for a
+  real run links back to the detect form (address and key must be re-entered). Real endpoints stay
+  masked; keys are never stored.
+- The vitest suite now has 73 files / 801 tests.
+
 ## [0.3.0] — 2026-12-23
 
 Release round: the local GUI becomes a v5 surface — three entries, one asked question, a plain-language

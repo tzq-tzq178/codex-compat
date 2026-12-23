@@ -194,6 +194,7 @@ ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id=
   <div class="actions">
     <button type="submit" name="action" value="run" class="primary" id="startButton"${options.ready && !options.inFlight ? '' : ' disabled'}>${esc(t('detect.btn.start'))}</button>
     <a href="#demo" id="demoLink" class="text-link">${esc(t('detect.btn.demo'))}</a>
+    <a href="/history" id="historyLink" class="text-link">运行记录</a>
   </div>
   <p class="status" id="formStatus" role="status" aria-live="polite">${esc(statusLine)}</p>
 
@@ -691,12 +692,17 @@ export function renderV5ResultPage(model: V5ResultModel, options: V5ResultOption
       ? ''
       : `<ul class="plain">${model.usage.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
 
+  const initLink =
+    options.runId === undefined || options.runId === null
+      ? ''
+      : `<p><a class="text-link" id="initConfigLink" href="/init/${encodeURIComponent(options.runId)}">预览写入 Codex 配置</a></p>`;
   const configBlock = model.config.allowed && model.config.snippet !== null
     ? `<div class="config-handover" id="configHandover">
         <h3 class="sub-title">${esc(t('result.config.title'))}</h3>
         <pre class="code" id="codex-config-text">${esc(model.config.snippet)}</pre>
         <button type="button" class="secondary js-copy" data-target="codex-config-text" data-copied="${esc(t('result.config.copied'))}" data-failed="${esc(t('result.config.copyFailed'))}" data-label="${esc(t('result.config.copy'))}">${esc(t('result.config.copy'))}</button>
         <p class="copy-status" role="status" aria-live="polite"></p>
+        ${initLink}
       </div>`
     : `<p class="note" id="configUnavailable">${esc(t('result.config.notAvailable'))}${
         model.config.reasonKey === null ? '' : ` ${esc(t(model.config.reasonKey))}`
@@ -772,6 +778,7 @@ ${expiredBlock}
 
 <section class="actions-row">
   <button type="button" class="secondary" id="toggleEvidence" aria-expanded="false" aria-controls="evidence">${esc(t('result.evidence.title'))}</button>
+  <a class="text-link" id="historyLink" href="/history">运行记录</a>
   ${againLink}
 </section>
 
