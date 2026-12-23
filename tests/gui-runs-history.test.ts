@@ -152,7 +152,7 @@ describe('reconnecting to a record on disk', () => {
     expect(status).toBe(200);
     expect(body).toContain('磁盘上的运行记录');
     expect(body).toContain('不会再启动任何进程');
-    expect(body).toContain('<button type="submit" disabled>请求停止</button>');
+    expect(body).toContain('id="historyNote"');
   });
 
   it('tells the poller there is nothing live', async () => {

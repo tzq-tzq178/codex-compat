@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project are documented in this file.
 
@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
+
+### The local GUI becomes a v5 surface (0.3, pending release)
+
+- **Three entries, one asked question.** The first screen (检测) asks whether this gateway can run Codex and
+  keeps to three fields — address, key, model — plus one primary button; everything else folds into advanced
+  options. 我的 API and 消息 are honest empty states: the local page keeps no history and has no account.
+- **The result page speaks in one model, in human words.** One result model (`src/gui/v5/result.ts`) feeds the
+  conclusion (protocol pass / protocol fail / limited / account blocked / operational), three answered questions
+  (can it work / what is the problem / what to use), one next step, the folded evidence (steps, counts,
+  tested/not-tested lists, assertions) and the Codex config snippet only where the conclusion allows it.
+- **The model list is fetched, not invented.** Leaving the address field issues one single-shot lookup (loopback
+  or consented address only, no redirect following, key only in the request header); the list is searchable and
+  typed by hand when the lookup fails. A stale response from an earlier address is dropped, and changing the
+  address or key clears the old list.
+- **A diagnostic report for copy-paste.** The result page carries a redacted Chinese/English diagnostic report
+  derived from the same model; the first click opens a preview and arms the button, the second copies, and a
+  failed clipboard shows a failure instead of claiming success.
+- **Visual and motion floors** (10/12/6px radii, 400/500/600 weights, 100/200/250ms transitions, 44px tap
+  targets, ≥4.5:1 contrast, no sideways scroll at 390/320px, `prefers-reduced-motion` disables animation) are
+  pinned by `tests/gui-v5-matrix.test.ts` (45 cases) and the browser probe `npm run check:gui-acceptance`
+  (68 checks, printing the minimum contrast per page).
+- The vitest suite now has 71 files / 767 tests.
 
 ## [0.2.1] — 2026-12-23
 

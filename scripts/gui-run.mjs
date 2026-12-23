@@ -27,11 +27,6 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildD01View } from '../src/gui/d01-view.js';
 import { renderD01Page } from '../src/gui/d01/render.js';
-import { buildD02View } from '../src/gui/d02-view.js';
-import { renderD02Page } from '../src/gui/d02/render.js';
-import { buildD03ViewFromReport } from '../src/gui/d03-view.js';
-import { renderD03Page } from '../src/gui/d03/render.js';
-import { buildCodexConfig } from '../src/codex-config/index.js';
 import { buildR01View } from '../src/gui/r01-view.js';
 import { renderR01Page } from '../src/gui/r01/render.js';
 import { R04Document } from '../src/gui/r04-view.js';
@@ -50,6 +45,13 @@ import { buildD04View, configSnapshotFrom, reportFactsFrom, selectedEntry } from
 import { renderD04Page } from '../src/gui/d04/render.js';
 import { endpointTypeLabel, evaluateUrlPolicy } from '../src/security/url-policy.js';
 import { Redactor } from '../src/security/redact.js';
+import {
+  renderV5DetectPage,
+  renderV5RunPage,
+  renderV5ResultPage,
+  renderV5EmptyPage,
+} from '../src/gui/v5/render.js';
+import { buildV5Result } from '../src/gui/v5/result.js';
 
 /**
  * The variable this process hands a typed-in key through. It is the CLI's own first
@@ -175,6 +177,7 @@ const CSS = [
   join(CSS_DIR, 'r04.css'),
   join(CSS_DIR, 'd04.css'),
   join(CSS_DIR, 'r06.css'),
+  join(CSS_DIR, 'v5.css'),
 ]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
@@ -212,25 +215,6 @@ function textOr(value) {
   if (value === null || value === undefined) return null;
   const trimmed = String(value).trim();
   return trimmed === '' ? null : trimmed;
-}
-
-/*
- * §3: the snippet is built from the run's own configuration — the address the operator typed —
- * rather than from the report, whose endpoint fields are redacted on purpose. Nothing is handed
- * over for a demo run, and nothing for a run that did not reach 「能用」.
- */
-function codexConfigFor(view, record, rawConfig = null) {
-  if (view.mock || view.conclusion.kind !== 'usable') return { snippet: null, reason: null };
-  // A live run still holds the address the operator typed; a record read back from disk holds the
-  // masked one (P0-8), and a masked address cannot become a working base_url.
-  const config = rawConfig ?? record?.config ?? {};
-  const baseUrl = textOr(config.baseUrl);
-  if (baseUrl === null) return { snippet: null, reason: 'unparsable' };
-  if (rawConfig === null && MASKED_HOST_RE.test(baseUrl)) return { snippet: null, reason: 'redacted' };
-  const model = textOr(config.model);
-  const keyEnv = textOr(config.apiKeyEnv) ?? GUI_KEY_ENV;
-  const level = view.verdict.level.value ?? '兼容性判定';
-  return { snippet: buildCodexConfig({ baseUrl, model, keyEnv, verdictLevel: level }), reason: null };
 }
 
 /**
@@ -363,6 +347,104 @@ function renderD01(config, options = {}) {
   return { view, page };
 }
 
+/**
+ * The v5 (0.3) first page. Readiness, blockers and argv still come from `buildD01View`
+ * so the CLI surface, its consent rule and its limits stay in exactly one place; only
+ * the presentation is the v5 shell. Field-level errors are shown only after a submit
+ * (or when the caller asks), so a fresh page stays quiet.
+ */
+function renderDetectV5(config, options = {}) {
+  const view = buildD01View({ ...inputFor(config), modelLookup: options.modelLookup ?? null });
+  const errors = {};
+  if (options.showErrors === true) {
+    for (const blocker of view.blockers) {
+      const key = /key|密钥|令牌|token/i.test(blocker)
+        ? 'apiKey'
+        : /确认|consent/i.test(blocker)
+          ? 'consent'
+          : /模型|model/i.test(blocker)
+            ? 'model'
+            : /地址|端点|base-url|url|策略/i.test(blocker)
+              ? 'baseUrl'
+              : 'form';
+      errors[key] = errors[key] === undefined ? blocker : `${errors[key]}；${blocker}`;
+    }
+  }
+  const page = renderV5DetectPage({
+    css: CSS,
+    runId: config.runId,
+    runAction: '/run',
+    modelsAction: '/api/models',
+    values: {
+      mode: config.mode ?? '',
+      baseUrl: config.baseUrl ?? '',
+      apiKeyEnv: config.apiKeyEnv ?? '',
+      model: config.model ?? '',
+      modelManual: config.modelManual ?? '',
+      mockScenario: config.mockScenario ?? 'pass',
+      maxRequests: config.maxRequests === null ? '' : String(config.maxRequests),
+      timeoutMs: config.timeoutMs === null ? '' : String(config.timeoutMs),
+      idleTimeoutMs: config.idleTimeoutMs === null ? '' : String(config.idleTimeoutMs),
+      maxResponseBytes: config.maxResponseBytes === null ? '' : String(config.maxResponseBytes),
+      minLevel: config.minLevel ?? '',
+      scenarios: config.scenarios,
+      consent: config.consent === true,
+    },
+    choices: view.choices,
+    modelOptions: view.modelOptions,
+    modelLookupState: view.modelLookupState,
+    modelLookupCount: view.modelOptions.length,
+    modelLookupReason: view.modelLookupState === 'failed' ? view.modelLookupNote : '',
+    errors,
+    blockers: options.showErrors === true ? view.blockers : [],
+    ready: view.ready,
+    inFlight: options.runInFlight === true,
+  });
+  return { view, page };
+}
+
+/** The five visible steps of a run, derived from the same scenario status D02 reads. */
+const V5_STEP_MAP = [
+  { id: 'connect', label: '连接端点', scenario: 'a' },
+  { id: 'chat', label: '文本对话', scenario: 'a' },
+  { id: 'stream', label: '流式输出', scenario: 'b' },
+  { id: 'tools', label: '工具调用', scenario: 'c' },
+  { id: 'continue', label: '多轮续接', scenario: 'd' },
+];
+
+function v5StepsForRecord(record) {
+  const statuses = record.scenarioStatus ?? {};
+  const failedScenarios = Array.isArray(record.reportFailure?.failedScenarios)
+    ? record.reportFailure.failedScenarios
+    : [];
+  return V5_STEP_MAP.map((step) => {
+    const raw = statuses[step.scenario];
+    let status = 'not-run';
+    if (raw === 'running') status = 'running';
+    else if (raw === 'done') status = failedScenarios.includes(step.scenario) ? 'fail' : 'pass';
+    else if (raw === 'failed' || raw === 'unfinished') status = 'fail';
+    return { id: step.id, label: step.label, status, note: '' };
+  });
+}
+
+/** Record state (pending/stopping included) → the state names the v5 run page knows. */
+function v5RunState(record) {
+  switch (record.state) {
+    case 'pending':
+      return 'queued';
+    case 'stopping':
+      return 'stopping';
+    case 'stopped':
+      return 'stopped';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    default:
+      return 'running';
+  }
+}
+
 /*
  * P0-8: the run record is an export surface, so the address inside it is masked by the same rule
  * the CLI uses on the same address in its report — same rule, same token, so a reader can line the
@@ -370,7 +452,6 @@ function renderD01(config, options = {}) {
  * where the D01 form prefills from; only the copy leaving the process is rewritten. A loopback
  * address names nobody and stays readable, exactly as it does in the CLI.
  */
-const MASKED_HOST_RE = /(?:endpoint|ip)-[0-9a-f]{5}/;
 
 /** The two spellings of an address's host, so a portless mention cannot slip past. */
 function hostNamesOf(url) {
@@ -1062,9 +1143,10 @@ function mergeMainFields(stored, parsed, body) {
  *  - the URL policy is applied first, so a private or third-party endpoint without the
  *    operator's confirmation sends nothing — the same rule a run follows;
  *  - no key means nothing is sent, for the same reason;
- *  - at most two requests, no retries, and a failure is reported as a *class* (with the
+ *  - exactly one request, no retries, no URL guess chain — appending `/models` to a `/v1`
+ *    address and `/v1/models` otherwise — and a failure is reported as a *class* (with the
  *    execution side's own reading of it) so the page can say what happened instead of
- *    guessing or dressing it up as "the endpoint offers no models".
+ *    guessing or dressing it up as "the endpoint offers no models";
  * The key value is used for this one request: not stored, not logged, not echoed back.
  */
 const MODEL_LOOKUP_TIMEOUT_MS = 10_000;
@@ -1109,58 +1191,55 @@ async function lookupModels({ baseUrl, apiKey, allowPrivate, allowRemote }) {
   if (key === null) {
     return { state: 'failed', reasonClass: 'no-key', reasonText: '还没有填写 Key' };
   }
-  // The address the operator pasted is tried first, then the conventional `/v1/models` form
-  // when the address does not already end in /v1. Two attempts at most — no guessing beyond it.
+  // Exactly one request per click, no retry, no URL guess chain: `/v1` addresses get
+  // `/models` appended, everything else gets the conventional `/v1/models` form. A failure
+  // keeps a class and the page's model field stays freely typeable.
   const trimmed = address.replace(/\/+$/, '');
-  const attempts = trimmed.endsWith('/v1') ? [`${trimmed}/models`] : [`${trimmed}/models`, `${trimmed}/v1/models`];
-  let lastStatus = null;
-  for (const url of attempts) {
-    let response;
-    try {
-      response = await fetch(url, {
-        headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
-        signal: globalThis.AbortSignal.timeout(MODEL_LOOKUP_TIMEOUT_MS),
-        // A lookup that followed a redirect would carry the key to wherever it pointed; the
-        // run does not do that either, so neither does this.
-        redirect: 'error',
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const timedOut = error?.name === 'TimeoutError' || /timed out|timeout/i.test(message);
-      return { state: 'failed', reasonClass: timedOut ? 'timeout' : 'unreachable', reasonText: message };
-    }
-    if (!response.ok) {
-      lastStatus = `${response.status}${response.statusText === '' ? '' : ` ${response.statusText}`}`;
-      continue;
-    }
-    let payload;
-    try {
-      payload = await response.json();
-    } catch {
-      return { state: 'failed', reasonClass: 'bad-shape', reasonText: '响应不是 JSON' };
-    }
-    const ids = modelIds(payload);
-    if (ids === null) {
-      return {
-        state: 'failed',
-        reasonClass: 'bad-shape',
-        reasonText: '响应里没有模型列表（期望 data[].id 或 models[]）',
-      };
-    }
-    // P0-4: an endpoint that answers with an empty list has answered. It is not a broken response,
-    // and "0 models" is not something an operator can act on — so it gets its own state instead of
-    // being folded into either the success path or the malformed-shape failure.
-    if (ids.length === 0) {
-      return {
-        state: 'empty',
-        models: [],
-        reasonClass: 'empty-list',
-        reasonText: '端点返回了模型列表，但列表里没有可用的模型 id',
-      };
-    }
-    return { state: 'ok', models: ids.slice(0, 200), reasonClass: null, reasonText: null };
+  const url = trimmed.endsWith('/v1') ? `${trimmed}/models` : `${trimmed}/v1/models`;
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+      signal: globalThis.AbortSignal.timeout(MODEL_LOOKUP_TIMEOUT_MS),
+      // A lookup that followed a redirect would carry the key to wherever it pointed; the
+      // run does not do that either, so neither does this.
+      redirect: 'error',
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const timedOut = error?.name === 'TimeoutError' || /timed out|timeout/i.test(message);
+    return { state: 'failed', reasonClass: timedOut ? 'timeout' : 'unreachable', reasonText: message };
   }
-  return { state: 'failed', reasonClass: 'http-status', reasonText: `端点返回 ${lastStatus ?? '未知状态'}` };
+  if (!response.ok) {
+    const status = `${response.status}${response.statusText === '' ? '' : ` ${response.statusText}`}`;
+    return { state: 'failed', reasonClass: 'http-status', reasonText: `端点返回 ${status}` };
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return { state: 'failed', reasonClass: 'bad-shape', reasonText: '响应不是 JSON' };
+  }
+  const ids = modelIds(payload);
+  if (ids === null) {
+    return {
+      state: 'failed',
+      reasonClass: 'bad-shape',
+      reasonText: '响应里没有模型列表（期望 data[].id 或 models[]）',
+    };
+  }
+  // P0-4: an endpoint that answers with an empty list has answered. It is not a broken response,
+  // and "0 models" is not something an operator can act on — so it gets its own state instead of
+  // being folded into either the success path or the malformed-shape failure.
+  if (ids.length === 0) {
+    return {
+      state: 'empty',
+      models: [],
+      reasonClass: 'empty-list',
+      reasonText: '端点返回了模型列表，但列表里没有可用的模型 id',
+    };
+  }
+  return { state: 'ok', models: ids.slice(0, 200), reasonClass: null, reasonText: null };
 }
 
 const server = createServer(async (request, response) => {
@@ -1175,14 +1254,14 @@ const server = createServer(async (request, response) => {
       const query = url.searchParams;
       const prefilled = ['mode', 'baseUrl', 'model', 'modelManual', 'apiKeyEnv', 'mockScenario', 'minLevel', 'maxRequests', 'timeoutMs', 'idleTimeoutMs', 'maxResponseBytes', 'scenarios', 'consent', 'runId'].some((key) => query.has(key));
       const config = prefilled ? parseForm(query.toString()) : defaults();
-      const { page } = renderD01(config);
+      const { page } = renderDetectV5(config);
       prechecks.set(config.runId, config);
       return send(response, 200, 'text/html; charset=utf-8', page);
     }
 
     if (request.method === 'POST' && path === '/') {
       const config = parseForm(await readBody(request));
-      const { view, page } = renderD01(config);
+      const { view, page } = renderDetectV5(config, { showErrors: true });
       prechecks.set(config.runId, config);
       if (url.searchParams.get('format') === 'json') {
         return send(
@@ -1232,7 +1311,7 @@ const server = createServer(async (request, response) => {
       // parses, stores and re-renders the same form — including every advanced field — and only
       // `action=run` continues towards a run, so the preview and the run cannot disagree.
       if (body.get('action') === 'precheck') {
-        const { view, page } = renderD01(parsed);
+        const { view, page } = renderDetectV5(parsed, { showErrors: true });
         prechecks.set(parsed.runId, parsed);
         if (body.get('wantHtml') === '0') {
           return send(
@@ -1261,7 +1340,7 @@ const server = createServer(async (request, response) => {
         // back with the concrete blockers, which is the "human prompt plus remedy" the first
         // flow owes — and, crucially, nothing was sent anywhere.
         if (carriesFields && body.get('wantHtml') !== '0') {
-          const { page } = renderD01(config);
+          const { page } = renderDetectV5(config, { showErrors: true });
           return send(response, 400, 'text/html; charset=utf-8', page);
         }
         return send(response, 400, 'text/plain; charset=utf-8', `尚不能启动：${view.blockers.join('；')}\n`);
@@ -1312,15 +1391,18 @@ const server = createServer(async (request, response) => {
         typeof record.reportPath === 'string' && record.reportPath !== ''
           ? { ...record, reportPath: shownRecordPath(record.reportPath) }
           : record;
-      const view = buildD02View(shownRecord, { connected: true });
-      const page = renderD02Page(view, {
+      const page = renderV5RunPage({
         css: CSS,
+        runId: runMatch[1],
+        state: v5RunState(shownRecord),
+        steps: v5StepsForRecord(shownRecord),
         // A record read from disk has no live process to poll or to stop, so the page
         // must not offer either; the report link stays usable.
-        pollPath: live === null ? null : `/api/run/${runMatch[1]}`,
-        stopPath: live === null ? null : `/api/run/${runMatch[1]}/stop`,
+        pollPath: live === null ? '' : `/api/run/${runMatch[1]}`,
+        stopPath: live === null ? '' : `/api/run/${runMatch[1]}/stop`,
         reportHref: `/report/${runMatch[1]}`,
-        newRunHref: '/',
+        history: live === null,
+        failure: typeof shownRecord.lastError === 'string' && shownRecord.lastError !== '' ? shownRecord.lastError : null,
       });
       return send(response, 200, 'text/html; charset=utf-8', page);
     }
@@ -1330,7 +1412,12 @@ const server = createServer(async (request, response) => {
       const live = runs.get(apiRunMatch[1]) ?? null;
       const record = live === null ? readRunRecord(apiRunMatch[1]) : { ...snapshotOf(live), live: true };
       if (record === null) return send(response, 404, 'application/json; charset=utf-8', '{"error":"unknown run"}');
-      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify(record, null, 2));
+      return send(
+        response,
+        200,
+        'application/json; charset=utf-8',
+        JSON.stringify({ ...record, v5State: v5RunState(record), steps: v5StepsForRecord(record) }, null, 2),
+      );
     }
 
     const stopMatch = /^\/api\/run\/([A-Za-z0-9_-]+)\/stop$/.exec(path);
@@ -1354,47 +1441,32 @@ const server = createServer(async (request, response) => {
         return send(response, 404, 'text/plain; charset=utf-8', '这次运行还没有报告。\n');
       }
       const report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
-      const view = buildD03ViewFromReport(report);
-      // A1: `renderD03Page` returns a fragment because the built page carries its own shell,
-      // so serving it bare produced an unstyled document. The dynamic route wraps it in the
-      // same shell (and the same CSS) the static page uses.
-      const fragment = (() => {
-        const codexConfig = codexConfigFor(view, record, live === null ? null : live.config);
-        return renderD03Page(view, {
-          codexConfig: codexConfig.snippet,
-          codexConfigReason: codexConfig.reason,
-        });
-      })();
-      const relativeReportPath = shownRecordPath(record.reportPath);
-      const absoluteReportPath = String(record.reportPath);
-      const document = `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>检测结果 · 运行 ${escapeHtml(reportMatch[1])}</title>
-<style>${CSS}</style>
-</head>
-<body>
-<div class="page result">
-  <header class="header">
-    <p class="source-line">运行 <code>${escapeHtml(reportMatch[1])}</code> 的报告，直接读取 <code>${escapeHtml(relativeReportPath)}</code>；本页不改写结论、不重新判定。</p>
-    <details class="panel advanced fold-inline">
-      <summary>技术详情：这份报告文件的完整位置</summary>
-      <p class="note"><code>${escapeHtml(absoluteReportPath)}</code>（主区只显示报告根目录下的相对位置，便于截图与回件。）</p>
-    </details>
-  </header>
-${fragment}
-  <div class="action-bar">
-    <a class="link" href="/run/${escapeHtml(reportMatch[1])}">回到这次运行</a>
-    <a class="link" href="/runs">工作区</a>
-    <a class="link" href="/">新建检测</a>
-  </div>
-</div>
-</body>
-</html>
-`;
-      return send(response, 200, 'text/html; charset=utf-8', document);
+      // The snippet may only be built from the address the operator typed, never from the
+      // masked copy a record carries on disk — a masked host cannot become a working base_url.
+      const liveConfig =
+        live === null
+          ? null
+          : {
+              baseUrl: live.config?.baseUrl ?? null,
+              model: live.config?.model ?? null,
+              apiKeyEnv: live.config?.apiKeyEnv ?? null,
+            };
+      const model = buildV5Result({
+        report,
+        runState: record.state,
+        config: liveConfig,
+        reportPath: shownRecordPath(record.reportPath),
+      });
+      const page = renderV5ResultPage(model, { css: CSS, runId: reportMatch[1] });
+      return send(response, 200, 'text/html; charset=utf-8', page);
+    }
+
+    if (request.method === 'GET' && (path === '/my-api' || path === '/my-api/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderV5EmptyPage('my-api', CSS));
+    }
+
+    if (request.method === 'GET' && (path === '/messages' || path === '/messages/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderV5EmptyPage('messages', CSS));
     }
 
     if (request.method === 'GET' && (path === '/runs' || path === '/runs/')) {

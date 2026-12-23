@@ -90,9 +90,10 @@ describe('the model choice survives a page round trip', { timeout: 60_000 }, () 
     const response = await fetch(`${base}/?runId=refresh02&mode=mock&mockScenario=pass&model=off-list-model&modelManual=typed-here`);
     const html = await response.text();
     expect(html).toContain('name="modelManual" value="typed-here"');
-    // A manual name is the operator's own words, so it is what the page will run — the select shows
-    // it as the chosen option even though no list ever offered it.
-    expect(html).toContain('<option value="typed-here" selected>');
+    // v5 (0.3): the manual field is its own box and the browser script gives it priority over the
+    // select when building the submitted model; the select itself still echoes the model parameter.
+    expect(html).toContain('<option value="off-list-model" selected>');
+    expect(html).toContain("if (manual && manual.value.trim() !== '') return manual.value.trim();");
   });
 
   it('keeps the browser-side rules that a later answer must not overwrite a choice', () => {

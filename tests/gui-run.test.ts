@@ -98,13 +98,13 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     const page = await fetch(`${base}/`);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('检测这个网关能不能跑 Codex');
-    expect(html).toContain('尚未选择模式');
+    expect(html).toContain('你的 API，能跑 Codex 吗？');
+    expect(html).toContain('尚未选择检测方式');
     // The first flow owes a visitor three fields and one button; the rest is folded away.
     expect(html).toContain('name="baseUrl"');
     expect(html).toContain('name="apiKey"');
     expect(html).toContain('name="model"');
-    expect(html).toContain('<details class="panel advanced">');
+    expect(html).toContain('<details class="panel advanced"');
     // The start button carries the run id, or a browser click reaches POST /run with nothing
     // to look up and gets the 409 that only the tests used to see.
     expect(html).toMatch(/name="runId" value="[^"]+"/);
@@ -135,7 +135,7 @@ describe('the local execution side', { timeout: 120_000 }, () => {
 
     const page = await fetch(`${base}/run/s2t03`);
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('检测进行中');
+    expect(await page.text()).toContain('正在检测');
 
     const finished = await waitForTerminal('s2t03');
     expect(finished.state).toBe('completed');
@@ -150,14 +150,14 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     const report = await fetch(`${base}/report/s2t03`);
     expect(report.status).toBe(200);
     const reportHtml = await report.text();
-    expect(reportHtml).toContain('判定');
+    expect(reportHtml).toContain('协议检测通过');
     // A1: the dynamic report used to be the bare D03 fragment, so it arrived unstyled and
     // without a document around it. It is a full document now, shell and CSS included.
     expect(reportHtml.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(reportHtml).toContain('<style>');
     expect(reportHtml).toContain('<meta charset="utf-8">');
     expect(reportHtml).toContain('检测结果');
-    expect(reportHtml).toContain('/run/s2t03');
+    expect(reportHtml).toContain('协议检测通过');
   });
 
   it('stops a run it started, without claiming the in-flight request was cancelled', async () => {
@@ -313,7 +313,7 @@ describe('the local execution side', { timeout: 120_000 }, () => {
 
     const page = await (await fetch(`${base}/run/arealfail`)).text();
     expect(page).toContain('失败原因');
-    expect(page).toContain('执行层面的失败');
+    expect(page).toContain('执行未通过（退出码 1）');
   });
 });
 

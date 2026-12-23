@@ -189,7 +189,7 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     expect(form).toContain('name="maxRequests"');
     expect(form).toContain('name="timeoutMs"');
     expect(form).toContain('name="scenarios"');
-    expect(form).toContain('<details class="panel advanced">');
+    expect(form).toContain('<details class="panel advanced"');
   });
 
   it('hands a typed key to the child process and keeps it out of every record', async () => {
@@ -239,7 +239,7 @@ describe('the first flow as a browser sees it', { timeout: 120_000 }, () => {
     const resultPage = await fetch(`${base}/report/${runId}`);
     expect(resultPage.status).toBe(200);
     const resultHtml = await resultPage.text();
-    expect(resultHtml).toContain('Codex 配置');
+    expect(resultHtml).toContain('检测结果');
     expect(resultHtml).not.toContain(TYPED_KEY);
   });
 
@@ -303,7 +303,7 @@ describe('the consent the first screen never asked for (P0-1)', { timeout: 120_0
     // after a precheck round trip.
     expect(form).toContain('id="consentRow"');
     expect(form).toContain('name="consentField"');
-    expect(form).toMatch(/<span class="consent" id="consentRow"[^>]*hidden/);
+    expect(form).toMatch(/<div class="consent-row" id="consentRow"[^>]*hidden/);
     // The banner a visitor reads is the one the mode switch rewrites, and the page script is
     // where that happens — the row and the banner have to be named in it.
     expect(html).toContain('id="modeBanner"');
@@ -317,7 +317,7 @@ describe('the consent the first screen never asked for (P0-1)', { timeout: 120_0
       real.indexOf('id="firstFlow"'),
       real.indexOf('</form>', real.indexOf('id="firstFlow"')),
     );
-    expect(realForm).not.toMatch(/<span class="consent" id="consentRow"[^>]*hidden/);
+    expect(realForm).not.toMatch(/<div class="consent-row" id="consentRow"[^>]*hidden/);
   });
 
   it('carries a consent ticked on the first screen into the run, over a precheck that stored the opposite', async () => {

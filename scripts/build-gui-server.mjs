@@ -37,6 +37,7 @@ const CSS_FILES = [
   'r04.css',
   'd04.css',
   'r06.css',
+  'v5.css',
 ];
 
 /** A key pasted into a page must never reach a build artefact; the same scan stage 1 runs. */

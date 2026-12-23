@@ -1,6 +1,6 @@
 # `tests/`
 
-The vitest suite: 70 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 71 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
@@ -41,6 +41,7 @@ The vitest suite: 70 files, run by `npm test`, gated together with lint, typeche
 | `gui-r06-view.test.ts` | The export panel's model: a format nobody measured reads `未在本版复核` instead of available, a baseline artifact never borrows this round's label, an absent size or hash stays `未提供`, an unestablished recovery or privacy fact stays `未提供`, and the not-delivered list is carried through so the page cannot stay silent about it. |
 | `gui-r06-render.test.ts` | What the export panel prints: each format with its basis, the file-not-the-page and no-merge sentences, baseline artifacts labelled pre-fix, an unestablished fact as `未提供`, the not-delivered section, no input control anywhere, and a hostile basis string escaped instead of reaching the markup. |
 | `gui-run.test.ts` | The execution side against a real server on loopback: D01 renders, a start before the preview is refused, a mock run reaches its terminal state and its report is absorbed into the snapshot, stopping never claims the in-flight request was cancelled, and an unknown run is a 404. |
+| `gui-v5-matrix.test.ts` | The v5 frozen matrix (45 cases): three entries (检测 / 我的 API / 消息), one asked question with three fields and one primary button, the single result model (four conclusions plus operational, blocked, stale), the human-readable three answers, the folded evidence, the model-list lookup (one request, searchable, snapshot-bound, stale responses dropped), the diagnostic report (zh/en, redacted, same-source, preview-then-confirm copy), expiry, the forbidden internal words, and the motion/contrast/tap-target floors. |
 | `doctor.test.ts` | The offline command: where the config path comes from (`--config`, then `$CODEX_HOME`, then the default), the small TOML reader (a `#` inside a string survives, three malformed lines are reported with their numbers), the seven fixture classes under `tests/fixtures/doctor/` and the finding each one produces, exit codes 0/1/2, and a sentinel key value that must never appear in the report, the printed text or the JSON. |
 
 Conventions every new test follows:

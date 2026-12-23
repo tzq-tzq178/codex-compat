@@ -9,10 +9,11 @@
  * (`node dist/cli.js gui`), drives Edge headless over CDP, and prints one PASS/FAIL line per
  * check together with the numbers it measured.
  *
- * What it covers without a stub or a network: the three pages that render from bundled content —
- * the first screen (`/`), the same page with the advanced fold open, and the archived
- * protocol-failure sample (`/d03#example-fail-no-tools`). Live run pages (402 / partial / usable)
- * are measured by the acceptance probe in the delivery evidence, because they need a local stub.
+ * What it covers without a stub or a network: the v5 surface — the first screen (`/`) at 390,
+ * 320 and 1440, the same page with the advanced fold open, the result page of two offline mock
+ * runs (`--mock pass` and `--mock fail-no-tools`, started through the shipped server itself with
+ * no key and no external request), the result page with the evidence fold open and with a report
+ * preview opened, and the two honest empty states (`/my-api`, `/messages`).
  *
  * Usage: node scripts/gui-acceptance-probe.mjs [--out <file.json>] [--keep]
  * Exit code: 0 when every check passes, 1 otherwise (the JSON is written either way).
@@ -33,9 +34,10 @@ const EDGE_CANDIDATES = [
   '/usr/bin/chromium',
 ];
 
-/** 390×844 is the phone the freeze names; 1200×900 is a desktop that must not regress. */
+/** 390×844 is the phone the freeze names; 320 is the narrow bound; 1440 is a wide desktop. */
 const PHONE = { width: 390, height: 844 };
-const DESKTOP = { width: 1200, height: 900 };
+const NARROW = { width: 320, height: 568 };
+const WIDE = { width: 1440, height: 900 };
 
 /** §三.1 frozen word list: what the main area may not show. Details folds are stripped first. */
 const FROZEN_WORDS = [
@@ -48,6 +50,7 @@ const FROZEN_WORDS = [
   ['page code', /\bD0[1-6]\b/g],
   ['sample path', /gui\/d03\/samples/g],
   ['absolute path', /(?:^|[^A-Za-z0-9])(?:[A-Za-z]:\\|\\\\)(?:[^\\\s]+\\+)+[^\\\s]+/g],
+  ['internal word', /\b(?:verdict|assertion|trace)\b|previous_response_id/g],
 ];
 
 const MEASURE = `(() => {
@@ -119,8 +122,8 @@ const SCAN = `(() => {
     }
   });
   const conclusion = document.querySelector('#d03-body .panel.conclusion') ?? document.querySelector('.panel.conclusion');
-  const tone = document.querySelector('#d03-body .conclusion-tone') ?? document.querySelector('.conclusion-tone');
-  const headline = document.querySelector('#d03-body .conclusion-headline') ?? document.querySelector('.conclusion-headline');
+  const tone = document.querySelector('#d03-body .conclusion-tone') ?? document.querySelector('.conclusion-tone') ?? document.querySelector('.verdict-word');
+  const headline = document.querySelector('#d03-body .conclusion-headline') ?? document.querySelector('.conclusion-headline') ?? document.querySelector('.result-headline');
   return {
     hits,
     conclusion: conclusion === null ? null : {
@@ -408,7 +411,13 @@ async function waitForSample(session, url) {
   throw new Error(`asked for sample ${sample}, the page shows ${String(shown)} at ${String(await session.evaluate('location.href'))}`);
 }
 
-async function snapshot(session, name, url, viewport, expandFold) {
+const EXPAND_SELECTORS = {
+  advanced: 'details.panel.advanced',
+  evidence: '#evidence',
+  report: '#reportZh',
+};
+
+async function snapshot(session, name, url, viewport, expand = null) {
   await session.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
   await session.send('Page.navigate', { url });
   await sleep(900);
@@ -418,26 +427,69 @@ async function snapshot(session, name, url, viewport, expandFold) {
     } catch (error) {
       throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
     }
-  } else if (url.includes('#')) {
-    for (let i = 0; i < 12; i += 1) {
-      if ((await session.evaluate(`Boolean(document.querySelector('.panel.conclusion'))`)) === true) break;
+  } else {
+    // v5 pages: wait for the page's own anchor so a slow server never measures a blank document.
+    const anchor = url.includes('/report/')
+      ? '.panel.conclusion'
+      : url.includes('/my-api')
+        ? '#myApiEmpty'
+        : url.includes('/messages')
+          ? '#messagesEmpty'
+          : '#startButton';
+    for (let i = 0; i < 24; i += 1) {
+      if ((await session.evaluate(`Boolean(document.querySelector(${JSON.stringify(anchor)}))`)) === true) break;
       await sleep(250);
     }
   }
-  if (expandFold === true) {
-    await session.evaluate(`(() => { const d = document.querySelector('details.panel.advanced'); if (d !== null) d.open = true; return true; })()`);
+  if (expand !== null) {
+    const selector = EXPAND_SELECTORS[expand];
+    if (selector === undefined) throw new Error(`${name}: unknown expand mode ${String(expand)}`);
+    await session.evaluate(`(() => { const d = document.querySelector(${JSON.stringify(selector)}); if (d !== null) d.open = true; return true; })()`);
     await sleep(250);
+    // Bring the opened fold into view so the screenshot argues for the state the check measured.
+    await session.evaluate(`(() => { const d = document.querySelector(${JSON.stringify(selector)}); if (d !== null && typeof d.scrollIntoView === 'function') d.scrollIntoView({ block: 'start' }); return true; })()`);
+    await sleep(200);
   }
+  const contrast = await session.evaluate(CONTRAST);
   return {
     name,
     url,
     viewport,
     sample: sampleKeyOf(url),
-    fold: expandFold === true,
+    fold: expand !== null,
+    expand,
+    contrastRows: contrast.length,
+    minContrast: contrast
+      .filter((row) => row.ratio !== null)
+      .reduce((best, row) => (best === null || row.ratio < best.ratio ? row : best), null),
     measured: await session.evaluate(MEASURE),
     scanned: await session.evaluate(SCAN),
-    contrast: await session.evaluate(CONTRAST),
+    contrast,
   };
+}
+
+/** Start an offline mock run through the shipped server's own POST /run and wait for its report. */
+async function startMockRun(base, runId, scenario) {
+  const body = new URLSearchParams({
+    action: 'run',
+    runId,
+    mode: 'mock',
+    mockScenario: scenario,
+    maxRequests: '8',
+    timeoutMs: '20000',
+    idleTimeoutMs: '20000',
+    minLevel: 'NOT-READY',
+  });
+  const response = await fetch(`${base}/run`, { method: 'POST', body, redirect: 'manual' });
+  if (response.status !== 303 && response.status !== 302) {
+    throw new Error(`starting mock run ${runId} (${scenario}) returned HTTP ${String(response.status)}: ${(await response.text()).slice(0, 200)}`);
+  }
+  for (let i = 0; i < 120; i += 1) {
+    const report = await fetch(`${base}/report/${runId}`);
+    if (report.status === 200) return await report.text();
+    await sleep(500);
+  }
+  throw new Error(`mock run ${runId} (${scenario}) never produced a report`);
 }
 
 /** Every check returns { name, ok, detail }; the caller prints them and decides the exit code. */
@@ -511,7 +563,7 @@ function conclusionChecks(page, expectation) {
 function snapshotUniquenessChecks(pages) {
   const names = pages.map((page) => page.name);
   const repeatedNames = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
-  const states = pages.map((page) => `${page.url} | ${String(page.viewport.width)}x${String(page.viewport.height)} | ${page.fold === true ? 'fold open' : 'fold closed'}`);
+  const states = pages.map((page) => `${page.url} | ${String(page.viewport.width)}x${String(page.viewport.height)} | ${page.expand === null ? 'fold closed' : `fold open: ${String(page.expand)}`}`);
   const repeatedStates = [...new Set(states.filter((state, index) => states.indexOf(state) !== index))];
   const rowsOf = (page) => JSON.stringify(page.contrast.map((row) => [row.selector, row.text, row.fg, row.bg, String(row.size), String(row.weight)]));
   const sampleRows = new Map();
@@ -563,6 +615,99 @@ function longTokenChecks(entry) {
       measured.overflowing.length === 0 ? '' : ` offenders=${JSON.stringify(measured.overflowing.slice(0, 3))}`
     }`,
   }];
+}
+
+/** v5 interaction rows (U-12 preview→confirm, U-19 Escape, U-23 honest empty states) in a real page. */
+async function v5FlowChecks(session, base) {
+  const checks = [];
+  const goto = async (url, anchor) => {
+    await session.send('Page.navigate', { url });
+    await sleep(900);
+    for (let i = 0; i < 24; i += 1) {
+      if ((await session.evaluate(`Boolean(document.querySelector(${JSON.stringify(anchor)}))`)) === true) return;
+      await sleep(250);
+    }
+    throw new Error(`no ${anchor} at ${url}`);
+  };
+
+  await goto(`${base}/report/probe-pass`, '#conclusion');
+  const preview = await session.evaluate(`(() => {
+    const block = document.getElementById('reportZh');
+    const btn = block === null ? null : block.querySelector('.js-copy');
+    if (block === null || btn === null) return null;
+    const before = { open: block.open, armed: btn.getAttribute('data-armed') };
+    btn.click();
+    return {
+      before,
+      open: block.open,
+      armed: btn.getAttribute('data-armed'),
+      label: String(btn.textContent || '').trim(),
+      status: String(block.querySelector('.copy-status').textContent || '').trim(),
+    };
+  })()`);
+  checks.push({
+    name: 'U-12 report preview: the first click opens the preview and arms the copy without copying',
+    ok: preview !== null && preview.before.open === false && preview.open === true && preview.armed === '1' && /确认复制/.test(preview.label) && preview.status !== '',
+    detail: JSON.stringify(preview),
+  });
+
+  const keyboard = await session.evaluate(`(() => {
+    const toggle = document.getElementById('toggleEvidence');
+    const fold = document.getElementById('evidence');
+    toggle.click();
+    const afterOpen = { open: fold.open, expanded: toggle.getAttribute('aria-expanded') };
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return { afterOpen, afterClose: { open: fold.open, expanded: toggle.getAttribute('aria-expanded') } };
+  })()`);
+  checks.push({
+    name: 'U-19 keyboard: the evidence toggle opens the fold and Escape closes it',
+    ok: keyboard.afterOpen.open === true && keyboard.afterOpen.expanded === 'true' && keyboard.afterClose.open === false && keyboard.afterClose.expanded === 'false',
+    detail: JSON.stringify(keyboard),
+  });
+
+  for (const [route, anchor, name] of [
+    ['/my-api', '#myApiEmpty', 'U-23 my-api empty state is honest (no fake history)'],
+    ['/messages', '#messagesEmpty', 'U-23 messages empty state is honest (no fake history)'],
+  ]) {
+    await goto(`${base}${route}`, anchor);
+    const state = await session.evaluate(`(() => ({
+      empty: Boolean(document.querySelector(${JSON.stringify(anchor)})),
+      items: document.querySelectorAll('main li').length,
+      sample: /示例|2026-/.test(document.body.innerText),
+      nav: [...document.querySelectorAll('nav a')].map((a) => String(a.textContent || '').trim()),
+    }))()`);
+    checks.push({
+      name,
+      ok: state.empty === true && state.items === 0 && state.sample === false && state.nav.some((label) => label.includes('我的 API')) && state.nav.some((label) => label.includes('消息')),
+      detail: JSON.stringify(state),
+    });
+  }
+
+  // U-20 real browser: the media query must be seen and the motion floors it. One-shot: the
+  // emulation is reset before returning so later checks see the normal media state.
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await goto(`${base}/report/probe-pass`, '#conclusion');
+  const motion = await session.evaluate(`(() => {
+    const btn = document.querySelector('button');
+    const cs = btn === null ? null : getComputedStyle(btn);
+    return {
+      matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      transition: cs === null ? null : cs.transitionDuration,
+      animation: cs === null ? null : cs.animationDuration,
+      spinner: (() => { const s = document.createElement('span'); s.className = 'spinner'; document.body.appendChild(s); const d = getComputedStyle(s).display; s.remove(); return d; })(),
+    };
+  })()`);
+  await session.send('Emulation.setEmulatedMedia', { features: [] });
+  const seconds = (value) => {
+    const n = parseFloat(String(value));
+    return Number.isFinite(n) && /^[0-9.e-]+(ms|s)/.test(String(value).trim()) ? (String(value).trim().endsWith('ms') ? n / 1000 : n) : NaN;
+  };
+  checks.push({
+    name: 'U-20 reduced motion: the browser sees the media query and the transition collapses',
+    ok: motion.matches === true && seconds(motion.transition) <= 0.001 && motion.spinner === 'none',
+    detail: JSON.stringify(motion),
+  });
+  return checks;
 }
 
 async function main() {
@@ -629,37 +774,41 @@ async function main() {
       shots.push(await screenshot(session, join(shotsDir, `${page.name}.png`)));
       return page;
     };
+    // Two offline mock runs started through the shipped server itself: no key, no external
+    // request. The result pages are the v5 surface, not archived legacy reports.
+    await startMockRun(base, 'probe-pass', 'pass');
+    await startMockRun(base, 'probe-fail', 'fail-no-tools');
+    const passReportUrl = `${base}/report/probe-pass`;
+    const failReportUrl = `${base}/report/probe-fail`;
     const pages = [
-      await shoot(await snapshot(session, 'first-screen-390', `${base}/`, PHONE, false)),
-      await shoot(await snapshot(session, 'first-screen-390-advanced', `${base}/`, PHONE, true)),
-      await snapshot(session, 'first-screen-1200', `${base}/`, DESKTOP, false),
-      // R16 fix: the sample is asked for through `?sample=` (a new document), never `#<key>` —
-      // a fragment-only navigation is same-document, and the page reads the fragment once at load.
-      await snapshot(session, 'result-protocol-390', `${base}/d03?sample=example-fail-no-tools`, PHONE, false),
-      await shoot(await snapshot(session, 'result-protocol-390-fold', `${base}/d03?sample=example-fail-no-tools`, PHONE, true)),
-      // R16: the fourth conclusion class and the neutral pages have their own palettes, so they are
-      // measured too — a usable result page carries the pass tones, the workspace page the counters.
-      await snapshot(session, 'result-usable-390', `${base}/d03?sample=example-pass`, PHONE, false),
-      await snapshot(session, 'workspace-empty-390', `${base}/runs`, PHONE, false),
+      await shoot(await snapshot(session, 'first-screen-390', `${base}/`, PHONE)),
+      await shoot(await snapshot(session, 'first-screen-390-advanced', `${base}/`, PHONE, 'advanced')),
+      await shoot(await snapshot(session, 'first-screen-320', `${base}/`, NARROW)),
+      await snapshot(session, 'first-screen-1440', `${base}/`, WIDE),
+      await shoot(await snapshot(session, 'result-pass-390', passReportUrl, PHONE)),
+      await shoot(await snapshot(session, 'result-pass-390-evidence', passReportUrl, PHONE, 'evidence')),
+      await shoot(await snapshot(session, 'result-pass-390-report', passReportUrl, PHONE, 'report')),
+      await shoot(await snapshot(session, 'result-fail-390', failReportUrl, PHONE)),
+      await snapshot(session, 'result-pass-1440', passReportUrl, WIDE),
+      await snapshot(session, 'my-api-390', `${base}/my-api`, PHONE),
+      await snapshot(session, 'messages-390', `${base}/messages`, PHONE),
     ];
-    // The two fold-open snapshots get a long path injected and are measured again, then reloaded
-    // clean: the reading that decides the R12 check must come from the injected page, never from
-    // the length of the path this machine happens to use.
+    // The long-token check runs on the evidence fold (it holds <code> assertion ids): a 64-character
+    // hash is injected into the open fold and the document must stay inside 390px.
     const longTokens = [];
-    for (const page of [pages[1], pages[4]]) {
-      // Navigate again before injecting: the pages array has already moved the browser on to the
-      // last frame, and a check that measures whatever happens to be loaded measures the wrong page.
-      await session.send('Page.navigate', { url: page.url });
-      await sleep(900);
-      await waitForSample(session, page.url);
-      const injected = await session.evaluate(LONG_TOKEN_INJECT);
-      if (injected === null) throw new Error(`no <code> in the open fold of ${page.name}`);
-      const loaded = await session.evaluate('location.href');
-      if (loaded !== page.url) throw new Error(`${page.name}: injected into ${String(loaded)}, not ${page.url}`);
-      longTokens.push({ name: page.name, injected, measured: await session.evaluate(MEASURE) });
-      shots.push(await screenshot(session, join(shotsDir, `${page.name}-long-token.png`)));
-      await snapshot(session, page.name, page.url, page.viewport, true);
+    await session.send('Page.navigate', { url: passReportUrl });
+    await sleep(900);
+    for (let i = 0; i < 24; i += 1) {
+      if ((await session.evaluate(`Boolean(document.querySelector('.panel.conclusion'))`)) === true) break;
+      await sleep(250);
     }
+    await session.evaluate(`(() => { const d = document.getElementById('evidence'); if (d !== null) { d.open = true; d.scrollIntoView({ block: 'start' }); } return true; })()`);
+    await sleep(200);
+    const injected = await session.evaluate(LONG_TOKEN_INJECT);
+    if (injected === null) throw new Error('no <code> in the open evidence fold of result-pass-390-evidence');
+    longTokens.push({ name: 'result-pass-390-evidence', injected, measured: await session.evaluate(MEASURE) });
+    shots.push(await screenshot(session, join(shotsDir, 'result-pass-390-evidence-long-token.png')));
+    const flows = await v5FlowChecks(session, base);
     report = { base, root, generatedAt: new Date().toISOString(), pages, longTokens, shots };
     const sampleChecks = pages
       .filter((page) => page.sample !== null)
@@ -668,14 +817,21 @@ async function main() {
         ok: page.sample === sampleKeyOf(page.url),
         detail: `sample-select=${String(page.sample)} contrast-rows=${String(page.contrast.length)}`,
       }));
+    const passPage = pages.find((page) => page.name === 'result-pass-390');
+    const failPage = pages.find((page) => page.name === 'result-fail-390');
     all = pages.flatMap((page) => checksFor(page))
-      .concat(sampleChecks, snapshotUniquenessChecks(pages))
+      .concat(sampleChecks, snapshotUniquenessChecks(pages), flows)
       .concat(
-        conclusionChecks(pages[3], { classList: 'unusable tone-fail', headline: '不能用' }),
+        conclusionChecks(failPage, { classList: 'tone-fail', headline: '协议检测未通过' }),
+        conclusionChecks(passPage, { classList: 'tone-ok', headline: '协议检测通过' }),
         longTokenChecks(longTokens[0]),
-        longTokenChecks(longTokens[1]),
       );
     for (const check of all) log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}  ${check.detail}`);
+    log('');
+    for (const page of pages) {
+      const min = page.minContrast;
+      log(`MIN CONTRAST  ${page.name}  ${min === null ? 'no measured rows' : `${String(min.ratio)} (${min.selector} ${min.fg} on ${min.bg}, floor ${String(min.floor)})`}`);
+    }
   } finally {
     browser.kill();
     server.kill();
