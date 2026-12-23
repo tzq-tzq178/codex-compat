@@ -10,7 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### Contract calibration: HTTP is stateless, and the continuation shape is spelled out (0.2.1, pending release)
+## [0.2.1] — 2026-12-23
+
+Release round: the HTTP contract is calibrated — stateless requests, a spelled-out continuation
+shape, and assertions that read terminal and lifecycle fields the way Codex does.
+
+### Contract calibration: HTTP is stateless, and the continuation shape is spelled out
 
 - **HTTP requests can no longer carry `previous_response_id`, and always say `store: false`.** A single
   boundary (`src/http-boundary.ts`) runs inside the only HTTP exit (`Runner.execute`): a non-null
@@ -40,7 +45,7 @@ released version with evidence in the repository.
   `docs/how-it-works.md`, `docs/limitations.md` and `docs/assertion-policy.md` were regenerated from the
   same source; the registry/docs/pipeline/scenario tests carry the new red-then-green pins.
 
-### Acceptance re-run repair (0.2.1, pending release)
+### Acceptance re-run repair
 
 - **`C-FUNCTION-CALL-ITEM` now grades the closed item itself.** A `function_call` item that closes through
   `output_item.done` must carry `status: "completed"`, a non-empty string `id`, `name` and `call_id`, and
@@ -61,6 +66,24 @@ released version with evidence in the repository.
   idempotency and `analyzeStream`/`runScenario` agreement on the same event sequence; the repo
   probe `npm run check:contract-probe` (`scripts/contract-probe.mjs`) re-runs them and checks the test totals
   quoted in `README.md`, `README.zh-CN.md` and `tests/README.md` against `vitest list --json`.
+
+### Known limitations in `0.2.1` (unchanged here unless listed above)
+
+- **WebSocket continuation is not implemented.** This release calibrates the HTTP contract only: the tool
+  sends HTTP requests and has no WebSocket transport. The stateful `previous_response_id` shape belongs to
+  Codex's WebSocket continuation; the three `D-STATEFUL-*` ids are reported as `not-applicable` in the HTTP
+  scenario, and the continuation matrix in `docs/assertion-policy.md` is documentation, not an exercised
+  check (the custom-provider default `supports_websockets: false` is recorded there for the same reason).
+- **Protocol compatibility is not task capability.** A passing run says the endpoint speaks the Codex
+  Responses dialect as measured by that run; it does not measure latency, cost or whether tools actually
+  complete the task, and `RESPONSES-COMPATIBLE` is not a Codex CLI compatibility certification.
+- **The real-world sample is bounded and partly self-reported.** The ~35-provider count is a self-reported
+  sign-up count without a complete ledger; the auditable ten-entry ledger ships in
+  `docs/cases/screening-ledger.md` (two entries with raw reports and recorded SHA-256). Those two positives
+  ran one gateway, one model, one workflow; neither is `CODEX-READY` (`cliSmoke` is null), and the real
+  Codex CLI end-to-end pass is a separate case (`docs/cases/l2-self-hosted-gateway.md`).
+- **R13 and R14 were not run.** R13 (a newcomer's three-model path) and R14 (an outsider given only the
+  GitHub link) could not be executed in this environment; they are recorded as not-run gates, not passes.
 
 ## [0.2.0] — 2026-12-22
 

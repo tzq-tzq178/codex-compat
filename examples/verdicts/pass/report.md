@@ -23,7 +23,7 @@ Protocol: `RESPONSES-COMPATIBLE` · CLI: `not verified` · Evidence: `mock` · S
 
 | Field | Value |
 | --- | --- |
-| Tool | codex-compat 0.2.0 |
+| Tool | codex-compat 0.2.1 |
 | Generated | 2026-01-01T00:00:00.000Z |
 | Model | `gpt-5-codex` |
 | Endpoint | http://127.0.0.1:8790/v1/responses |

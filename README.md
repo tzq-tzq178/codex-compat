@@ -34,14 +34,14 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli@0.2.0 gui
+npx codex-compat-cli@0.2.1 gui
 ```
 
 `gui` starts a small server bound to `127.0.0.1` only, prints the address to open, and sends nothing anywhere.
 From a checkout, `npm run gui` runs the same server from the repository's sources without building first (through
 the repo's own `tsx` dev dependency); a package that carries the page runs the built copy inside `dist/gui/`
 instead, and that route needs nothing but Node.
-The previous release, `0.1.8`, predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
+The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
 package from **0.2.0** on (58 entries, 21 of them under `dist/gui/`). `--port` changes the port (the
@@ -96,7 +96,7 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **Preview — `0.2.0` is the published npm version**
+> **Preview — this tree is `0.2.1`, the release being prepared; `0.2.0` is the published npm version**
 > (published 2026-12-22, `dist.shasum 5b614957…`). Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
@@ -250,9 +250,9 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.2.0` package ships `dist/`,
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.2.1` package ships `dist/`,
 `fixtures/`, `docs/*.md` and the root documents — 58 entries, 21 of them under `dist/gui/` (the page's build
-output). The previous `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
+output). The earlier `0.1.8` package had 36 entries and no `dist/gui/` (both counts printed by
 `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
 document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
 the tree in front of you. A `--baseline examples/verdicts/pass/report.json` style command therefore needs a
@@ -433,7 +433,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.2.0 check \
+          npx -y codex-compat-cli@0.2.1 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \

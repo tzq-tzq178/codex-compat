@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T17:52:31.024Z",
+  "generatedAt": "2026-12-23T09:10:38.912Z",
   "generator": "scripts/build-gui.mjs",
   "page": "gui/d03/index.html",
   "bundle": "gui/d03/d03.js",
@@ -9,7 +9,7 @@
       "label": "示例 · 内置假端点全部通过（mock）",
       "file": "gui/d03/samples/example-pass.report.json",
       "origin": "examples/verdicts/pass/report.json",
-      "sha256": "d91ec2e6cd070fbccc57fd108efb5312db0f653dd59b273e4352026a1fa50bda",
+      "sha256": "6eb1d5547cace73a5cbd801f07c27ebb70cd02f9a64b5d795f598c22f5da8639",
       "bytes": 52546
     },
     {
@@ -17,7 +17,7 @@
       "label": "示例 · 工具调用缺失（mock，NOT-READY）",
       "file": "gui/d03/samples/example-fail-no-tools.report.json",
       "origin": "examples/verdicts/fail-no-tools/report.json",
-      "sha256": "843d3c1a60f528bdaa89f5b9cc0cd1bc517e09d90304d0565eb1762708a4a486",
+      "sha256": "324c42253a0d9c61b73c80bc12b577209c10d5cadc39ce37df30c3be372760f6",
       "bytes": 54439
     },
     {

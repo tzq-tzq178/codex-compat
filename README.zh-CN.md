@@ -30,12 +30,12 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli@0.2.0 gui
+npx codex-compat-cli@0.2.1 gui
 ```
 
 `gui` 起一个只绑定 `127.0.0.1` 的小服务，打印要打开的地址，全程不向外发任何东西。源码检出里 `npm run gui`
 跑的是同一个服务端（直接读仓库源码，不用先构建，走仓库自带的 `tsx` devDependency）；带页面的包里跑的是构建好的
-`dist/gui/` 里那份，那条路径只依赖 Node。上一个发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
+`dist/gui/` 里那份，那条路径只依赖 Node。更早的发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
 （58 个条目，其中 21 个在 `dist/gui/` 下）。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
@@ -79,7 +79,7 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **预览版 —— npm 上已发布的是 `0.2.0`**（2026-12-22，`dist.shasum 5b614957…`）。
+> **预览版 —— 本树是 `0.2.1`，待发布；npm 上已发布的是 `0.2.0`**（2026-12-22，`dist.shasum 5b614957…`）。
 > Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
@@ -174,7 +174,7 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.2.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.2.1` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
 一共 58 个条目，其中 21 个在 `dist/gui/` 下（页面的构建产物）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
 （两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
 写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。
