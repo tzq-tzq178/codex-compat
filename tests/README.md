@@ -1,10 +1,15 @@
 # `tests/`
 
-The vitest suite: 74 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 79 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
 | --- | --- |
+| `gateway-detect.test.ts` | 0.5 P01–P04: path-based protocol detection, conflict rejection, invalid requests in each entry protocol's envelope, unknown model and upstream failure. |
+| `gateway-messages.test.ts` | 0.5 M01–M05: Messages request/response translation, system and history order, model routing, usage fields, Messages upstream pass-through. |
+| `gateway-tools.test.ts` | 0.5 T01–T07: `tool_use` / `tool_result` mapping, streamed JSON argument deltas, parallel and multi-round calls, mixed text and tools. |
+| `gateway-sse.test.ts` | 0.5 S01–S03: Messages SSE lifecycle, mid-stream failure without a fake success, client cancellation. |
+| `gateway-regression.test.ts` | 0.5 R01–R05: Responses pass-through and error envelopes, unsupported combination, mixed-protocol concurrency. |
 | `pipeline.test.ts` | The whole pipeline in one process: scenarios -> assertions -> verdict -> the four renderers, driven by the in-process fake endpoint. |
 | `demo.test.ts` | The zero-config path — `codex-compat` with no arguments — because that is the first command in the README and the first thing a visitor runs. |
 | `entry.test.ts` | The bin's entry-point guard as npx starts it: a symlink (POSIX) or a junction (Windows), where `argv[1]` is the link path while Node resolves the module through it — the `0.1.0` defect that made a packaged install print nothing. |

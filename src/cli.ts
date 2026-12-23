@@ -20,7 +20,7 @@
 
 import { Command, CommanderError } from 'commander';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +37,7 @@ import { Redactor } from './security/redact.js';
 import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { buildDoctorReport, doctorExitCode, formatDoctorReport, resolveDoctorConfigPath } from './doctor/index.js';
+import { createGateway, type GatewayRoute } from './gateway/index.js';
 import { AssertionCollector, checkRegistryIntegrity } from './validators/assert.js';
 import { computeVerdict, httpFacts, verdictRank, type HttpFactKind } from './verdict.js';
 import type { AssertionResult } from './types.js';
@@ -1248,6 +1249,191 @@ async function commandGui(options: GuiOptions): Promise<number> {
 }
 
 /* ------------------------------------------------------------------ */
+/* gateway (0.5)                                                       */
+/* ------------------------------------------------------------------ */
+
+const GATEWAY_DEFAULT_PORT = '4570';
+
+interface GatewayCliOptions {
+  port?: string;
+  routes?: string;
+  upstreamUrl?: string;
+  upstreamProtocol?: string;
+  model?: string[];
+  upstreamModel?: string;
+  alias?: string[];
+  keyEnv?: string;
+  defaultModel?: string;
+  anthropicVersion?: string;
+  timeoutMs?: string;
+  allowRemote?: boolean;
+  allowPrivate?: boolean;
+}
+
+function collectOption(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+function gatewayRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseGatewayRoute(value: unknown): GatewayRoute | string {
+  if (!gatewayRecord(value)) return 'each route must be a JSON object';
+  const model = value['model'];
+  const upstreamUrl = value['upstreamUrl'];
+  const protocol = value['protocol'];
+  const upstreamModel = value['upstreamModel'];
+  if (typeof model !== 'string' || model.length === 0) return 'route.model must be a non-empty string';
+  if (typeof upstreamUrl !== 'string' || upstreamUrl.length === 0) return `route ${model}: upstreamUrl must be a non-empty string`;
+  if (protocol !== 'anthropic-messages' && protocol !== 'openai-responses') {
+    return `route ${model}: protocol must be "anthropic-messages" or "openai-responses"`;
+  }
+  if (typeof upstreamModel !== 'string' || upstreamModel.length === 0) return `route ${model}: upstreamModel must be a non-empty string`;
+  const keyEnv = value['keyEnv'];
+  if (keyEnv !== undefined && typeof keyEnv !== 'string') return `route ${model}: keyEnv must be a string`;
+  const route: GatewayRoute = { model, upstreamUrl, protocol, upstreamModel };
+  if (typeof keyEnv === 'string' && keyEnv.length > 0) route.keyEnv = keyEnv;
+  return route;
+}
+
+function parseGatewayRoutes(raw: string): GatewayRoute[] | string {
+  let text = raw.trim();
+  if (!text.startsWith('[')) {
+    try {
+      text = readFileSync(resolve(raw), 'utf8');
+    } catch {
+      return `cannot read --routes file: ${raw}`;
+    }
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return '--routes is neither a JSON array nor a readable JSON file';
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return '--routes must be a non-empty JSON array';
+  const routes: GatewayRoute[] = [];
+  for (const item of parsed) {
+    const route = parseGatewayRoute(item);
+    if (typeof route === 'string') return route;
+    routes.push(route);
+  }
+  return routes;
+}
+
+function parseGatewayAliases(values: string[] | undefined): Record<string, string> | string {
+  const aliases: Record<string, string> = {};
+  for (const value of values ?? []) {
+    const eq = value.indexOf('=');
+    if (eq <= 0 || eq === value.length - 1) return `--alias must be alias=model, got: ${value}`;
+    aliases[value.slice(0, eq).trim()] = value.slice(eq + 1).trim();
+  }
+  return aliases;
+}
+
+function buildGatewayRoutesFromFlags(options: GatewayCliOptions): GatewayRoute[] | string {
+  if (options.upstreamUrl === undefined || options.upstreamUrl.length === 0) {
+    return 'gateway needs a route: pass --routes <file|json> or --upstream-url with --model';
+  }
+  if (options.upstreamProtocol !== 'anthropic-messages' && options.upstreamProtocol !== 'openai-responses') {
+    return '--upstream-protocol must be "anthropic-messages" or "openai-responses"';
+  }
+  const models = (options.model ?? []).flatMap((m) => m.split(',')).map((m) => m.trim()).filter((m) => m.length > 0);
+  if (models.length === 0) return 'gateway needs at least one --model';
+  const routes: GatewayRoute[] = [];
+  for (const model of models) {
+    const route: GatewayRoute = {
+      model,
+      upstreamUrl: options.upstreamUrl,
+      protocol: options.upstreamProtocol,
+      upstreamModel: options.upstreamModel !== undefined && options.upstreamModel.length > 0 ? options.upstreamModel : model,
+    };
+    if (options.keyEnv !== undefined && options.keyEnv.length > 0) route.keyEnv = options.keyEnv;
+    routes.push(route);
+  }
+  return routes;
+}
+
+async function commandGateway(options: GatewayCliOptions): Promise<number> {
+  const portText = options.port ?? GATEWAY_DEFAULT_PORT;
+  if (!/^\d+$/.test(portText) || Number(portText) > 65535) {
+    fail(`--port must be an integer in 0-65535, got: ${portText}`);
+    return EXIT_UNUSABLE;
+  }
+  const routesResult = options.routes !== undefined ? parseGatewayRoutes(options.routes) : buildGatewayRoutesFromFlags(options);
+  if (typeof routesResult === 'string') {
+    fail(routesResult);
+    return EXIT_UNUSABLE;
+  }
+  const aliasesResult = parseGatewayAliases(options.alias);
+  if (typeof aliasesResult === 'string') {
+    fail(aliasesResult);
+    return EXIT_UNUSABLE;
+  }
+  const aliasTargets = Object.values(aliasesResult);
+  for (const target of aliasTargets) {
+    if (!routesResult.some((route) => route.model === target)) {
+      fail(`--alias target has no route: ${target}`);
+      return EXIT_UNUSABLE;
+    }
+  }
+  let timeoutMs: number | undefined;
+  if (options.timeoutMs !== undefined) {
+    timeoutMs = Number(options.timeoutMs);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      fail(`--timeout-ms must be a positive number, got: ${options.timeoutMs}`);
+      return EXIT_UNUSABLE;
+    }
+  }
+  for (const route of routesResult) {
+    try {
+      evaluateUrlPolicy(route.upstreamUrl, { allowRemote: options.allowRemote === true, allowPrivate: options.allowPrivate === true });
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+      return EXIT_UNUSABLE;
+    }
+  }
+  const defaultModel = options.defaultModel ?? routesResult[0]?.model ?? '';
+  if (!routesResult.some((route) => route.model === defaultModel)) {
+    fail(`--default-model has no route: ${defaultModel}`);
+    return EXIT_UNUSABLE;
+  }
+
+  let handle;
+  try {
+    handle = await createGateway({
+      port: Number(portText),
+      defaultModel,
+      routes: routesResult,
+      aliases: aliasesResult,
+      anthropicVersion: options.anthropicVersion,
+      upstreamTimeoutMs: timeoutMs,
+      log: (line) => process.stderr.write(`${line}\n`),
+    });
+  } catch (err) {
+    fail(`gateway could not start: ${err instanceof Error ? err.message : String(err)}`);
+    return EXIT_UNUSABLE;
+  }
+
+  process.stdout.write(`codex-compat gateway listening on ${handle.url}\n`);
+  process.stdout.write(`  entry Anthropic Messages : ${handle.url}/v1/messages\n`);
+  process.stdout.write(`  entry OpenAI Responses   : ${handle.url}/v1/responses\n`);
+  for (const route of routesResult) {
+    process.stdout.write(`  route ${route.model} -> ${route.protocol} (upstream model ${route.upstreamModel})\n`);
+  }
+  process.stdout.write('  loopback only; Ctrl+C to stop.\n');
+
+  await new Promise<void>((settle) => {
+    const stop = (): void => settle();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  });
+  await handle.close();
+  return EXIT_OK;
+}
+
+/* ------------------------------------------------------------------ */
 /* wiring                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -1368,6 +1554,28 @@ Examples:
     .option('--open', 'open the printed address in the default browser')
     .action(async (options: GuiOptions) => {
       process.exitCode = await commandGui(options);
+    });
+
+  program
+    .command('gateway')
+    .description(
+      'local protocol gateway on 127.0.0.1: /v1/messages (Anthropic Messages) and /v1/responses (OpenAI Responses), routed per model to an upstream',
+    )
+    .option('--port <port>', `port to bind (default ${GATEWAY_DEFAULT_PORT}); 0 picks a free port`)
+    .option('--routes <file|json>', 'gateway routes as a JSON array or a JSON file: [{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]')
+    .option('--upstream-url <url>', 'upstream base URL (flag mode for one shared upstream)')
+    .option('--upstream-protocol <protocol>', 'upstream protocol: anthropic-messages | openai-responses (flag mode)')
+    .option('--model <model>', 'inbound model to accept, comma-separated or repeated (flag mode)', collectOption, [])
+    .option('--upstream-model <name>', 'model name sent upstream (flag mode; default: the inbound model)')
+    .option('--alias <alias=model>', 'map an inbound alias to a configured route model', collectOption, [])
+    .option('--key-env <name>', 'environment variable holding the upstream key (flag mode; default: forward the inbound key)')
+    .option('--default-model <model>', 'model used when a request omits one (default: first route)')
+    .option('--anthropic-version <version>', 'anthropic-version sent upstream when the inbound request has none')
+    .option('--timeout-ms <ms>', 'upstream timeout in milliseconds')
+    .option('--allow-remote', 'allow a public upstream host')
+    .option('--allow-private', 'allow a private-network upstream host')
+    .action(async (options: GatewayCliOptions) => {
+      process.exitCode = await commandGateway(options);
     });
 
   program

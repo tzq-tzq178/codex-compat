@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### Protocol gateway: Anthropic Messages entry and the Claude Code tool loop (0.5, pending release)
+
+- New `gateway` subcommand: one loopback HTTP server routes by exact path —
+  `POST /v1/messages` to the Anthropic Messages chain and `POST /v1/responses`
+  to the Open Responses chain. The body never re-routes; conflicting bodies are
+  rejected in the path protocol's error format. Each entry protocol keeps its
+  own error envelope, status codes and SSE event vocabulary.
+- Anthropic Messages ↔ OpenAI Responses request/response/SSE translation:
+  `system` → `instructions`, text/tool blocks ↔ input items,
+  `tool_use` ↔ `function_call`, `tool_result` ↔ `function_call_output`,
+  `tools` / `tool_choice`, `max_tokens` → `max_output_tokens`,
+  `stop_reason` and usage mapping, streamed `input_json_delta` reassembly.
+- Messages → Messages is a pass-through (model replaced only); OpenAI
+  Responses → Anthropic Messages upstream is rejected with 400
+  `unsupported protocol combination`. Per-model routes, aliases and a default
+  model are configured by CLI or a JSON routes file.
+- 64 new tests (5 files) pin detection, Messages, tools, SSE lifecycle and
+  Responses regression; the real Claude Code 2.1.357 tool loop was exercised
+  end to end. Acceptance record: `docs/acceptance-0.5.md`. The vitest suite
+  now has 79 files / 882 tests.
+
 ## [0.4.0] — 2026-12-24
 
 Release round: the local GUI can preview and write the Codex config with a confirmation bound to the

@@ -384,7 +384,7 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（74 个文件、818 个用例）
+├── tests/          vitest 全量测试（79 个文件、882 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本
