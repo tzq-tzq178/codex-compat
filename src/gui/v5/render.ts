@@ -328,9 +328,16 @@ ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id=
   // drops the list at once and late answers for an older snapshot are ignored.
   var generation = 0;
   var asked = null;
+  // U-11: pending names the lookup that currently owns the button. Editing
+  // an input bumps generation and drops the old owner; the late request is
+  // no longer ours to finish, so the button must come back without waiting
+  // for its answer (a late answer must never re-enable a newer lookup either).
+  var pending = 0;
   function clearList() {
     generation += 1;
     asked = null;
+    pending = 0;
+    if (fetchBtn) fetchBtn.disabled = false;
     if (select) select.innerHTML = '';
     if (tools) tools.hidden = true;
     if (search) search.value = '';
@@ -390,10 +397,12 @@ ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id=
   }
 
   function lookup() {
+    if (fetchBtn && fetchBtn.disabled) return;
     var url = base.value.trim();
     if (url === '') { say(live, TEXT.needUrl); return; }
     var thisGen = generation + 1;
     generation = thisGen;
+    pending = thisGen;
     asked = url + '\\u0000' + key.value.trim();
     say(live, TEXT.fetching);
     if (fetchBtn) fetchBtn.disabled = true;
@@ -424,7 +433,11 @@ ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id=
         if (thisGen !== generation) return;
         say(live, TEXT.failed.replace('{reason}', '页面连不上本地执行侧'));
       })
-      .then(function () { if (fetchBtn && thisGen === generation) fetchBtn.disabled = false; });
+      .then(function () {
+        if (pending !== thisGen) return;
+        pending = 0;
+        if (fetchBtn) fetchBtn.disabled = false;
+      });
   }
 
   form.addEventListener('change', function (event) {

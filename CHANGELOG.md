@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to this project are documented in this file.
 
@@ -30,7 +30,11 @@ released version with evidence in the repository.
   targets, ≥4.5:1 contrast, no sideways scroll at 390/320px, `prefers-reduced-motion` disables animation) are
   pinned by `tests/gui-v5-matrix.test.ts` (45 cases) and the browser probe `npm run check:gui-acceptance`
   (68 checks, printing the minimum contrast per page).
-- The vitest suite now has 71 files / 767 tests.
+- **A stale model lookup can no longer leave `#fetchModels` disabled.** Editing the address or key while a
+  lookup is in flight releases the button at once; the late answer belongs to a dropped snapshot and neither
+  fills the list nor re-enables a newer lookup. The frozen timing matrix lives in
+  `tests/gui-model-lookup-timing.test.ts` (9 cases, T1–T9; red on `81f4c8d` for T2/T3/T4/T5/T9).
+- The vitest suite now has 72 files / 776 tests.
 
 ## [0.2.1] — 2026-12-23
 
