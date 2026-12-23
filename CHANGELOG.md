@@ -10,6 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### Gateway: OpenAI Chat Completions entry and the two tool loops (0.6.0, pending release)
+
+- **`POST /v1/chat/completions` is a third entry path.** The path decides the entry protocol
+  (`openai-chat-completions`); the body never re-routes a request. A Responses-only body on the chat path is
+  refused with `400` and `conflicting protocol body markers`, and chat messages / tool calls are validated
+  before routing (`400 invalid messages`, `400 invalid tool calls`). The error envelope on this path is
+  `{ error: { message, type, param: null, code } }`.
+- **Every protocol pair reaches the gateway except the two into Anthropic Messages.** New translation pairs:
+  Chat Completions → Responses, Chat Completions → Chat Completions (pass-through with only the model
+  replaced), Messages → Chat Completions, Responses → Chat Completions. `Responses → Messages` and
+  `Chat Completions → Messages` stay refused with `400 unsupported protocol combination`.
+- **Non-streaming and streaming tool loops (client-driven).** Chat `tool_calls` become Responses function
+  items or Messages `tool_use` blocks and back; each tool result travels as `role: "tool"` with its
+  `tool_call_id` (or `function_call_output` / `tool_result` after translation). Streaming `delta.tool_calls`
+  fragments are forwarded per `index` in arrival order, with the call id and function name preserved; the
+  tests cover interleaved fragments, multi-round loops, and a broken stream where an unfinished call is never
+  dispatched.
+- **Streaming text**: SSE records split across network chunks are reassembled; `finish_reason` and `[DONE]`
+  end the stream; an upstream interruption or a parse failure ends as a reported error frame, never a silent
+  success. `--upstream-protocol` and a routes file's `protocol` accept `openai-chat-completions`.
+- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 80 files /
+  902 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
+
 ## [0.5.0] — 2026-12-24
 
 Release round: the package gains a local protocol gateway (`gateway`) with an Anthropic Messages entry, a

@@ -36,7 +36,8 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 # The same checks as a local page, for people who would rather click than type flags.
 npx codex-compat-cli@0.5.0 gui
 
-# A local protocol gateway for Anthropic Messages and OpenAI Responses clients (loopback only).
+# A local protocol gateway for Anthropic Messages, OpenAI Responses and OpenAI Chat Completions
+# clients (loopback only).
 npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses --model gpt-5-codex
 ```
@@ -65,8 +66,11 @@ port is already taken the server moves to a free one and says so in the same out
 Since **0.5.0** the same binary also starts a local protocol gateway (`gateway`): one loopback server that
 accepts Anthropic Messages (`POST /v1/messages`) and OpenAI Responses (`POST /v1/responses`) and routes each
 model to an upstream, translating Messages ↔ Responses — text, tool calls and SSE — so a Claude Code client
-can be pointed at a Responses-only gateway. See [Local protocol gateway: `gateway`](#local-protocol-gateway-gateway)
-below, and the acceptance record in [docs/acceptance-0.5.md](docs/acceptance-0.5.md).
+can be pointed at a Responses-only gateway. The **0.6.0** milestone (pending release) adds the OpenAI Chat
+Completions entry (`POST /v1/chat/completions`) and the Chat Completions ↔ Responses / Messages ↔ Chat
+Completions translation, including non-streaming and streaming tool-call loops. See
+[Local protocol gateway: `gateway`](#local-protocol-gateway-gateway) below, and the acceptance records in
+[docs/acceptance-0.5.md](docs/acceptance-0.5.md) and [docs/acceptance-0.6.md](docs/acceptance-0.6.md).
 
 The key you type there is handed to the run as an environment variable and never as an argument: it is not
 written to a log, a report or a run snapshot, and it is only ever sent to the address you typed.
@@ -439,21 +443,28 @@ Exit codes: `0` no configuration problem, `1` configuration problems found, `2` 
 
 ## Local protocol gateway: `gateway`
 
-`gateway` (new in **0.5.0**) is a small loopback HTTP server that speaks both protocols this tool knows and
-routes each request by model to an upstream you name. It is for pointing a Claude Code client at a gateway that
-only speaks OpenAI Responses — the wire translation runs here, on this machine.
+`gateway` (new in **0.5.0**; the Chat Completions entry below is part of the **0.6.0** milestone, pending
+release) is a small loopback HTTP server that speaks the protocols this tool knows and routes each request by
+model to an upstream you name. It is for pointing existing clients at a gateway that speaks another protocol —
+the wire translation runs here, on this machine.
 
 - `POST /v1/messages` — Anthropic Messages
 - `POST /v1/responses` — OpenAI Responses
+- `POST /v1/chat/completions` — OpenAI Chat Completions
 
 The path fixes the entry protocol; the body never re-routes a request (a conflicting body is rejected in that
 path's own error format). Supported upstream combinations: Messages → Messages (pass-through, only the model is
-replaced), Messages → Responses (request, response and SSE translation), Responses → Responses (pass-through
-with the HTTP boundary). Responses → Messages is refused with `400` and `unsupported protocol combination`.
-The translation maps `system` → `instructions`, text and tool blocks ↔ input items, `tool_use` ↔
-`function_call`, `tool_result` ↔ `function_call_output`, `tools` / `tool_choice`, `max_tokens` →
+replaced), Messages → Responses and Messages → Chat Completions (request, response and SSE translation),
+Responses → Responses (pass-through with the HTTP boundary), Responses → Chat Completions (translation),
+Chat Completions → Chat Completions (pass-through, only the model is replaced), Chat Completions → Responses
+(translation). Responses → Messages and Chat Completions → Messages are refused with `400` and `unsupported
+protocol combination`. The translation maps `system` → `instructions`, text and tool blocks ↔ input items,
+`tool_use` ↔ `function_call`, `tool_result` ↔ `function_call_output`, `tools` / `tool_choice`, `max_tokens` →
 `max_output_tokens`, `stop_reason` and usage; streamed `input_json_delta` fragments are reassembled into tool
-arguments.
+arguments. On the Chat Completions entry the client keeps the tool loop: the next request carries the assistant
+`tool_calls` message and one `role: "tool"` message per result, and streamed `delta.tool_calls` fragments are
+forwarded per `index` in arrival order so the client can concatenate the arguments. Both `--upstream-protocol`
+and a routes file's `protocol` accept `openai-chat-completions`.
 
 ```bash
 # one shared upstream (flag mode); a loopback upstream needs no allow flag
@@ -473,11 +484,16 @@ refusal happens before the server listens. The upstream key is read from the var
 
 Acceptance record: [docs/acceptance-0.5.md](docs/acceptance-0.5.md) — 29 frozen rows (P01–P04, M01–M05,
 T01–T07, C01–C05, S01–S03, R01–R05), the protocol-detection precedence, the SSE lifecycle matrix, and the real
-Claude Code 2.1.357 end-to-end runs with their archived transcripts. What it is not: a credential vault, or a
-claim about any hosted vendor — the end-to-end runs went through a local loopback upstream. Known limits:
-`stop_sequences`, `metadata` and `thinking` are dropped when translating Messages → Responses; a Responses
-`function_call` whose arguments are not valid JSON becomes an empty input object on the Messages side;
-WebSocket continuation is still not implemented, and `Responses → Messages` is refused rather than translated.
+Claude Code 2.1.357 end-to-end runs with their archived transcripts; and
+[docs/acceptance-0.6.md](docs/acceptance-0.6.md) — the Chat Completions entry: non-streaming and streaming
+tool-loop evidence, the route matrix, and the delivery contract (the client keeps the tool loop). What it is
+not: a credential vault, or a claim about any hosted vendor — the end-to-end runs went through a local loopback
+upstream. Known limits: `stop_sequences`, `metadata` and `thinking` are dropped when translating Messages →
+Responses; a Responses `function_call` whose arguments are not valid JSON becomes an empty input object on the
+Messages side; WebSocket continuation is still not implemented, and both `Responses → Messages` and
+`Chat Completions → Messages` are refused rather than translated; the Chat Completions tool loop runs in the
+client — the gateway forwards the assistant `tool_calls` message, each `role: "tool"` result and the streamed
+argument fragments, and executes no tool itself.
 
 ## In CI
 
@@ -705,12 +721,12 @@ start being calibrated against reality.
 codex-compat/
 ├── src/            the tool — CLI, request runner, validators, the four report renderers
 │   ├── codex-smoke/    drives a real Codex CLI session in a throwaway CODEX_HOME
-│   ├── gateway/        the local protocol gateway (Messages ↔ Responses)
+│   ├── gateway/        the local protocol gateway (Messages ↔ Responses ↔ Chat Completions)
 │   ├── mock/           the bundled fake endpoint and the fault transforms it can apply
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (79 files, 882 tests)
+├── tests/          the vitest suite (80 files, 902 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples
@@ -722,7 +738,7 @@ codex-compat/
 | --- | --- | --- |
 | `src/` | The tool. One module per concern: argument parsing, the request runner and its timers, SSE parsing, the validators, the report. Module-by-module detail is in [`src/README.md`](src/README.md). | Anyone adding behaviour |
 | `src/codex-smoke/` | The one path that leaves the checker's own process: it runs the real Codex CLI against the endpoint in a throwaway `CODEX_HOME`, and reports only that directory's basename. | Changes to the smoke path or the probe |
-| `src/gateway/` | The local protocol gateway: path-protocol detection, Messages ↔ Responses request/response/SSE translation, per-model routing and the loopback server. | Changing the gateway's protocol mapping |
+| `src/gateway/` | The local protocol gateway: path-protocol detection, Messages ↔ Responses ↔ Chat Completions request/response/SSE translation, per-model routing and the loopback server. | Changing the gateway's protocol mapping |
 | `src/mock/` | The bundled fake endpoint and the transforms that turn a passing trace into a failing one (`fail-no-tools`, `fail-bad-stream`, …). It is started in-process by a run and by the tests. | Adding a failure shape |
 | `src/report/` | The four renderers (terminal, JSON, Markdown, HTML) and the shared coverage/redaction helpers they agree through. | Adding or changing a report field |
 | `src/security/` | The guardrails: request limits and their clamps, the redaction layer, and the URL policy that classifies loopback / private / public hosts. | Touching limits, redaction or URL handling |

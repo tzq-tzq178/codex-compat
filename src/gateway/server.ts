@@ -5,6 +5,21 @@ import { anthropicErrorTypeForStatus, errorForEntryProtocol, responsesJsonToAnth
 import { AnthropicStreamTranslator } from './translate-stream.js';
 import { anthropicToResponsesRequest, TranslationError } from './translate-request.js';
 import {
+  chatJsonToAnthropicMessage,
+  chatJsonToResponses,
+  chatToResponsesRequest,
+  messagesToChatRequest,
+  responsesJsonToChatCompletion,
+  responsesToChatRequest,
+} from './translate-chat.js';
+import {
+  AnthropicFromChatStreamTranslator,
+  ChatFromResponsesStreamTranslator,
+  ChatStreamValidator,
+  ResponsesFromChatStreamTranslator,
+} from './translate-chat-stream.js';
+import {
+  ENTRY_CHAT,
   ENTRY_MESSAGES,
   ENTRY_RESPONSES,
   protocolErrorBody,
@@ -16,15 +31,21 @@ import {
 } from './types.js';
 
 /**
- * Local protocol gateway (0.5). Two exact entry paths:
- *   POST /v1/messages  -> Anthropic Messages protocol
- *   POST /v1/responses -> OpenAI Responses protocol
+ * Local protocol gateway (0.6). Three exact entry paths:
+ *   POST /v1/messages          -> Anthropic Messages protocol
+ *   POST /v1/responses         -> OpenAI Responses protocol
+ *   POST /v1/chat/completions  -> OpenAI Chat Completions protocol
  *
  * Supported upstream combinations:
  *   messages  entry -> messages  upstream (passthrough)
  *   messages  entry -> responses upstream (request/response/SSE translation)
+ *   messages  entry -> chat      upstream (request/response/SSE translation)
  *   responses entry -> responses upstream (passthrough + HTTP boundary)
+ *   responses entry -> chat      upstream (request/response/SSE translation)
+ *   chat      entry -> chat      upstream (passthrough, validating SSE)
+ *   chat      entry -> responses upstream (request/response/SSE translation)
  *   responses entry -> messages  upstream (rejected: unsupported)
+ *   chat      entry -> messages  upstream (rejected: unsupported)
  *
  * Each request has its own state (body, route, translator, AbortController);
  * nothing is shared across concurrent requests except the immutable options.
@@ -38,11 +59,64 @@ function isRecord(value: unknown): value is JsonObject {
 }
 
 export function upstreamEndpoint(upstreamUrl: string, protocol: EntryProtocol): string {
-  const target = protocol === ENTRY_MESSAGES ? '/v1/messages' : '/v1/responses';
+  const target = protocol === ENTRY_MESSAGES ? '/v1/messages' : protocol === ENTRY_CHAT ? '/v1/chat/completions' : '/v1/responses';
   const trimmed = upstreamUrl.replace(/\/+$/, '');
-  if (/\/v1\/(messages|responses)$/.test(trimmed)) return trimmed.replace(/\/v1\/(messages|responses)$/, target);
+  const suffixPattern = /\/v1\/(messages|responses|chat\/completions)$/;
+  if (suffixPattern.test(trimmed)) return trimmed.replace(suffixPattern, target);
   if (/\/v1$/.test(trimmed)) return `${trimmed}${target.slice(3)}`;
   return `${trimmed}${target}`;
+}
+
+interface StreamTranslator {
+  push(chunk: Uint8Array): string;
+  end(): string;
+  abort(message?: string): string;
+  readonly isFinished: boolean;
+  readonly isFailed: boolean;
+}
+
+/** Pick the translator for an entry/upstream protocol pair, or null for byte pass-through. */
+function streamTranslatorFor(
+  entryProtocol: EntryProtocol,
+  upstreamProtocol: EntryProtocol,
+  requestedModel: string,
+): StreamTranslator | null {
+  if (entryProtocol === ENTRY_MESSAGES && upstreamProtocol === ENTRY_RESPONSES) {
+    return new AnthropicStreamTranslator({ model: requestedModel });
+  }
+  if (entryProtocol === ENTRY_MESSAGES && upstreamProtocol === ENTRY_CHAT) {
+    return new AnthropicFromChatStreamTranslator({ model: requestedModel });
+  }
+  if (entryProtocol === ENTRY_CHAT && upstreamProtocol === ENTRY_RESPONSES) {
+    return new ChatFromResponsesStreamTranslator({ model: requestedModel });
+  }
+  if (entryProtocol === ENTRY_RESPONSES && upstreamProtocol === ENTRY_CHAT) {
+    return new ResponsesFromChatStreamTranslator({ model: requestedModel });
+  }
+  if (entryProtocol === ENTRY_CHAT && upstreamProtocol === ENTRY_CHAT) {
+    return new ChatStreamValidator({ model: requestedModel });
+  }
+  return null;
+}
+
+/** Pick the JSON translator for an entry/upstream protocol pair, or null for byte pass-through. */
+function jsonTranslatorFor(
+  entryProtocol: EntryProtocol,
+  upstreamProtocol: EntryProtocol,
+): ((payload: JsonObject, requestedModel: string) => JsonObject) | null {
+  if (entryProtocol === ENTRY_MESSAGES && upstreamProtocol === ENTRY_RESPONSES) {
+    return (payload, requestedModel) => responsesJsonToAnthropicMessage(payload, requestedModel);
+  }
+  if (entryProtocol === ENTRY_MESSAGES && upstreamProtocol === ENTRY_CHAT) {
+    return (payload, requestedModel) => chatJsonToAnthropicMessage(payload, requestedModel);
+  }
+  if (entryProtocol === ENTRY_CHAT && upstreamProtocol === ENTRY_RESPONSES) {
+    return (payload, requestedModel) => responsesJsonToChatCompletion(payload, requestedModel);
+  }
+  if (entryProtocol === ENTRY_RESPONSES && upstreamProtocol === ENTRY_CHAT) {
+    return (payload, requestedModel) => chatJsonToResponses(payload, requestedModel);
+  }
+  return null;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -204,7 +278,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     const entryProtocol = detection.protocol;
     const body = detection.body;
     const stream = body['stream'] === true;
-    const entryLabel = entryProtocol === ENTRY_MESSAGES ? 'messages' : 'responses';
+    const entryLabel = entryProtocol === ENTRY_MESSAGES ? 'messages' : entryProtocol === ENTRY_CHAT ? 'chat' : 'responses';
 
     const resolved = resolveModel(body, options);
     if ('error' in resolved) {
@@ -215,9 +289,13 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     }
     const { requestedModel, route } = resolved;
 
-    if (entryProtocol === ENTRY_RESPONSES && route.protocol === ENTRY_MESSAGES) {
+    if (
+      (entryProtocol === ENTRY_RESPONSES || entryProtocol === ENTRY_CHAT) &&
+      route.protocol === ENTRY_MESSAGES
+    ) {
       const status = 400;
-      const message = 'unsupported protocol combination: OpenAI Responses entry with an Anthropic Messages upstream is not supported';
+      const entryName = entryProtocol === ENTRY_CHAT ? 'OpenAI Chat Completions' : 'OpenAI Responses';
+      const message = `unsupported protocol combination: ${entryName} entry with an Anthropic Messages upstream is not supported`;
       sendJson(res, status, entryErrorBody(entryProtocol, 'invalid_request_error', message));
       logLine('messages', requestedModel, status, entryLabel);
       return;
@@ -227,9 +305,18 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     try {
       if (entryProtocol === ENTRY_MESSAGES && route.protocol === ENTRY_MESSAGES) {
         upstreamBody = { ...body, model: route.upstreamModel };
+      } else if (entryProtocol === ENTRY_CHAT && route.protocol === ENTRY_CHAT) {
+        upstreamBody = { ...body, model: route.upstreamModel };
       } else if (entryProtocol === ENTRY_MESSAGES && route.protocol === ENTRY_RESPONSES) {
         const translated = anthropicToResponsesRequest(body, route.upstreamModel);
         upstreamBody = enforceHttpBoundary(translated).body as JsonObject;
+      } else if (entryProtocol === ENTRY_MESSAGES && route.protocol === ENTRY_CHAT) {
+        upstreamBody = messagesToChatRequest(body, route.upstreamModel);
+      } else if (entryProtocol === ENTRY_CHAT && route.protocol === ENTRY_RESPONSES) {
+        const translated = chatToResponsesRequest(body, route.upstreamModel);
+        upstreamBody = enforceHttpBoundary(translated).body as JsonObject;
+      } else if (entryProtocol === ENTRY_RESPONSES && route.protocol === ENTRY_CHAT) {
+        upstreamBody = responsesToChatRequest(body, route.upstreamModel);
       } else {
         const bounded = enforceHttpBoundary({ ...body, model: route.upstreamModel }).body;
         upstreamBody = bounded as JsonObject;
@@ -301,7 +388,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       } else {
         const rawText = await upstreamResponse.text();
         if (res.destroyed) return;
-        if (entryProtocol === ENTRY_MESSAGES && route.protocol === ENTRY_RESPONSES) {
+        const jsonTranslator = jsonTranslatorFor(entryProtocol, route.protocol as EntryProtocol);
+        if (jsonTranslator !== null) {
           let parsed: unknown;
           try {
             parsed = JSON.parse(rawText);
@@ -315,7 +403,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
             logLine(route.protocol, requestedModel, 502, entryLabel);
             return;
           }
-          const message = responsesJsonToAnthropicMessage(parsed, requestedModel);
+          const message = jsonTranslator(parsed, requestedModel);
           sendJson(res, 200, message);
           logLine(route.protocol, requestedModel, 200, entryLabel);
         } else {
@@ -360,18 +448,17 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     }
     const body = upstreamResponse.body;
     if (body === null) {
-      if (entryProtocol === ENTRY_MESSAGES && (upstreamProtocol as EntryProtocol) === ENTRY_RESPONSES) {
-        const translator = new AnthropicStreamTranslator({ model: requestedModel });
+      const translator = streamTranslatorFor(entryProtocol, upstreamProtocol as EntryProtocol, requestedModel);
+      if (translator !== null) {
         const tail = translator.end();
-        await writeChunk(res, tail);
+        if (tail.length > 0) await writeChunk(res, tail);
         if (!translator.isFinished && !translator.isFailed) await writeChunk(res, translator.abort());
       }
       res.end();
       return;
     }
     const reader = body.getReader();
-    const translate = entryProtocol === ENTRY_MESSAGES && (upstreamProtocol as EntryProtocol) === ENTRY_RESPONSES;
-    const translator = translate ? new AnthropicStreamTranslator({ model: requestedModel }) : null;
+    const translator = streamTranslatorFor(entryProtocol, upstreamProtocol as EntryProtocol, requestedModel);
     let aborted = false;
     signal.addEventListener('abort', () => {
       aborted = true;

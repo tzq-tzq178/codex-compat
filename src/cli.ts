@@ -1286,8 +1286,8 @@ function parseGatewayRoute(value: unknown): GatewayRoute | string {
   const upstreamModel = value['upstreamModel'];
   if (typeof model !== 'string' || model.length === 0) return 'route.model must be a non-empty string';
   if (typeof upstreamUrl !== 'string' || upstreamUrl.length === 0) return `route ${model}: upstreamUrl must be a non-empty string`;
-  if (protocol !== 'anthropic-messages' && protocol !== 'openai-responses') {
-    return `route ${model}: protocol must be "anthropic-messages" or "openai-responses"`;
+  if (protocol !== 'anthropic-messages' && protocol !== 'openai-responses' && protocol !== 'openai-chat-completions') {
+    return `route ${model}: protocol must be "anthropic-messages", "openai-responses" or "openai-chat-completions"`;
   }
   if (typeof upstreamModel !== 'string' || upstreamModel.length === 0) return `route ${model}: upstreamModel must be a non-empty string`;
   const keyEnv = value['keyEnv'];
@@ -1336,8 +1336,12 @@ function buildGatewayRoutesFromFlags(options: GatewayCliOptions): GatewayRoute[]
   if (options.upstreamUrl === undefined || options.upstreamUrl.length === 0) {
     return 'gateway needs a route: pass --routes <file|json> or --upstream-url with --model';
   }
-  if (options.upstreamProtocol !== 'anthropic-messages' && options.upstreamProtocol !== 'openai-responses') {
-    return '--upstream-protocol must be "anthropic-messages" or "openai-responses"';
+  if (
+    options.upstreamProtocol !== 'anthropic-messages' &&
+    options.upstreamProtocol !== 'openai-responses' &&
+    options.upstreamProtocol !== 'openai-chat-completions'
+  ) {
+    return '--upstream-protocol must be "anthropic-messages", "openai-responses" or "openai-chat-completions"';
   }
   const models = (options.model ?? []).flatMap((m) => m.split(',')).map((m) => m.trim()).filter((m) => m.length > 0);
   if (models.length === 0) return 'gateway needs at least one --model';
@@ -1559,12 +1563,12 @@ Examples:
   program
     .command('gateway')
     .description(
-      'local protocol gateway on 127.0.0.1: /v1/messages (Anthropic Messages) and /v1/responses (OpenAI Responses), routed per model to an upstream',
+      'local protocol gateway on 127.0.0.1: /v1/messages (Anthropic Messages), /v1/responses (OpenAI Responses) and /v1/chat/completions (OpenAI Chat Completions), routed per model to an upstream',
     )
     .option('--port <port>', `port to bind (default ${GATEWAY_DEFAULT_PORT}); 0 picks a free port`)
     .option('--routes <file|json>', 'gateway routes as a JSON array or a JSON file: [{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]')
     .option('--upstream-url <url>', 'upstream base URL (flag mode for one shared upstream)')
-    .option('--upstream-protocol <protocol>', 'upstream protocol: anthropic-messages | openai-responses (flag mode)')
+    .option('--upstream-protocol <protocol>', 'upstream protocol: anthropic-messages | openai-responses | openai-chat-completions (flag mode)')
     .option('--model <model>', 'inbound model to accept, comma-separated or repeated (flag mode)', collectOption, [])
     .option('--upstream-model <name>', 'model name sent upstream (flag mode; default: the inbound model)')
     .option('--alias <alias=model>', 'map an inbound alias to a configured route model', collectOption, [])

@@ -1,26 +1,33 @@
-import { ENTRY_MESSAGES, ENTRY_RESPONSES, type DetectedRoute, type EntryProtocol } from './types.js';
+import { ENTRY_CHAT, ENTRY_MESSAGES, ENTRY_RESPONSES, ENTRY_PATHS, type DetectedRoute, type EntryProtocol } from './types.js';
 
 /**
- * Frozen protocol detection (docs/acceptance-0.5.md §Protocol detection).
+ * Protocol detection (docs/acceptance-0.5.md and docs/acceptance-0.6.md).
  *
  * Precedence, highest first:
- *   1. exact pathname `/v1/messages`  -> anthropic-messages
- *   2. exact pathname `/v1/responses` -> openai-responses
- *   3. anything else                  -> not-found (404)
+ *   1. exact pathname `/v1/messages`          -> anthropic-messages
+ *   2. exact pathname `/v1/responses`         -> openai-responses
+ *   3. exact pathname `/v1/chat/completions`  -> openai-chat-completions
+ *   4. anything else                          -> not-found (404)
  *
- * The body never re-routes a request. A body that carries the other protocol's
+ * The body never re-routes a request. A body that carries another protocol's
  * exclusive markers is a conflict and is rejected in the path protocol's error
- * format (P03). Query strings are ignored; a trailing slash is tolerated.
+ * format. Query strings are ignored; a trailing slash is tolerated.
  */
 export function detectRoute(method: string, pathname: string): DetectedRoute {
   const path = normalizePath(pathname);
   const protocol: EntryProtocol | null =
-    path === '/v1/messages' ? ENTRY_MESSAGES : path === '/v1/responses' ? ENTRY_RESPONSES : null;
+    path === ENTRY_PATHS[ENTRY_MESSAGES]
+      ? ENTRY_MESSAGES
+      : path === ENTRY_PATHS[ENTRY_RESPONSES]
+        ? ENTRY_RESPONSES
+        : path === ENTRY_PATHS[ENTRY_CHAT]
+          ? ENTRY_CHAT
+          : null;
   if (protocol === null) return { kind: 'not-found' };
   if (method.toUpperCase() !== 'POST') {
     return { kind: 'method-not-allowed', protocol, allow: 'POST' };
   }
-  return { kind: 'route', protocol, path: path as '/v1/messages' | '/v1/responses' };
+  return { kind: 'route', protocol, path: path as '/v1/messages' | '/v1/responses' | '/v1/chat/completions' };
 }
 
 export function normalizePath(pathname: string): string {
@@ -54,6 +61,22 @@ export function looksLikeMessagesBody(body: unknown): boolean {
     body['max_tokens'] !== undefined
   );
 }
+
+/**
+ * True when the body carries top-level markers that belong to a Responses or
+ * Messages request but never to a Chat Completions request. `max_tokens` and
+ * `messages` are shared with Chat Completions and are not markers here.
+ */
+export function looksLikeChatConflictBody(body: unknown): boolean {
+  if (!isRecord(body)) return false;
+  return (
+    looksLikeResponsesBody(body) ||
+    typeof body['system'] === 'string' ||
+    Array.isArray(body['system'])
+  );
+}
+
+const CHAT_ROLES = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
 
 export interface DetectionError {
   ok: false;
@@ -130,6 +153,68 @@ export function detectAndValidate(method: string, pathname: string, rawBody: str
       if (typeof content !== 'string' && !Array.isArray(content)) {
         return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.content: must be a string or an array of blocks` };
       }
+    }
+    return { ok: true, protocol: route.protocol, body: parsed };
+  }
+
+  if (route.protocol === ENTRY_CHAT) {
+    if (looksLikeChatConflictBody(parsed)) {
+      return {
+        ok: false,
+        status: 400,
+        protocol: route.protocol,
+        type: 'invalid_request_error',
+        message: 'protocol conflict: /v1/chat/completions received an OpenAI Responses- or Anthropic Messages-shaped body (input / instructions / previous_response_id / system)',
+      };
+    }
+    const messages = parsed['messages'];
+    if (!Array.isArray(messages)) {
+      return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: 'messages: field is required and must be an array' };
+    }
+    if (messages.length === 0) {
+      return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: 'messages: at least one message is required' };
+    }
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
+      if (!isRecord(message) || typeof message['role'] !== 'string' || !CHAT_ROLES.has(message['role'])) {
+        return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}: role must be "system", "developer", "user", "assistant" or "tool"` };
+      }
+      const content = message['content'];
+      const hasToolCalls = Array.isArray(message['tool_calls']);
+      if (content !== undefined && content !== null && typeof content !== 'string' && !Array.isArray(content)) {
+        return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.content: must be a string or an array of parts` };
+      }
+      if (content === undefined && !(message['role'] === 'assistant' && hasToolCalls)) {
+        return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.content: is required` };
+      }
+      if (message['role'] === 'tool' && (typeof message['tool_call_id'] !== 'string' || message['tool_call_id'].length === 0)) {
+        return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_call_id: is required for a tool message` };
+      }
+      const toolCalls = message['tool_calls'];
+      if (toolCalls !== undefined) {
+        if (!Array.isArray(toolCalls)) {
+          return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls: must be an array` };
+        }
+        for (let j = 0; j < toolCalls.length; j += 1) {
+          const call = toolCalls[j];
+          const fn = isRecord(call) ? call['function'] : undefined;
+          if (!isRecord(call) || typeof call['id'] !== 'string' || !isRecord(fn) || typeof fn['name'] !== 'string') {
+            return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls.${j}: id, function.name and function.arguments are required` };
+          }
+          if (typeof fn['arguments'] !== 'string') {
+            return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls.${j}.function.arguments: must be a string` };
+          }
+        }
+      }
+    }
+    if (parsed['model'] !== undefined && typeof parsed['model'] !== 'string') {
+      return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: 'model: must be a string' };
+    }
+    if (parsed['stream'] !== undefined && typeof parsed['stream'] !== 'boolean') {
+      return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: 'stream: must be a boolean' };
+    }
+    if (parsed['tools'] !== undefined && !Array.isArray(parsed['tools'])) {
+      return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: 'tools: must be an array' };
     }
     return { ok: true, protocol: route.protocol, body: parsed };
   }

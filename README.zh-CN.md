@@ -32,7 +32,7 @@ npm ci && npm run build && node dist/cli.js check --mock pass
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
 npx codex-compat-cli@0.5.0 gui
 
-# 给 Anthropic Messages 与 OpenAI Responses 客户端用的本地协议网关（只绑定回环）：
+# 给 Anthropic Messages、OpenAI Responses 与 OpenAI Chat Completions 客户端用的本地协议网关（只绑定回环）：
 npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses --model gpt-5-codex
 ```
@@ -48,8 +48,10 @@ npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
 
 **0.5.0** 起同一个二进制还能起一个本地协议网关（`gateway`）：一个回环服务同时接收 Anthropic Messages（`POST /v1/messages`）与
 OpenAI Responses（`POST /v1/responses`），按模型把请求路由到你指定的上游，在 Messages ↔ Responses 之间翻译（文本、工具调用、SSE），
-好让 Claude Code 客户端能接到只讲 Responses 的网关上。详见下文[本地协议网关：`gateway`](#本地协议网关gateway)，验收记录见
-[docs/acceptance-0.5.md](docs/acceptance-0.5.md)。
+好让 Claude Code 客户端能接到只讲 Responses 的网关上。**0.6.0** 里程碑（尚未发布）再增加 OpenAI Chat Completions 入口
+（`POST /v1/chat/completions`），以及 Chat Completions ↔ Responses、Messages ↔ Chat Completions 的翻译，包括非流式与流式的工具调用循环。
+详见下文[本地协议网关：`gateway`](#本地协议网关gateway)，验收记录见
+[docs/acceptance-0.5.md](docs/acceptance-0.5.md) 与 [docs/acceptance-0.6.md](docs/acceptance-0.6.md)。
 
 你在页面里填的 Key 只作为环境变量交给这次运行、从不作为参数：它不会写进日志、报告或运行快照，也只会发往你填的那个地址。
 
@@ -281,17 +283,23 @@ codex-compat doctor --config ./config.toml     # 指定任意文件
 
 ## 本地协议网关：`gateway`
 
-`gateway`（**0.5.0** 新增）是一个只绑定回环的小型 HTTP 服务，同时讲本工具知道的两种协议，并按模型把每个请求路由到你指定的上游。
-它的用途是把 Claude Code 客户端接到只讲 OpenAI Responses 的网关上——协议翻译就在这台机器上完成。
+`gateway`（**0.5.0** 新增；下面的 Chat Completions 入口属于 **0.6.0** 里程碑，尚未发布）是一个只绑定回环的小型 HTTP 服务，
+同时讲本工具知道的三种协议，并按模型把每个请求路由到你指定的上游。它的用途是把现有客户端接到讲另一种协议的网关上——
+协议翻译就在这台机器上完成。
 
 - `POST /v1/messages` —— Anthropic Messages
 - `POST /v1/responses` —— OpenAI Responses
+- `POST /v1/chat/completions` —— OpenAI Chat Completions
 
 路径决定入口协议；请求体不会把请求改道（协议冲突的请求体会按该路径自己的错误格式被拒绝）。支持的组合：Messages → Messages（透传，只替换模型）、
-Messages → Responses（请求、响应与 SSE 翻译）、Responses → Responses（透传并走 HTTP 边界）。Responses → Messages 以 `400` 与
-`unsupported protocol combination` 拒绝。翻译对应关系：`system` → `instructions`、文本与工具块 ↔ input items、`tool_use` ↔
-`function_call`、`tool_result` ↔ `function_call_output`、`tools` / `tool_choice`、`max_tokens` → `max_output_tokens`、
-`stop_reason` 与 usage；流式 `input_json_delta` 分片会被重组成工具参数。
+Messages → Responses 与 Messages → Chat Completions（请求、响应与 SSE 翻译）、Responses → Responses（透传并走 HTTP 边界）、
+Responses → Chat Completions（翻译）、Chat Completions → Chat Completions（透传，只替换模型）、Chat Completions → Responses（翻译）。
+Responses → Messages 与 Chat Completions → Messages 以 `400` 与 `unsupported protocol combination` 拒绝。翻译对应关系：
+`system` → `instructions`、文本与工具块 ↔ input items、`tool_use` ↔ `function_call`、`tool_result` ↔ `function_call_output`、
+`tools` / `tool_choice`、`max_tokens` → `max_output_tokens`、`stop_reason` 与 usage；流式 `input_json_delta` 分片会被重组成工具参数。
+在 Chat Completions 入口上，工具循环由客户端自己维持：下一轮请求带上 assistant 的 `tool_calls` 消息，以及每条工具结果对应的
+`role: "tool"` 消息；流式 `delta.tool_calls` 分片会按 `index` 依到达顺序转发，供客户端拼接参数。`--upstream-protocol` 与路由文件的
+`protocol` 都接受 `openai-chat-completions`。
 
 ```bash
 # 单个共享上游（flag 模式）；回环上游不需要 allow 开关
@@ -309,9 +317,12 @@ npx codex-compat-cli@0.5.0 gateway --routes ./gateway-routes.json
 两者都没给时转发入站请求的密钥。密钥从不写日志。
 
 验收记录见 [docs/acceptance-0.5.md](docs/acceptance-0.5.md)：29 条冻结行（P01–P04、M01–M05、T01–T07、C01–C05、S01–S03、R01–R05）、
-协议检测优先级、SSE 生命周期矩阵，以及真实 Claude Code 2.1.357 的端到端运行与归档会话记录。它不是什么：不是密钥保管库，也不对任何托管厂商下结论——
-端到端运行走的是本地回环上游。已知限制：Messages → Responses 翻译会丢弃 `stop_sequences`、`metadata` 与 `thinking`；Responses 的
-`function_call` 参数若不是合法 JSON，在 Messages 侧变成空 input 对象；WebSocket 续接仍未实现；Responses → Messages 是明确拒绝而不是翻译。
+协议检测优先级、SSE 生命周期矩阵，以及真实 Claude Code 2.1.357 的端到端运行与归档会话记录；以及
+[docs/acceptance-0.6.md](docs/acceptance-0.6.md)：Chat Completions 入口的非流式与流式工具循环证据、路由矩阵和交付约定（工具循环在客户端）。
+它不是密钥保管库，也不对任何托管厂商下结论——端到端运行走的是本地回环上游。已知限制：Messages → Responses 翻译会丢弃
+`stop_sequences`、`metadata` 与 `thinking`；Responses 的 `function_call` 参数若不是合法 JSON，在 Messages 侧变成空 input 对象；
+WebSocket 续接仍未实现；Responses → Messages 与 Chat Completions → Messages 都是明确拒绝而不是翻译；Chat Completions 的工具循环
+在客户端进行——网关转发 assistant 的 `tool_calls` 消息、每条 `role: "tool"` 结果和流式参数分片，自己不执行任何工具。
 
 ## 安全姿态
 
@@ -423,12 +434,12 @@ node dist/cli.js check \
 codex-compat/
 ├── src/            工具本体 —— CLI、请求执行、校验器、四种报告渲染
 │   ├── codex-smoke/    在一次性 CODEX_HOME 里驱动真实 Codex CLI 会话
-│   ├── gateway/        本地协议网关（Messages ↔ Responses）
+│   ├── gateway/        本地协议网关（Messages ↔ Responses ↔ Chat Completions）
 │   ├── mock/           内置假端点，以及它能施加的各种故障变形
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（79 个文件、882 个用例）
+├── tests/          vitest 全量测试（80 个文件、902 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本
@@ -440,7 +451,7 @@ codex-compat/
 | --- | --- | --- |
 | `src/` | 工具本体：每个模块一个职责 —— 参数解析、请求执行与计时、SSE 解析、校验器、报告。逐模块说明见 [`src/README.md`](src/README.md)。 | 加行为的人 |
 | `src/codex-smoke/` | 唯一离开校验器自身进程的路径：在一次性 `CODEX_HOME` 里用真实 Codex CLI 打这个端点，报告里只出现该临时目录的目录名。 | 改冒烟路径或探测逻辑 |
-| `src/gateway/` | 本地协议网关：按路径的协议检测、Messages ↔ Responses 请求/响应/SSE 翻译、按模型路由与回环服务。 | 改网关的协议映射时 |
+| `src/gateway/` | 本地协议网关：按路径的协议检测、Messages ↔ Responses ↔ Chat Completions 请求/响应/SSE 翻译、按模型路由与回环服务。 | 改网关的协议映射时 |
 | `src/mock/` | 内置假端点，以及把一个通过的报文变成失败的变形（`fail-no-tools`、`fail-bad-stream` 等）。运行和测试都就地启动它。 | 需要新的失败形态时 |
 | `src/report/` | 四种渲染（终端、JSON、Markdown、HTML）与它们共用的覆盖率／脱敏辅助函数。 | 报告要加字段时 |
 | `src/security/` | 护栏：请求限额及取值钳制、脱敏层、把主机分成 loopback／私有／公网的 URL 策略。 | 动限额、脱敏或 URL 处理时 |

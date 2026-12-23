@@ -1,13 +1,25 @@
 /**
- * Shared vocabulary for the 0.5 protocol gateway: two entry protocols
- * (Anthropic Messages and OpenAI Responses), one upstream route per model, and
- * the frozen detection result shapes.
+ * Shared vocabulary for the protocol gateway: three entry protocols
+ * (Anthropic Messages, OpenAI Responses and OpenAI Chat Completions), one
+ * upstream route per model, and the frozen detection result shapes.
  */
 
-export type EntryProtocol = 'anthropic-messages' | 'openai-responses';
+export type EntryProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat-completions';
 
 export const ENTRY_MESSAGES: EntryProtocol = 'anthropic-messages';
 export const ENTRY_RESPONSES: EntryProtocol = 'openai-responses';
+export const ENTRY_CHAT: EntryProtocol = 'openai-chat-completions';
+
+/** Exact entry path for each protocol (frozen, see docs/acceptance-0.6.md). */
+export const ENTRY_PATHS: Record<EntryProtocol, string> = {
+  [ENTRY_MESSAGES]: '/v1/messages',
+  [ENTRY_RESPONSES]: '/v1/responses',
+  [ENTRY_CHAT]: '/v1/chat/completions',
+};
+
+export function isEntryProtocol(value: unknown): value is EntryProtocol {
+  return value === ENTRY_MESSAGES || value === ENTRY_RESPONSES || value === ENTRY_CHAT;
+}
 
 /** One model route: inbound model name -> upstream protocol, URL and model. */
 export interface GatewayRoute {
@@ -69,7 +81,7 @@ export interface ResponsesErrorEnvelope {
  * other protocol is rejected as a conflict in the path protocol's error format.
  */
 export type DetectedRoute =
-  | { kind: 'route'; protocol: EntryProtocol; path: '/v1/messages' | '/v1/responses' }
+  | { kind: 'route'; protocol: EntryProtocol; path: '/v1/messages' | '/v1/responses' | '/v1/chat/completions' }
   | { kind: 'not-found' }
   | { kind: 'method-not-allowed'; protocol: EntryProtocol; allow: string };
 

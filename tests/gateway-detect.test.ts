@@ -116,7 +116,8 @@ describe('P03 protocol conflict and precedence', () => {
   it('only exact entry paths are recognised', () => {
     expect(detectRoute('POST', '/v1/messages/extra')).toEqual({ kind: 'not-found' });
     expect(detectRoute('POST', '/v1/messagesx')).toEqual({ kind: 'not-found' });
-    expect(detectRoute('POST', '/v1/chat/completions')).toEqual({ kind: 'not-found' });
+    expect(detectRoute('POST', '/v1/chat/completions/extra')).toEqual({ kind: 'not-found' });
+    expect(detectRoute('POST', '/v1/chat/completions')).toEqual({ kind: 'route', protocol: 'openai-chat-completions', path: '/v1/chat/completions' });
     expect(detectRoute('POST', '/')).toEqual({ kind: 'not-found' });
   });
 
