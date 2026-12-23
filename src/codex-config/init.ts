@@ -13,6 +13,7 @@
  *    module refuses any address that carries a user name or password, because those would be
  *    written to disk as part of `base_url`.
  */
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -86,6 +87,30 @@ export interface CodexInitError {
 }
 
 export type CodexInitPreview = CodexInitPlan | CodexInitError;
+
+/**
+ * A semantic fingerprint of a plan: everything that decides what would be written and to where.
+ *
+ * Display-only fields (diff, adds/removes, warnings) are derived from these inputs, and a preview
+ * carries no generation timestamp or random id, so a plan rebuilt from unchanged state has the
+ * same fingerprint. Two previews of the same file and input therefore compare equal even though
+ * they are different objects; any change that alters the write decision compares unequal.
+ */
+export function fingerprintCodexInitPlan(plan: CodexInitPlan): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        targetPath: plan.targetPath,
+        existing: plan.existing,
+        newContent: plan.newContent,
+        baseUrl: plan.baseUrl,
+        model: plan.model,
+        envKey: plan.envKey,
+        changed: plan.changed,
+      }),
+    )
+    .digest('hex');
+}
 
 /** Split on top-level dots and strip TOML quotes from each part, so `a."b"` equals `a.b`. */
 function normalizeDotted(raw: string): string {
@@ -364,10 +389,13 @@ function uniqueBackupPath(targetPath: string, stamp: string): string {
 
 /**
  * Apply a plan. Re-reads the target first and refuses when the file no longer matches what the
- * preview was computed from, so a concurrent edit is never silently overwritten. An existing file
- * is copied to `<file>.bak-<stamp>` before the new content replaces it atomically.
+ * preview was computed from, so a concurrent edit is never silently overwritten. The file is read
+ * again after the temporary copy is written, right before the atomic rename: the backup and the
+ * replacement only happen once that second check passes, so a stale refusal leaves no backup, no
+ * temp file and no modified target behind.
  */
 export function applyCodexInit(plan: CodexInitPlan, now: Date = new Date()): AppliedCodexInit | FailedCodexInit {
+  const staleError = '配置文件在预览之后被别的程序修改了：为免覆盖别人的改动，这次没有写入。请重新生成预览再确认。';
   let current: string | null;
   try {
     current = existsSync(plan.targetPath) ? readFileSync(plan.targetPath, 'utf8') : null;
@@ -375,11 +403,7 @@ export function applyCodexInit(plan: CodexInitPlan, now: Date = new Date()): App
     return { ok: false, error: `读不了配置文件：${error instanceof Error ? error.message : String(error)}` };
   }
   if (current !== plan.existing) {
-    return {
-      ok: false,
-      stale: true,
-      error: '配置文件在预览之后被别的程序修改了：为免覆盖别人的改动，这次没有写入。请重新生成预览再确认。',
-    };
+    return { ok: false, stale: true, error: staleError };
   }
   if (!plan.changed) {
     return {
@@ -394,32 +418,44 @@ export function applyCodexInit(plan: CodexInitPlan, now: Date = new Date()): App
       removes: 0,
     };
   }
+  let temp: string | null = null;
+  let backupPath: string | null = null;
   try {
     mkdirSync(dirname(plan.targetPath), { recursive: true });
-    let backupPath: string | null = null;
-    if (current !== null) {
-      backupPath = uniqueBackupPath(plan.targetPath, stampOf(now));
-      writeFileSync(backupPath, current, 'utf8');
-    }
-    const temp = `${plan.targetPath}.codex-compat-${process.pid}.tmp`;
+    temp = `${plan.targetPath}.codex-compat-${process.pid}.tmp`;
     writeFileSync(temp, plan.newContent, 'utf8');
-    if (current !== null) {
-      try {
-        chmodSync(temp, statSync(plan.targetPath).mode);
-      } catch {
-        // Mode preservation is best-effort (no-op on some platforms); content is what matters.
-      }
-    }
+    let latest: string | null;
     try {
-      renameSync(temp, plan.targetPath);
+      latest = existsSync(plan.targetPath) ? readFileSync(plan.targetPath, 'utf8') : null;
     } catch (error) {
       try {
         unlinkSync(temp);
       } catch {
         // The temp file may already be gone.
       }
-      throw error;
+      temp = null;
+      return { ok: false, error: `读不了配置文件：${error instanceof Error ? error.message : String(error)}` };
     }
+    if (latest !== plan.existing) {
+      try {
+        unlinkSync(temp);
+      } catch {
+        // The temp file may already be gone.
+      }
+      temp = null;
+      return { ok: false, stale: true, error: staleError };
+    }
+    if (latest !== null) {
+      backupPath = uniqueBackupPath(plan.targetPath, stampOf(now));
+      writeFileSync(backupPath, latest, 'utf8');
+      try {
+        chmodSync(temp, statSync(plan.targetPath).mode);
+      } catch {
+        // Mode preservation is best-effort (no-op on some platforms); content is what matters.
+      }
+    }
+    renameSync(temp, plan.targetPath);
+    temp = null;
     return {
       ok: true,
       targetPath: plan.targetPath,
@@ -432,6 +468,20 @@ export function applyCodexInit(plan: CodexInitPlan, now: Date = new Date()): App
       removes: plan.removes,
     };
   } catch (error) {
+    if (temp !== null) {
+      try {
+        unlinkSync(temp);
+      } catch {
+        // The temp file may already be gone.
+      }
+    }
+    if (backupPath !== null) {
+      try {
+        unlinkSync(backupPath);
+      } catch {
+        // A failed cleanup of the just-created backup must not hide the write error.
+      }
+    }
     return { ok: false, error: `写入配置文件失败：${error instanceof Error ? error.message : String(error)}` };
   }
 }

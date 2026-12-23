@@ -651,7 +651,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (73 files, 801 tests)
+├── tests/          the vitest suite (74 files, 818 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

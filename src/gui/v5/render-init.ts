@@ -22,6 +22,8 @@ export interface V5InitOptions {
   runId: string;
   targetDisplay: string;
   plan: CodexInitPlan | CodexInitError;
+  /** The preview this form confirms; POST /apply refuses without it. */
+  planToken?: string | null;
   applied: V5InitApplied | null;
   stale: boolean;
   verify: CodexVerifyResult | null;
@@ -79,6 +81,7 @@ export function renderV5InitPage(options: V5InitOptions): string {
         : `<ul class="plain">${plan.warnings.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
     const applyForm = plan.changed && options.applied === null && !options.stale
       ? `<form method="post" action="/init/${esc(options.runId)}/apply" class="init-apply">
+          <input type="hidden" name="planToken" id="planToken" value="${esc(options.planToken ?? '')}">
           <p class="note">写入前会把原文件备份成同目录下的 .bak-时间 文件；只替换 model、model_provider 和 [model_providers.codex-compat] 这一段，其它内容原样保留。</p>
           <button type="submit" class="primary" id="applyInit">写入 Codex 配置</button>
         </form>`

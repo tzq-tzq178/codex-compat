@@ -544,8 +544,15 @@ describe('§0.4 routes: history and init as a browser sees them', { timeout: 120
   });
 
   it('POST /init/runA/apply writes the config, keeps no key, and reveals the verify panel', async () => {
+    const preview = await (await fetch(`${base}/init/runA`)).text();
+    const token = /name="planToken"[^>]*value="([^"]+)"/.exec(preview)?.[1] ?? '';
+    expect(token).not.toBe('');
     const page = await (
-      await fetch(`${base}/init/runA/apply`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '' })
+      await fetch(`${base}/init/runA/apply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `planToken=${encodeURIComponent(token)}`,
+      })
     ).text();
     expect(page).toContain('id="initApplied"');
     expect(page).toContain('id="verifyPanel"');

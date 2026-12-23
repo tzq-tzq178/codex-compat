@@ -20,7 +20,7 @@
  * Prints `GUI_PORT=<n>` once listening so a caller (or a test) can find it.
  */
 import { spawn } from 'node:child_process';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
@@ -60,7 +60,7 @@ import {
 } from '../src/gui/v5/history.js';
 import { renderV5HistoryPage } from '../src/gui/v5/render-history.js';
 import { renderV5InitPage } from '../src/gui/v5/render-init.js';
-import { applyCodexInit, planCodexInit, resolveCodexConfigPath } from '../src/codex-config/init.js';
+import { applyCodexInit, fingerprintCodexInitPlan, planCodexInit, resolveCodexConfigPath } from '../src/codex-config/init.js';
 import { verifyCodexConfig } from '../src/codex-config/verify.js';
 
 /**
@@ -1332,6 +1332,65 @@ function v5ModelFor(runId) {
 }
 
 /**
+ * A preview token binds POST /apply to the exact plan the operator was shown. The payload carries
+ * the semantic fingerprint of that plan together with its route and target, signed with a
+ * per-process secret so a client cannot edit it. POST rebuilds the plan from current state and
+ * compares fingerprints: equal means the confirmed plan is still what would be written; unequal
+ * means something relevant changed and nothing is written.
+ */
+const INIT_PLAN_SECRET = randomBytes(32);
+const INIT_PLAN_TTL_MS = (() => {
+  const raw = Number(process.env.GUI_INIT_PLAN_TTL_MS ?? '');
+  return Number.isFinite(raw) && raw > 0 ? raw : 10 * 60 * 1000;
+})();
+
+function signInitPlanPayload(payload) {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = createHmac('sha256', INIT_PLAN_SECRET).update(body).digest('base64url');
+  return `${body}.${signature}`;
+}
+
+function readInitPlanToken(token) {
+  if (typeof token !== 'string' || token === '') return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0 || dot === token.length - 1 || token.indexOf('.', dot + 1) !== -1) return null;
+  const body = token.slice(0, dot);
+  const signature = token.slice(dot + 1);
+  const expected = createHmac('sha256', INIT_PLAN_SECRET).update(body).digest('base64url');
+  const given = Buffer.from(signature, 'utf8');
+  const want = Buffer.from(expected, 'utf8');
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null;
+    if (
+      payload.v !== 1 ||
+      typeof payload.runId !== 'string' ||
+      typeof payload.route !== 'string' ||
+      typeof payload.targetPath !== 'string' ||
+      typeof payload.plan !== 'string' ||
+      typeof payload.iat !== 'number'
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function issueInitPlanToken(runId, plan) {
+  return signInitPlanPayload({
+    v: 1,
+    runId,
+    route: `/init/${runId}/apply`,
+    targetPath: plan.targetPath,
+    plan: fingerprintCodexInitPlan(plan),
+    iat: Date.now(),
+  });
+}
+
+/**
  * Everything the init/verify routes need for one run. The address and model come from the live
  * in-memory config when there is one (a record on disk masks non-loopback hosts), so a real run
  * can be configured right after it finishes but a masked history record never can.
@@ -1368,11 +1427,13 @@ function renderInitView(runId, extra = {}) {
     return {
       ctxOk: false,
       planOk: false,
+      token: null,
       page: renderV5InitPage({
         css: CSS,
         runId,
         targetDisplay: resolveCodexConfigPath().display,
         plan: { ok: false, error: ctx.error },
+        planToken: null,
         applied: null,
         stale: false,
         verify: null,
@@ -1380,16 +1441,21 @@ function renderInitView(runId, extra = {}) {
       }),
     };
   }
+  // A token is a confirmation handle for one preview: only a changed plan gets a write button,
+  // so only a changed plan gets a token.
+  const token = ctx.plan.ok && ctx.plan.changed ? issueInitPlanToken(runId, ctx.plan) : null;
   return {
     ctxOk: true,
     ctx,
     planOk: ctx.plan.ok,
     plan: ctx.plan,
+    token,
     page: renderV5InitPage({
       css: CSS,
       runId,
       targetDisplay: ctx.target.display,
       plan: ctx.plan,
+      planToken: token,
       applied: extra.applied ?? null,
       stale: extra.stale === true,
       verify: extra.verify ?? null,
@@ -1656,25 +1722,77 @@ const server = createServer(async (request, response) => {
     const initApplyMatch = /^\/init\/([A-Za-z0-9_-]+)\/apply$/.exec(path);
     if (request.method === 'POST' && initApplyMatch) {
       const runId = initApplyMatch[1];
-      await readBody(request);
+      const body = new URLSearchParams(await readBody(request));
+      const wantsJson = String(request.headers.accept ?? '').includes('application/json');
+      const refuse = (status, code, message, view) => {
+        response.setHeader('x-codex-compat-error', code);
+        if (wantsJson) {
+          return send(response, status, 'application/json; charset=utf-8', JSON.stringify({ ok: false, code, message }, null, 2));
+        }
+        return send(response, status, 'text/html; charset=utf-8', view?.page ?? `${message}\n`);
+      };
+      // A confirmation must name the preview it confirms. Without that handle the server cannot
+      // tell which plan the operator saw, so it never rebuilds one and applies it on their behalf.
+      const token = body.get('planToken');
+      if (token === null || token.trim() === '') {
+        const view = renderInitView(runId, { error: '这次提交没有带预览标识：请重新预览并确认差异后再写入。' });
+        return refuse(view.ctxOk ? 400 : 404, view.ctxOk ? 'PLAN_TOKEN_MISSING' : 'NOT_FOUND', '缺少预览标识 planToken。', view);
+      }
+      const payload = readInitPlanToken(token.trim());
+      if (payload === null) {
+        const view = renderInitView(runId, { error: '预览标识无效或被改动过：请重新预览并确认差异后再写入。' });
+        return refuse(view.ctxOk ? 400 : 404, view.ctxOk ? 'PLAN_TOKEN_INVALID' : 'NOT_FOUND', '预览标识无效。', view);
+      }
+      const currentTarget = resolveCodexConfigPath();
+      if (payload.runId !== runId || payload.route !== `/init/${runId}/apply` || payload.targetPath !== currentTarget.path) {
+        const view = renderInitView(runId, { error: '这份预览标识属于另一次运行或另一个目标文件，不能在这次提交里使用。' });
+        return refuse(view.ctxOk ? 400 : 404, view.ctxOk ? 'PLAN_ROUTE_MISMATCH' : 'NOT_FOUND', '预览标识与这次提交不匹配。', view);
+      }
+      if (Date.now() - payload.iat > INIT_PLAN_TTL_MS) {
+        const view = renderInitView(runId, { error: '这份预览已经过期：请重新预览并确认差异后再写入。' });
+        return refuse(view.ctxOk ? 409 : 404, view.ctxOk ? 'PLAN_EXPIRED' : 'NOT_FOUND', '预览已过期。', view);
+      }
+      // Rebuild the plan from current state (P1). The confirmed plan (P0) is identified by the
+      // fingerprint inside the signed token; it is never rebuilt and compared against itself.
       const view = renderInitView(runId);
-      if (!view.ctxOk) return send(response, 404, 'text/html; charset=utf-8', view.page);
-      if (!view.planOk) return send(response, 400, 'text/html; charset=utf-8', view.page);
+      if (!view.ctxOk) return refuse(404, 'NOT_FOUND', '没有这次运行。', view);
+      if (!view.planOk) {
+        return refuse(409, 'STALE_PLAN', '当前状态已经无法生成配置计划。', renderInitView(runId, { stale: true }));
+      }
+      if (fingerprintCodexInitPlan(view.plan) !== payload.plan) {
+        const refreshed = renderInitView(runId, { stale: true });
+        return refuse(409, 'STALE_PLAN', '配置或运行在预览之后变了：这次没有写入。请重新预览再确认。', refreshed);
+      }
+      // P1 equals P0 on every field that decides the write, so applying P1 applies the confirmed
+      // plan. This handler runs check and apply without yielding; a second request for the same
+      // token resumes afterwards, rebuilds P1 against the new file and is refused as stale.
       const applied = applyCodexInit(view.plan);
       if (!applied.ok) {
-        // A file changed between the preview and the click: never overwrite silently — show a
-        // fresh preview and say why nothing was written.
-        const refreshed = renderInitView(runId, {
-          stale: applied.stale === true,
-          error: applied.stale === true ? null : applied.error,
-        });
-        return send(response, applied.stale === true ? 409 : 500, 'text/html; charset=utf-8', refreshed.page);
+        if (applied.stale === true) {
+          const refreshed = renderInitView(runId, { stale: true });
+          return refuse(409, 'STALE_PLAN', '配置文件在预览之后被别的程序修改了：这次没有写入。', refreshed);
+        }
+        const failed = renderInitView(runId, { error: applied.error });
+        return refuse(500, 'APPLY_FAILED', applied.error, failed);
+      }
+      if (wantsJson) {
+        return send(
+          response,
+          200,
+          'application/json; charset=utf-8',
+          JSON.stringify(
+            { ok: true, code: 'APPLIED', wrote: applied.wrote, backupName: applied.backupName, adds: applied.adds, removes: applied.removes },
+            null,
+            2,
+          ),
+        );
       }
       const page = renderV5InitPage({
         css: CSS,
         runId,
         targetDisplay: view.ctx.target.display,
         plan: view.plan,
+        planToken: null,
         applied: { wrote: applied.wrote, backupName: applied.backupName, adds: applied.adds, removes: applied.removes },
         stale: false,
         verify: null,
@@ -1701,6 +1819,7 @@ const server = createServer(async (request, response) => {
         runId,
         targetDisplay: view.ctx.target.display,
         plan: view.plan,
+        planToken: view.token,
         applied: null,
         stale: false,
         verify,

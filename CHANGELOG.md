@@ -17,6 +17,14 @@ released version with evidence in the repository.
   are managed, every other key and table is carried through, a URL with credentials is refused, the
   old file is backed up before the write, a second apply is a no-op, and a file changed after the
   preview is never overwritten silently. Only the environment variable name is written — never a key.
+- **A confirmation is bound to the preview it confirms.** The preview carries a signed plan token
+  holding the semantic fingerprint of the shown plan; `POST /init/:runId/apply` resolves that
+  confirmed plan, rebuilds the current plan from the target file and the run snapshot, and compares
+  the two. A relevant change (config file edited, deleted or a managed table added, the run's model
+  changed) refuses with 409 `STALE_PLAN` and writes nothing: no backup, no temp file, no change to
+  the target. Missing, tampered, foreign-route or expired tokens are refused (400/409). Non-semantic
+  changes (mtime, unrelated files) still apply once; a second submission of the same plan is
+  refused, and concurrent submissions of one plan let exactly one through.
 - **Minimal call after init.** The page can read the written config back and send one consent-gated
   `POST …/responses` (non-streaming, `store: false`, no redirect following); the key comes from the
   form for that request only or from the configured environment variable, and never reaches the
@@ -27,7 +35,7 @@ released version with evidence in the repository.
   CLI's own baseline rules, shows per-assertion changes, offers a one-click mock rerun, and for a
   real run links back to the detect form (address and key must be re-entered). Real endpoints stay
   masked; keys are never stored.
-- The vitest suite now has 73 files / 801 tests.
+- The vitest suite now has 74 files / 818 tests.
 
 ## [0.3.0] — 2026-12-23
 
