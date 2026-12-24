@@ -34,8 +34,14 @@ released version with evidence in the repository.
   for every upstream; Responses shorthand messages and `function_call_output.output` are read without loss;
   malformed stream frames and a missing `finish_reason` are reported instead of being swallowed or synthesized;
   and tool names are assembled per call when fragments arrive interleaved (or only on the done item).
-- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 81 files /
-  925 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
+- **D01-09 same-frame tool name announcement**: a Chat Completions frame may interleave a name prefix,
+  argument fragments and the rest of the name for one or several calls. The announcement
+  (`content_block_start` / `response.output_item.added`) is now buffered until a frame without any name
+  fragment (the name-complete signal) or the finish, and then carries the full name with the buffered
+  argument fragments replayed after it; the Responses-side translator follows the same rule
+  (`tests/gateway-chat-same-frame.test.ts`, 8 cases; 7 red on `8e4b358`).
+- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 82 files /
+  933 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
 
 ## [0.5.0] — 2026-12-24
 

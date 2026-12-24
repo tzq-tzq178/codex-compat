@@ -24,7 +24,7 @@ evidence) — and all 6 are 🟢.
 | A01 | Protocol entry | the existing config entry can select Chat Completions; the request routes to `/v1/chat/completions`; a plain request returns the complete reply; a missing configuration or an upstream failure keeps the existing error handling | 🟢 | `tests/gateway-chat.test.ts` (`routes POST /v1/chat/completions to the chat upstream and replaces only the model`; `rejects a Responses-shaped body on the chat path with 400 in the OpenAI envelope`; `validates messages and tool_calls with 400 in the OpenAI envelope`; `rejects a chat entry with an Anthropic Messages upstream (400 unsupported protocol combination)`; `propagates upstream HTTP failures in the OpenAI error envelope`; `chat -> responses translates messages and returns a chat.completion`; `messages -> chat translates the request and maps the completion back to an Anthropic message`; `responses -> chat translates input and tools and maps the completion to Responses`) |
 | B01 | Non-streaming tool loop | after the model returns `tool_calls`, the existing tool path runs; the next request keeps the assistant message with `tool_calls` and sends one `role: "tool"` message with the matching `tool_call_id` per result; several calls in one round, consecutive rounds and the final text reply are covered; a tool failure keeps the existing error handling | 🟢 | `tests/gateway-chat.test.ts` (`chat -> chat keeps assistant tool_calls and matching role:tool messages across three rounds`; `chat -> responses translates the tool loop, keeps ids and passes tool failures back`) |
 | C01 | Streaming text | with `stream: true` the text deltas are delivered in arrival order; SSE records split across network chunks, `finish_reason` and `[DONE]` are handled; an upstream interruption or a parse failure is reported as an error | 🟢 | `tests/gateway-chat.test.ts` (`chat -> chat forwards text deltas across network chunks and ends with finish_reason and [DONE]`; `chat -> chat reports a truncated stream (no [DONE]) as an OpenAI error frame`; `chat -> responses turns a Responses text stream into chat.completion.chunk frames`; `messages -> chat stream emits the Anthropic SSE sequence from chat chunks`; `responses -> chat stream emits Responses events from chat chunks`) |
-| D01 | Streaming tool loop | `delta.tool_calls` aggregate by `choice.index` and the tool `index`, keeping the call id and the function name, with argument fragments concatenated in order; a call is executed only when complete and parseable, once per round; the tool results continue the streamed rounds until the final reply; interleaved fragments and an interrupted stream (an unfinished call is never executed) are covered | 🟢 | `tests/gateway-chat.test.ts` (`chat -> responses aggregates interleaved tool_calls by index, executes each complete call once, and finishes on the next round`; `chat -> chat streaming tool loop forwards tool_calls and role:tool messages to the next request`; `chat -> responses reports an interrupted stream as an error frame and no incomplete call is executed`; `chat -> chat interrupted tool stream reports an error and executes no call`; `messages -> chat streaming tool calls aggregate interleaved fragments into distinct tool_use blocks`) |
+| D01 | Streaming tool loop | `delta.tool_calls` aggregate by `choice.index` and the tool `index`, keeping the call id and the function name, with argument fragments concatenated in order; a call is executed only when complete and parseable, once per round; the tool results continue the streamed rounds until the final reply; interleaved fragments and an interrupted stream (an unfinished call is never executed) are covered | 🟢 | `tests/gateway-chat.test.ts` (`chat -> responses aggregates interleaved tool_calls by index, executes each complete call once, and finishes on the next round`; `chat -> chat streaming tool loop forwards tool_calls and role:tool messages to the next request`; `chat -> responses reports an interrupted stream as an error frame and no incomplete call is executed`; `chat -> chat interrupted tool stream reports an error and executes no call`; `messages -> chat streaming tool calls aggregate interleaved fragments into distinct tool_use blocks`); D01-09 same-frame: `tests/gateway-chat-same-frame.test.ts` (`SF-01`–`SF-08`) |
 | E01 | Two-protocol regression | both existing protocols run their regression suite, recorded per protocol; plain text, tool loop and streaming are verified at the capability each protocol supports | 🟢 | Anthropic Messages: `tests/gateway-detect.test.ts` + `gateway-messages.test.ts` + `gateway-sse.test.ts` + `gateway-tools.test.ts` — 4 files / 53 passed. OpenAI Responses: `tests/gateway-regression.test.ts` — 1 file / 11 passed. Commands and results below |
 | F01 | Frozen evidence | the work order carries the delivery commit SHA, the test commands and results, listed separately for Chat Completions non-streaming, Chat Completions streaming, and the two existing protocols | 🟢 | "Test evidence" below (baseline `02bb111`); the delivery commit SHA is quoted in the work-order return note |
 
@@ -131,8 +131,8 @@ Executed on 2026-12-24 on Windows with the repository's own vitest.
 | Chat Completions — whole file | 1 file, 20 passed |
 | Anthropic Messages regression (existing protocol) | 4 files, 53 passed |
 | OpenAI Responses regression (existing protocol) | 1 file, 11 passed |
-| All gateway suites | 7 files, 107 passed |
-| Whole suite (inside `npm run verify`) | 81 files, 925 passed |
+| All gateway suites | 8 files, 115 passed |
+| Whole suite (inside `npm run verify`) | 82 files, 933 passed |
 
 Commands (from the repository root):
 
@@ -155,18 +155,18 @@ npx vitest run tests/gateway-detect.test.ts tests/gateway-messages.test.ts \
 # OpenAI Responses regression
 npx vitest run tests/gateway-regression.test.ts
 
-# All gateway suites (including the row 01–04 repair regressions)
+# All gateway suites (including the row 01–04 repair regressions and D01-09 same-frame)
 npx vitest run tests/gateway-chat.test.ts tests/gateway-chat-repair.test.ts \
-  tests/gateway-detect.test.ts tests/gateway-messages.test.ts \
-  tests/gateway-sse.test.ts tests/gateway-tools.test.ts \
-  tests/gateway-regression.test.ts
+  tests/gateway-chat-same-frame.test.ts tests/gateway-detect.test.ts \
+  tests/gateway-messages.test.ts tests/gateway-sse.test.ts \
+  tests/gateway-tools.test.ts tests/gateway-regression.test.ts
 
 # Whole suite and the repository gates
 npm run verify
 ```
 
 `npm run verify` (typecheck, lint, `test:coverage`, build) exited `0` after the
-docs and code of this record were in place; coverage `All files` was 87.69 %.
+docs and code of this record were in place; coverage `All files` was 87.72 %.
 
 ## 0.6 FAIL repair rows 01–04
 
@@ -180,7 +180,7 @@ supplied in the work order, so each row binds to the reproduction recorded here.
 | 01 Request normalization | `arguments` validation accepted only strings and rejected objects; Responses shorthand messages (no `type`) were dropped. Object `arguments` is now normalized once to a JSON string (kept for every upstream); legal string arguments stay verbatim; shorthand messages expand to standard messages keeping order and semantics. | 01a–01d (object, string, mixed order, chat→Responses) |
 | 02 Output mapping | `function_call_output` read `content` instead of `output`, losing or misreading the result. The `output` branch is now read per protocol; empty values keep the protocol's empty string; part arrays are concatenated as before. | 02a–02c (only `output`, `output`+`content` different, empty/parts) |
 | 03 Stream error & ending | Malformed frames were swallowed; a stream without the required `finish` still synthesized a successful ending. Malformed frames now return an observable error; a missing protocol termination signal is reported as stream-incomplete; a normal ending keeps the upstream finish reason. | 03a–03j (bad JSON, non-object, `[DONE]` before `finish_reason`, EOF, legal finish) |
-| 04 Tool name assembly | Streaming tool-name fragments were deduplicated by substring and leaked across calls. Names are now concatenated per call (by protocol call id / index) in arrival order and announced only when complete (or at finish for the Responses side). | 04a–04f (single fragmented, two interleaved, single frame, done-only name, `output_index` without `item_id`) |
+| 04 Tool name assembly | Streaming tool-name fragments were deduplicated by substring and leaked across calls. Names are now concatenated per call (by protocol call id / index) in arrival order and announced only when complete (a frame without any name fragment, or the finish; both the Messages and the Responses surface). | 04a–04f (single fragmented, two interleaved, single frame, done-only name, `output_index` without `item_id`) + SF-01–SF-08 |
 
 **Protocol semantics for row 03** (the "finish vs terminator" distinction):
 
@@ -199,6 +199,44 @@ supplied in the work order, so each row binds to the reproduction recorded here.
   (`stop` / `length` / `content_filter` / `tool_calls` → mapped stop
   reasons); an incomplete stream emits exactly one error event and no
   completion marker.
+
+## D01-09 same-frame tool name announcement
+
+Reported against the 8e4b358 delivery: 54 of 55 cases passed, the only FAIL was
+same-frame interleaving. Original FAIL line numbers and samples were not
+supplied in the work order; D01-09 is bound to the reproductions in
+`tests/gateway-chat-same-frame.test.ts` (8 cases; 7 red on `8e4b358`, 1 green
+control), which run through the real HTTP entry with a loopback upstream.
+
+Frozen behavior: a Chat Completions frame can carry several `delta.tool_calls`
+entries, e.g. a name prefix, an argument chunk, then the rest of the name for
+the same call, or interleaved fragments for two calls. The announcement
+(Anthropic `content_block_start` / Responses `response.output_item.added`) is
+**bound to the name-complete signal**: it is buffered while frames still carry
+name fragments, and flushed on the first frame without any name fragment or at
+the finish. At the flush the full name is announced, then the buffered argument
+fragments are replayed in chronological arrival order across all calls, so the
+upstream interleaving is preserved. The Responses-side translator follows the
+same rule.
+
+| Case | Behavior | Red on `8e4b358` → green |
+|---|---|---|
+| SF-01 | chat → messages: name completed after arguments in the same frame is announced whole | `name: 'rea'` → `'read_file'` |
+| SF-02 | chat → messages: two calls interleaved in one frame keep whole names, arguments and order | both announced as `'rea'` / `'ad'` → `'read_file'` / `'add'` |
+| SF-03 | chat → messages: a name-only frame followed by a name-free frame announces on the name-free frame with the buffered arguments | already green on baseline (pin) |
+| SF-04 | chat → messages: finish flushes a buffered block when the last frame carried a name fragment | truncated name → full name |
+| SF-05 | chat → responses: same-frame interleaving announces `output_item.added` with the full name before `function_call_arguments.delta` | `name: 'rea'` → `'read_file'` |
+| SF-06 | chat → responses: two calls interleaved in one frame announce whole names per call | truncated names → full names |
+| SF-07 | chat → responses: finish flushes buffered items with the full name | truncated name → full name |
+| SF-08 | chat → chat pass-through keeps a same-frame interleaving exactly as sent | green on baseline (scan: pass-through is frame-for-frame) |
+
+**Scan of same-kind spots (同类全扫)**: only the two translators fed by Chat
+upstream (`AnthropicFromChatStreamTranslator`, `ResponsesFromChatStreamTranslator`)
+assemble names from fragments. `ChatFromResponsesStreamTranslator` and
+`AnthropicStreamTranslator` receive atomic names from Responses events
+(`output_item.added` / `output_item.done`), and Chat → Chat pass-through
+forwards raw frames (SF-08). No other name-fragment announcement exists in
+`src/gateway/`.
 
 ## Deviations and limits
 

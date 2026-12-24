@@ -213,10 +213,11 @@ interface AnthropicTextBlock {
 }
 
 interface AnthropicToolBlock {
-  /** -1 until the block is announced at the first arguments fragment or at finish. */
+  /** -1 until the block is announced at a name-complete signal or at finish. */
   index: number;
   callId: string;
   name: string;
+  /** Every argument fragment received so far, in arrival order. */
   arguments: string;
   open: boolean;
 }
@@ -232,6 +233,8 @@ export interface AnthropicFromChatStreamOptions {
 export class AnthropicFromChatStreamTranslator {
   private readonly parser = new SseParser();
   private readonly toolBlocks = new Map<number, AnthropicToolBlock>();
+  /** Argument fragments waiting for their block announcement, in arrival order. */
+  private pendingToolArguments: { block: AnthropicToolBlock; fragment: string }[] = [];
   private messageId: string;
   private started = false;
   private finished = false;
@@ -321,12 +324,21 @@ export class AnthropicFromChatStreamTranslator {
     if (refusal.length > 0) out += this.textDelta(refusal);
 
     const toolCalls = delta['tool_calls'];
+    let nameFragmentSeen = false;
     if (Array.isArray(toolCalls)) {
-      for (const rawCall of toolCalls) out += this.toolDelta(rawCall);
+      for (const rawCall of toolCalls) {
+        if (this.collectToolDelta(rawCall)) nameFragmentSeen = true;
+      }
     }
 
     const finishReason = finishReasonOf(choice);
     if (finishReason !== null) this.finishReason = finishReason;
+    // The announcement is bound to the name-complete signal: a frame that
+    // carries no name fragment (or the finish). A frame that still carries
+    // name fragments keeps every tool block buffered, so a same-frame
+    // interleaving of name prefix / arguments / rest of name cannot announce a
+    // truncated name.
+    if (!nameFragmentSeen) out += this.flushToolBlocks();
     return out;
   }
 
@@ -377,8 +389,13 @@ export class AnthropicFromChatStreamTranslator {
     return sseEvent('content_block_stop', { type: 'content_block_stop', index: this.textBlock.index });
   }
 
-  private toolDelta(rawCall: unknown): string {
-    if (!isRecord(rawCall)) return '';
+  /**
+   * Buffer one tool-call fragment. Returns true when the fragment carried a
+   * name fragment: that keeps the block announcement buffered until a frame
+   * without any name fragment (the name-complete signal) or the finish.
+   */
+  private collectToolDelta(rawCall: unknown): boolean {
+    if (!isRecord(rawCall)) return false;
     const callIndex = numberValue(rawCall['index']) ?? 0;
     const id = stringValue(rawCall['id']) ?? '';
     const fn = isRecord(rawCall['function']) ? rawCall['function'] : {};
@@ -387,7 +404,7 @@ export class AnthropicFromChatStreamTranslator {
 
     let block = this.toolBlocks.get(callIndex);
     if (block === undefined) {
-      if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return '';
+      if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return false;
       block = {
         index: -1,
         callId: id.length > 0 ? id : `toolu_${this.toolBlocks.size}`,
@@ -397,22 +414,36 @@ export class AnthropicFromChatStreamTranslator {
       };
       this.toolBlocks.set(callIndex, block);
     }
-    // A tool name may arrive in several fragments; each call keeps its own
-    // name, concatenated in arrival order. The block is announced only once
-    // arguments arrive (or at finish), so content_block_start carries the full
-    // name instead of a prefix.
     if (nameFragment.length > 0) block.name += nameFragment;
-
-    let out = '';
     if (argsFragment.length > 0) {
       block.arguments += argsFragment;
+      this.pendingToolArguments.push({ block, fragment: argsFragment });
+    }
+    return nameFragment.length > 0;
+  }
+
+  /**
+   * Announce every tool block that is still pending and replay its buffered
+   * argument fragments, in chronological arrival order across all calls, after
+   * the content_block_start events. Called on a frame without any name fragment
+   * and at finish; this is what keeps content_block_start bound to the complete
+   * name while preserving the upstream fragment interleaving.
+   */
+  private flushToolBlocks(): string {
+    let out = '';
+    for (const block of this.toolBlocks.values()) {
+      const hasContent = block.name.length > 0 || block.arguments.length > 0;
+      if (block.index < 0 && !hasContent) continue;
       out += this.startToolBlock(block);
+    }
+    for (const entry of this.pendingToolArguments) {
       out += sseEvent('content_block_delta', {
         type: 'content_block_delta',
-        index: block.index,
-        delta: { type: 'input_json_delta', partial_json: argsFragment },
+        index: entry.block.index,
+        delta: { type: 'input_json_delta', partial_json: entry.fragment },
       });
     }
+    this.pendingToolArguments = [];
     return out;
   }
 
@@ -432,6 +463,7 @@ export class AnthropicFromChatStreamTranslator {
   private finish(): string {
     if (this.finished || this.failed) return '';
     let out = this.emitStart();
+    out += this.flushToolBlocks();
     out += this.closeTextBlock();
     for (const block of this.toolBlocks.values()) {
       out += this.startToolBlock(block);
@@ -475,10 +507,11 @@ interface ResponsesMessageItem {
 interface ResponsesToolItem {
   callIndex: number;
   id: string;
-  /** -1 until the output item is announced at the first arguments fragment or at finish. */
+  /** -1 until the output item is announced at a name-complete signal or at finish. */
   outputIndex: number;
   callId: string;
   name: string;
+  /** Every argument fragment received so far, in arrival order. */
   args: string;
   started: boolean;
 }
@@ -494,6 +527,8 @@ export interface ResponsesFromChatStreamOptions {
 export class ResponsesFromChatStreamTranslator {
   private readonly parser = new SseParser();
   private readonly toolItems = new Map<number, ResponsesToolItem>();
+  /** Argument fragments waiting for their item announcement, in arrival order. */
+  private pendingToolArgs: { item: ResponsesToolItem; fragment: string }[] = [];
   private messageItem: ResponsesMessageItem | null = null;
   private responseId: string | undefined;
   private created = Math.floor(Date.now() / 1000);
@@ -583,12 +618,18 @@ export class ResponsesFromChatStreamTranslator {
     if (refusal.length > 0) out += this.textDelta(refusal);
 
     const toolCalls = delta['tool_calls'];
+    let nameFragmentSeen = false;
     if (Array.isArray(toolCalls)) {
-      for (const rawCall of toolCalls) out += this.toolDelta(rawCall);
+      for (const rawCall of toolCalls) {
+        if (this.collectToolDelta(rawCall)) nameFragmentSeen = true;
+      }
     }
 
     const finishReason = finishReasonOf(choice);
     if (finishReason !== null) this.finishReason = finishReason;
+    // Same name-complete signal as the Messages surface: announce buffered
+    // function_call items only on a frame with no name fragment, or at finish.
+    if (!nameFragmentSeen) out += this.flushToolItems();
     return out;
   }
 
@@ -646,8 +687,13 @@ export class ResponsesFromChatStreamTranslator {
     return out;
   }
 
-  private toolDelta(rawCall: unknown): string {
-    if (!isRecord(rawCall)) return '';
+  /**
+   * Buffer one tool-call fragment. Returns true when the fragment carried a
+   * name fragment, which keeps buffered items from being announced until a
+   * frame without any name fragment (the name-complete signal) or the finish.
+   */
+  private collectToolDelta(rawCall: unknown): boolean {
+    if (!isRecord(rawCall)) return false;
     const callIndex = numberValue(rawCall['index']) ?? 0;
     const id = stringValue(rawCall['id']) ?? '';
     const fn = isRecord(rawCall['function']) ? rawCall['function'] : {};
@@ -656,7 +702,7 @@ export class ResponsesFromChatStreamTranslator {
 
     let item = this.toolItems.get(callIndex);
     if (item === undefined) {
-      if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return '';
+      if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return false;
       item = {
         callIndex,
         id: `fc_${callIndex}`,
@@ -668,22 +714,35 @@ export class ResponsesFromChatStreamTranslator {
       };
       this.toolItems.set(callIndex, item);
     }
-    // Names may be split across fragments; each call concatenates its own
-    // fragments in arrival order. The output item is announced only once
-    // arguments arrive (or at finish), so its name is complete.
     if (nameFragment.length > 0) item.name += nameFragment;
-
-    let out = '';
     if (argsFragment.length > 0) {
       item.args += argsFragment;
+      this.pendingToolArgs.push({ item, fragment: argsFragment });
+    }
+    return nameFragment.length > 0;
+  }
+
+  /**
+   * Announce every buffered function_call item whose name is complete and
+   * replay its argument fragments, in chronological arrival order across all
+   * calls, right after the output_item.added events.
+   */
+  private flushToolItems(): string {
+    let out = '';
+    for (const item of this.toolItems.values()) {
+      const hasContent = item.name.length > 0 || item.args.length > 0;
+      if (!item.started && !hasContent) continue;
       out += this.startToolItem(item);
+    }
+    for (const entry of this.pendingToolArgs) {
       out += sseEvent('response.function_call_arguments.delta', {
         type: 'response.function_call_arguments.delta',
-        item_id: item.id,
-        output_index: item.outputIndex,
-        delta: argsFragment,
+        item_id: entry.item.id,
+        output_index: entry.item.outputIndex,
+        delta: entry.fragment,
       });
     }
+    this.pendingToolArgs = [];
     return out;
   }
 
@@ -708,6 +767,7 @@ export class ResponsesFromChatStreamTranslator {
   private finish(): string {
     if (this.finished || this.failed) return '';
     let out = this.ensureStarted();
+    out += this.flushToolItems();
     const finals: { outputIndex: number; item: JsonObject }[] = [];
 
     const message = this.messageItem;

@@ -1,12 +1,13 @@
 # `tests/`
 
-The vitest suite: 81 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 82 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
 | --- | --- |
 | `gateway-chat.test.ts` | 0.6 Chat Completions: the `/v1/chat/completions` entry, the OpenAI error envelope, validation, `chat → chat` / `chat → responses` / `messages → chat` / `responses → chat` translation, non-streaming and streaming tool loops (interleaved argument fragments, multi-round, broken streams). |
 | `gateway-chat-repair.test.ts` | 0.6 FAIL repair rows 01–04: object `function.arguments` normalized once, Responses shorthand messages and `function_call_output.output`, streaming bad frames / missing `finish` / `[DONE]` semantics, and per-call tool-name assembly across fragmented and interleaved calls. |
+| `gateway-chat-same-frame.test.ts` | D01-09 same-frame tool name assembly: a Chat frame interleaving a name prefix, arguments and the rest of the name keeps the announcement buffered until a frame without any name fragment (the name-complete signal) or the finish, for both the Messages and the Responses surface. |
 | `gateway-detect.test.ts` | 0.5 P01–P04: path-based protocol detection, conflict rejection, invalid requests in each entry protocol's envelope, unknown model and upstream failure. |
 | `gateway-messages.test.ts` | 0.5 M01–M05: Messages request/response translation, system and history order, model routing, usage fields, Messages upstream pass-through. |
 | `gateway-tools.test.ts` | 0.5 T01–T07: `tool_use` / `tool_result` mapping, streamed JSON argument deltas, parallel and multi-round calls, mixed text and tools. |
