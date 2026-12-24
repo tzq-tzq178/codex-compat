@@ -1,4 +1,4 @@
-# codex-compat
+﻿# codex-compat
 
 [![CI](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -731,7 +731,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (83 files, 948 tests)
+├── tests/          the vitest suite (85 files, 962 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

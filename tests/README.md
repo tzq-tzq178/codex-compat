@@ -1,6 +1,6 @@
 # `tests/`
 
-The vitest suite: 83 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 85 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |

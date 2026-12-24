@@ -7,7 +7,7 @@
  */
 import { esc, t } from './strings.js';
 import type { V5ProtocolStatus } from './protocol-probe.js';
-import type { V5ProtocolRow, V5ResultModel, V5Step, V5StepStatus } from './result.js';
+import type { V5AccessRow, V5ProtocolRow, V5ResultModel, V5Step, V5StepStatus } from './result.js';
 
 export interface V5ShellOptions {
   css: string;
@@ -717,6 +717,8 @@ export interface V5ResultOptions {
   runId?: string | null;
   sample?: string | null;
   canRecheck?: boolean;
+  /** 0.7.1 DEF-1: where to poll while probes are still running; absent on a settled page. */
+  pollPath?: string | null;
 }
 
 export function renderV5ResultPage(model: V5ResultModel, options: V5ResultOptions): string {
@@ -807,6 +809,70 @@ export function renderV5ResultPage(model: V5ResultModel, options: V5ResultOption
       ? `<a class="text-link" href="/">${esc(t('result.again'))}</a>`
       : `<a class="text-link" href="/">${esc(t('detect.btn.start'))}</a>`;
 
+  const access = model.access;
+  const accessTone =
+    access.kind === 'native' || access.kind === 'converted'
+      ? 'tone-ok'
+      : access.kind === 'limited' || access.kind === 'checking'
+        ? 'tone-warn'
+        : 'tone-fail';
+  const accessRowHtml = (row: V5AccessRow): string => `<li class="protocol-row access-row" data-access-row="${esc(row.id)}" data-status="${esc(row.status)}">
+      <div class="protocol-head">
+        <span class="protocol-name">${esc(row.label)}</span>
+        <span class="step-state protocol-state ${protocolTone(row.status)}" data-status="${esc(row.status)}">${esc(PROTOCOL_STATUS_TEXT[row.status])}</span>
+      </div>
+      <p class="protocol-detail">${esc(row.detail)}</p>
+    </li>`;
+  const fallbackUsed = access.fallback.used;
+  const fallbackBlock = fallbackUsed
+    ? `<div class="fallback-block used" data-fallback="used">
+        <h3 class="sub-title">${esc(t('access.fallback.used'))}</h3>
+        <p class="note">${esc(access.fallback.method)}</p>
+        <h4 class="sub-title">${esc(t('access.fallback.costsTitle'))}</h4>
+        <ul class="plain">${access.fallback.costs.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+        <p class="note">${esc(access.fallback.note)}</p>
+      </div>`
+    : `<div class="fallback-block unused" data-fallback="unused">
+        <p class="note">${esc(t('access.fallback.unused'))} ${esc(access.fallback.note)}</p>
+      </div>`;
+  const polling = Boolean(options.pollPath) && model.pending;
+  const accessBlock = `<section class="panel access ${accessTone}" id="access" data-access="${esc(access.kind)}" data-fallback="${fallbackUsed ? 'used' : 'unused'}" aria-labelledby="accessTitle">
+  <h2 class="section-title" id="accessTitle">${esc(t('access.title'))}</h2>
+  <p class="verdict-word" id="accessConclusion">${esc(access.label)}</p>
+  <p class="note">${esc(access.note)}</p>
+  <ul class="protocol-list access-list">${accessRowHtml(access.native)}${accessRowHtml(access.conversion)}</ul>
+  ${fallbackBlock}
+  ${polling ? `<p class="note" id="accessPollNote" role="status" aria-live="polite">${esc(t('access.polling'))}</p>` : ''}
+</section>`;
+
+  const pollScript = polling
+    ? `<script id="resultPoll" data-poll-path="${esc(options.pollPath ?? '')}">(function () {
+  var note = document.getElementById('accessPollNote');
+  var conclusion = document.getElementById('accessConclusion');
+  var started = Date.now();
+  var timer = null;
+  function stop(message) { if (timer) window.clearInterval(timer); timer = null; if (note && message) note.textContent = message; }
+  function pendingOf(data) {
+    var s = data ? data.v5State : null;
+    var terminal = s === 'completed' || s === 'failed' || s === 'stopped';
+    var p = data && data.protocols ? data.protocols : {};
+    var probing = (p.chat && p.chat.status === 'running') || (p.messages && p.messages.status === 'running');
+    return !terminal || probing;
+  }
+  function tick() {
+    if (Date.now() - started > 45000) { stop(${JSON.stringify(t('access.pollTimeout'))}); if (conclusion) conclusion.textContent = ${JSON.stringify('失败或无法确认')}; return; }
+    fetch('${options.pollPath ?? ''}', { cache: 'no-store' })
+      .then(function (response) { if (!response.ok) throw new Error('HTTP ' + response.status); return response.json(); })
+      .then(function (data) {
+        if (!pendingOf(data)) { stop(''); window.location.reload(); return; }
+      })
+      .catch(function () { stop(${JSON.stringify(t('access.pollFailed'))}); if (conclusion) conclusion.textContent = ${JSON.stringify('失败或无法确认')}; });
+  }
+  timer = window.setInterval(tick, 700);
+  tick();
+})();</script>`
+    : '';
+
   const protocolBlock = `<section class="panel protocols" id="protocols" aria-labelledby="protocolsTitle">
   <h2 class="section-title" id="protocolsTitle">${esc(t('result.protocols.title'))}</h2>
   <ul class="protocol-list">${model.protocols.map((row) => protocolRowHtml(row)).join('')}</ul>
@@ -829,6 +895,8 @@ ${expiredBlock}
   <p class="verdict-why">${esc(model.summary)}</p>
   <p class="next-step" id="nextStep"><span class="next-label">${esc(t('result.next'))}</span>${esc(model.nextStep)}</p>
 </section>
+
+${accessBlock}
 
 ${protocolBlock}
 
@@ -891,6 +959,8 @@ ${protocolBlock}
     </details>
   </div>
 </section>
+
+${pollScript}
 `;
 
   const script = `(function () {

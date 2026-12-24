@@ -840,6 +840,35 @@ code {
   color: #0b4a9b;
 }
 
+/* ---- 0.7.1: the four-conclusion access panel ---- */
+.panel.access {
+  border-left: 4px solid var(--v5-line);
+}
+.panel.access.tone-ok {
+  border-left-color: var(--v5-ok-ink);
+}
+.panel.access.tone-warn {
+  border-left-color: var(--v5-warn-ink);
+}
+.panel.access.tone-fail {
+  border-left-color: var(--v5-bad-ink);
+}
+.fallback-block {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--v5-radius-ctl);
+  background: var(--v5-surface-2);
+}
+.fallback-block.unused p {
+  margin: 0;
+}
+.fallback-block .sub-title {
+  margin-top: 10px;
+}
+.fallback-block .sub-title:first-child {
+  margin-top: 0;
+}
+
 /* ---- empty pages ---- */
 .empty {
   text-align: left;

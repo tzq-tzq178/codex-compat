@@ -28,7 +28,18 @@ released version with evidence in the repository.
 - **One spring motion for every real interaction.** Buttons, folds, page switches and state changes share
   `--v5-spring`; reduced-motion keeps state feedback (text labels) with transitions collapsed and the spinner
   hidden. The protocol band joins the 390 / 320 / 1440 layout and contrast floors.
-- **Acceptance record**: [docs/acceptance-0.7.md](docs/acceptance-0.7.md). The full suite is now 83 files / 948
+- **A result page says, in one of four user-readable conclusions, whether Codex can reach the gateway (0.7.1).**
+  The access panel (`#access`, above the protocol rows) reads 原生兼容 / 兼容层接入成功 / 有限兼容 /
+  失败或无法确认, or 检测中 while a probe is still running. The original top-level verdict is left untouched: a run
+  whose native checks failed and whose converted path talked still shows its protocol verdict next to 兼容层接入成功.
+  The native Responses row and the converted Chat Completions row are shown apart; when conversion is what
+  worked, the page says the fallback was used and lists its real costs (one extra local hop, the full history
+  resent each turn, native reasoning not forwarded), and when it was not used it says so.
+- **A 检测中 row means a probe is actually running (0.7.1).** A result page that arrives before the probes settle
+  polls `/api/run/<id>` and reloads when they finish (45 s cap, a failed read or timeout names 失败或无法确认); a
+  record read from disk, or a run ended past the probe timeout, closes a running probe as failed. **A manually
+  typed model now hands back a config snippet**: `configViewFor` reads `modelManual` before the select value.
+- **Acceptance record**: [docs/acceptance-0.7.md](docs/acceptance-0.7.md). The full suite is now 85 files / 962
   tests; no version bump, tag or publish belongs to this entry (0.7.0 is a milestone name here).
 
 ### Gateway: OpenAI Chat Completions entry and the two tool loops (0.6.0, pending release)

@@ -95,6 +95,120 @@ export const V5_PROTOCOL_NAMES: Record<V5ProtocolId, string> = {
   messages: 'Anthropic Messages',
 };
 
+/**
+ * 0.7.1 J1: the result page says, in one of four user-readable conclusions, whether Codex can
+ * reach this gateway — plus 检测中 while a probe is still running. The original protocol verdict
+ * (headline / verdictKind) is left untouched: a run whose native checks failed and whose converted
+ * path talked is still 协议检测未通过, and the access conclusion says 兼容层接入成功 next to it.
+ */
+export type V5AccessKind = 'native' | 'converted' | 'limited' | 'unconfirmed' | 'checking';
+
+export interface V5AccessRow {
+  id: 'responses' | 'chat';
+  label: string;
+  status: V5ProtocolStatus;
+  detail: string;
+}
+
+export interface V5FallbackInfo {
+  used: boolean;
+  method: string;
+  costs: string[];
+  note: string;
+}
+
+export interface V5AccessConclusion {
+  kind: V5AccessKind;
+  label: string;
+  note: string;
+  /** The native Responses probe, on its own. */
+  native: V5AccessRow;
+  /** The converted access path (Responses → Chat Completions), on its own. */
+  conversion: V5AccessRow;
+  fallback: V5FallbackInfo;
+}
+
+const ACCESS_LABELS: Record<V5AccessKind, string> = {
+  native: '原生兼容',
+  converted: '兼容层接入成功',
+  limited: '有限兼容',
+  unconfirmed: '失败或无法确认',
+  checking: '检测中',
+};
+
+const ACCESS_LABELS_EN: Record<V5AccessKind, string> = {
+  native: 'Native compatible',
+  converted: 'Connected through the compatibility layer',
+  limited: 'Limited compatibility',
+  unconfirmed: 'Failed or could not be confirmed',
+  checking: 'Checking',
+};
+
+const FALLBACK_METHOD = '本机兼容层转换：把 Responses 请求翻成 Chat Completions，再发往你的网关。';
+
+/** What a fallback conversion really costs, in user-facing terms — no measured numbers promised. */
+const FALLBACK_COSTS = [
+  '多一层本机转发：请求先经过本机兼容层，再发往你的网关。',
+  '不保存会话：每轮重发完整历史，历史越长每轮越慢，也会多消耗一些 token。',
+  '只保留消息与工具调用：Responses 的原生推理内容不会转发给上游。',
+];
+
+function buildAccessConclusion(input: {
+  verdictKind: V5VerdictKind;
+  demo: boolean;
+  running: boolean;
+  responses: V5ProtocolRow;
+  chat: V5ProtocolRow;
+}): V5AccessConclusion {
+  const { verdictKind, demo, running, responses, chat } = input;
+  const probing = responses.status === 'running' || chat.status === 'running';
+  let kind: V5AccessKind;
+  if (demo) kind = 'unconfirmed';
+  // DEF-1: while a probe is still in flight the conclusion panel stays in 检测中, even if the
+  // native checks already passed — the slow row is part of the conclusion being shown.
+  else if (running || probing) kind = 'checking';
+  else if (verdictKind === 'protocol-pass') kind = 'native';
+  else if (chat.status === 'passed') kind = 'converted';
+  else if (verdictKind === 'limited') kind = 'limited';
+  else kind = 'unconfirmed';
+
+  const note =
+    kind === 'native'
+      ? '网关原生接受 OpenAI Responses，Codex 可以按原协议直接接入；转换探测只作旁证。'
+      : kind === 'converted'
+        ? '原生 Responses 没有走通，但转换后的 Chat Completions 能对话：Codex 请求由本机兼容层转换后再发往网关。'
+        : kind === 'limited'
+          ? '原生检测没有跑完或只测出一部分能力，暂时不能确认完整接入。'
+          : kind === 'checking'
+            ? '协议探测还在进行，结论会在探测结束后出现。'
+            : demo
+              ? '这是一次模拟演示，没有真实端点的证据，不能确认可以接入。'
+              : '现有证据不足以确认可以接入，先看下面的问题与证据。';
+
+  const used = kind === 'converted';
+  const fallbackNote = used
+    ? '本次结论来自转换接入；原生 Responses 没有通过。'
+    : kind === 'native'
+      ? '原生 Responses 已经可用，不需要转换。'
+      : kind === 'checking'
+        ? '探测还在进行，暂未使用兜底。'
+        : '没有走通转换接入，兜底不适用。';
+
+  return {
+    kind,
+    label: ACCESS_LABELS[kind],
+    note,
+    native: { id: 'responses', label: '原生 Responses', status: responses.status, detail: responses.detail },
+    conversion: { id: 'chat', label: '转换接入（Chat Completions）', status: chat.status, detail: chat.detail },
+    fallback: {
+      used,
+      method: used ? FALLBACK_METHOD : '',
+      costs: used ? [...FALLBACK_COSTS] : [],
+      note: fallbackNote,
+    },
+  };
+}
+
 export interface V5ResultModel {
   state: V5State;
   verdictKind: V5VerdictKind;
@@ -111,6 +225,10 @@ export interface V5ResultModel {
   failureLayer: string | null;
   steps: V5Step[];
   protocols: V5ProtocolRow[];
+  /** The four-way access conclusion (0.7.1 J1/J2/J3), computed from the rows above. */
+  access: V5AccessConclusion;
+  /** True while a run or a probe can still change the page — the result page polls until then. */
+  pending: boolean;
   can: string[];
   canCaveat: boolean;
   problems: V5Problem[];
@@ -474,6 +592,15 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
       probeRow('chat', input.protocols?.chat, { status: protocolFallbackStatus, detail: protocolFallbackDetail }),
       probeRow('messages', input.protocols?.messages, { status: protocolFallbackStatus, detail: protocolFallbackDetail }),
     ];
+    const pending = state === 'running' || protocols.some((row) => row.status === 'running');
+    const [responsesRow, chatRow] = protocols;
+    const access = buildAccessConclusion({
+      verdictKind: kind,
+      demo: false,
+      running: state === 'running',
+      responses: responsesRow ?? protocolRow('responses', 'not-run', ''),
+      chat: chatRow ?? protocolRow('chat', 'not-run', ''),
+    });
     return {
       state,
       verdictKind: kind,
@@ -490,6 +617,8 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
       failureLayer: null,
       steps,
       protocols,
+      access,
+      pending,
       can,
       canCaveat: false,
       problems: [],
@@ -842,6 +971,15 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     probeRow('chat', input.protocols?.chat, probeFallback),
     probeRow('messages', input.protocols?.messages, probeFallback),
   ];
+  const pending = protocols.some((row) => row.status === 'running');
+  const [responsesRow, chatRow] = protocols;
+  const access = buildAccessConclusion({
+    verdictKind: kind,
+    demo,
+    running: false,
+    responses: responsesRow ?? protocolRow('responses', 'no-result', ''),
+    chat: chatRow ?? protocolRow('chat', 'not-run', ''),
+  });
 
   const diagnostic = buildDiagnostic({
     toolVersion,
@@ -862,6 +1000,7 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     nextStep,
     nextStepEn,
     protocols,
+    access,
   });
 
   return {
@@ -880,6 +1019,8 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     failureLayer,
     steps,
     protocols,
+    access,
+    pending,
     can,
     canCaveat: kind === 'protocol-pass',
     problems,
@@ -919,6 +1060,7 @@ function buildDiagnostic(input: {
   nextStep: string;
   nextStepEn: string;
   protocols: V5ProtocolRow[];
+  access: V5AccessConclusion;
 }): V5DiagnosticReport {
   const {
     toolVersion,
@@ -939,6 +1081,7 @@ function buildDiagnostic(input: {
     nextStep,
     nextStepEn,
     protocols,
+    access,
   } = input;
   const failureStage = failedAssertions[0]?.scenario ?? (failureLayer !== null && failureLayer !== 'none' ? failureLayer : '无');
   const failedIds = failedAssertions.slice(0, 8).map((a) => a.id);
@@ -957,6 +1100,8 @@ function buildDiagnostic(input: {
   const notTestedShortEn = notTested.slice(0, 4).map((line) => short(line, 140)).join('; ') || 'none';
   const protocolLineZh = `协议探测：${protocols.map((row) => `${row.name}：${PROTOCOL_STATUS_ZH[row.status]}`).join('；')}`;
   const protocolLineEn = `Protocol probes: ${protocols.map((row) => `${row.name}: ${PROTOCOL_STATUS_EN[row.status]}`).join('; ')}`;
+  const accessLineZh = `接入结论：${access.label}（原生 Responses：${PROTOCOL_STATUS_ZH[access.native.status]}；转换接入（Chat Completions）：${PROTOCOL_STATUS_ZH[access.conversion.status]}）；兜底转换：${access.fallback.used ? `已使用（${access.fallback.method}）` : '未使用'}`;
+  const accessLineEn = `Access conclusion: ${ACCESS_LABELS_EN[access.kind]} (native Responses: ${PROTOCOL_STATUS_EN[access.native.status]}; converted access (Chat Completions): ${PROTOCOL_STATUS_EN[access.conversion.status]}); fallback conversion: ${access.fallback.used ? 'used' : 'not used'}`;
 
   const zh = [
     'codex-compat 诊断报告（已脱敏）',
@@ -967,6 +1112,7 @@ function buildDiagnostic(input: {
     `结论：${headline}${level === null ? '' : `（等级 ${level}）`}${demo ? '；来源：模拟演示' : '；来源：真实端点'}`,
     '证据范围：协议重放（没有运行真实 Codex 会话）',
     protocolLineZh,
+    accessLineZh,
     `已验证范围：${testedShort}`,
     `未验证项：${notTestedShort}`,
     `失败阶段与状态码：${stageLine} / ${statusText}`,
@@ -984,6 +1130,7 @@ function buildDiagnostic(input: {
     `Conclusion: ${headlineEn}${level === null ? '' : ` (level ${level})`}${demo ? '; source: simulated demo' : '; source: live endpoint'}`,
     'Evidence scope: protocol replay (no real Codex session was run)',
     protocolLineEn,
+    accessLineEn,
     `Tested: ${testedShortEn}`,
     `Not tested: ${notTestedShortEn}`,
     `Failure stage and status: ${stageLineEn} / ${statusTextEn}`,

@@ -492,8 +492,44 @@ function idleProtocols() {
   };
 }
 
-function protocolRowsForRun(record) {
+/**
+ * A probe waiting longer than its own 20s timeout cannot still be in flight; the slack lets a
+ * live run's promise settle on its own before the row is closed as failed.
+ */
+const PROBE_SETTLE_GRACE_MS = 30_000;
+
+/**
+ * 0.7.1 DEF-1: a row that says 检测中 must mean a probe is actually still running. A record read
+ * from disk has no process behind it, and a live run that already ended can no longer finish its
+ * probes — after the grace window the row is closed as failed, so the page stops waiting and the
+ * conclusion names an outcome instead of a permanent 检测中.
+ */
+function protocolsForView(record, live) {
   const probes = protocolsOf(record);
+  const state = v5RunState(record);
+  const terminal = state === 'completed' || state === 'failed' || state === 'stopped';
+  const endedMs = typeof record?.endedAt === 'string' ? Date.parse(record.endedAt) : NaN;
+  const staleLive =
+    live !== null &&
+    terminal &&
+    (!Number.isFinite(endedMs) || Date.now() - endedMs > PROBE_SETTLE_GRACE_MS);
+  const out = {};
+  for (const id of ['chat', 'messages']) {
+    const probe = probes[id];
+    if (probe.status !== 'running' || (live === null) || staleLive) {
+      out[id] =
+        probe.status === 'running' && (live === null || staleLive)
+          ? { ...probe, status: 'failed', httpStatus: null, detail: '协议探测没有在运行结束前完成。' }
+          : probe;
+    } else {
+      out[id] = probe;
+    }
+  }
+  return out;
+}
+
+function protocolRowsForRun(record, probesArg) {
+  const probes = probesArg ?? protocolsOf(record);
   return V5_PROTOCOL_IDS.map((id) => {
     const probe = probes[id];
     const fallback =
@@ -1420,10 +1456,16 @@ function readConfigFile(file) {
  * read back into a config. A masked host never becomes a base_url.
  */
 function configViewFor(live, record) {
+  // 0.7.1 DEF-2: a manually typed model wins over the select, exactly as it does for the run and
+  // for the protocol probes — otherwise a run on a typed model hands back no config at all.
+  const modelOf = (cfg) => {
+    if (typeof cfg?.modelManual === 'string' && cfg.modelManual !== '') return cfg.modelManual;
+    return typeof cfg?.model === 'string' && cfg.model !== '' ? cfg.model : null;
+  };
   if (live !== null) {
     return {
       baseUrl: live.config?.baseUrl ?? null,
-      model: live.config?.model ?? null,
+      model: modelOf(live.config),
       apiKeyEnv: live.config?.apiKeyEnv ?? null,
     };
   }
@@ -1431,7 +1473,7 @@ function configViewFor(live, record) {
   const recordBaseUrl = typeof recordConfig.baseUrl === 'string' ? recordConfig.baseUrl : null;
   return {
     baseUrl: recordBaseUrl !== null && isReadableAddress(recordBaseUrl) ? recordBaseUrl : null,
-    model: typeof recordConfig.model === 'string' ? recordConfig.model : null,
+    model: modelOf(recordConfig),
     apiKeyEnv: typeof recordConfig.apiKeyEnv === 'string' ? recordConfig.apiKeyEnv : null,
   };
 }
@@ -1455,7 +1497,7 @@ function v5ModelFor(runId) {
     runState: record.state,
     config: liveConfig,
     reportPath: typeof record.reportPath === 'string' && record.reportPath !== '' ? shownRecordPath(record.reportPath) : null,
-    protocols: protocolsOf(record),
+    protocols: protocolsForView(record, live),
   });
   return { live, record, model };
 }
@@ -1754,7 +1796,7 @@ const server = createServer(async (request, response) => {
         runId: runMatch[1],
         state: v5RunState(shownRecord),
         steps: v5StepsForRecord(shownRecord),
-        protocols: protocolRowsForRun(shownRecord),
+        protocols: protocolRowsForRun(shownRecord, protocolsForView(shownRecord, live)),
         // A record read from disk has no live process to poll or to stop, so the page
         // must not offer either; the report link stays usable.
         pollPath: live === null ? '' : `/api/run/${runMatch[1]}`,
@@ -1776,7 +1818,7 @@ const server = createServer(async (request, response) => {
         200,
         'application/json; charset=utf-8',
         JSON.stringify(
-          { ...record, v5State: v5RunState(record), steps: v5StepsForRecord(record), protocols: protocolsOf(record) },
+          { ...record, v5State: v5RunState(record), steps: v5StepsForRecord(record), protocols: protocolsForView(record, live) },
           null,
           2,
         ),
@@ -1805,14 +1847,22 @@ const server = createServer(async (request, response) => {
       }
       const report = JSON.parse(readFileSync(record.reportPath, 'utf8'));
       const liveConfig = configViewFor(live, record);
+      const probes = protocolsForView(record, live);
       const model = buildV5Result({
         report,
         runState: record.state,
         config: liveConfig,
         reportPath: shownRecordPath(record.reportPath),
-        protocols: protocolsOf(record),
+        protocols: probes,
       });
-      const page = renderV5ResultPage(model, { css: CSS, runId: reportMatch[1] });
+      // 0.7.1 DEF-1: while a live probe is still running, the page keeps asking the run how it
+      // went and reloads once the probes settle; a record read from disk never polls.
+      const pending = live !== null && (probes.chat.status === 'running' || probes.messages.status === 'running');
+      const page = renderV5ResultPage(model, {
+        css: CSS,
+        runId: reportMatch[1],
+        pollPath: pending ? `/api/run/${reportMatch[1]}` : '',
+      });
       return send(response, 200, 'text/html; charset=utf-8', page);
     }
 
