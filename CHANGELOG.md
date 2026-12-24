@@ -10,7 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
-### Local page: the three protocols on the first screen and the result page (0.7.0, pending release)
+## [0.7.1] — 2026-12-25
+
+Release round: the package ships the OpenAI Chat Completions entry and its two tool loops (the 0.6
+milestone), the three-protocol detection surface (0.7.0), and the four-conclusion result page with
+fallback costs, slow-probe polling and the typed-model config fix (0.7.1). `0.6.0` and `0.7.0` are
+milestone names in this file, not npm versions — the release is `0.7.1`.
+
+### Local page: the three protocols on the first screen and the result page
 
 - **The detect screen names the three protocols it can check.** OpenAI Responses (the existing full detector),
   OpenAI Chat Completions and Anthropic Messages are listed side by side with what each check does, in place of
@@ -39,10 +46,10 @@ released version with evidence in the repository.
   polls `/api/run/<id>` and reloads when they finish (45 s cap, a failed read or timeout names 失败或无法确认); a
   record read from disk, or a run ended past the probe timeout, closes a running probe as failed. **A manually
   typed model now hands back a config snippet**: `configViewFor` reads `modelManual` before the select value.
-- **Acceptance record**: [docs/acceptance-0.7.md](docs/acceptance-0.7.md). The full suite is now 85 files / 962
-  tests; no version bump, tag or publish belongs to this entry (0.7.0 is a milestone name here).
+- **Acceptance record**: [docs/acceptance-0.7.md](docs/acceptance-0.7.md). The full suite at this milestone is
+  85 files / 962 tests.
 
-### Gateway: OpenAI Chat Completions entry and the two tool loops (0.6.0, pending release)
+### Gateway: OpenAI Chat Completions entry and the two tool loops
 
 - **`POST /v1/chat/completions` is a third entry path.** The path decides the entry protocol
   (`openai-chat-completions`); the body never re-routes a request. A Responses-only body on the chat path is
@@ -73,7 +80,27 @@ released version with evidence in the repository.
   argument fragments replayed after it; the Responses-side translator follows the same rule
   (`tests/gateway-chat-same-frame.test.ts`, 8 cases; 7 red on `8e4b358`).
 - **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite at this milestone was
-  82 files / 933 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
+  82 files / 933 tests.
+
+### Known limitations in `0.7.1`
+
+- **The gateway is HTTP only.** WebSocket continuation is still not implemented; `Responses → Anthropic
+  Messages` and `Chat Completions → Anthropic Messages` are refused with `400 unsupported protocol
+  combination`; a `messages` → `messages` route passes through with only the model replaced.
+- **Translation drops fields with no Responses equivalent.** Messages `stop_sequences`, `metadata` and
+  `thinking` are dropped on the Messages → Responses leg; an invalid `function_call.arguments` becomes an
+  empty `input` object on the Messages side; the tool loop stays in the client.
+- **The two extra protocol rows are minimal probes.** Chat Completions and Anthropic Messages get one
+  non-streaming text request each — no tool loop, no streaming, no grade; only the full Responses detector
+  carries a level.
+- **The access conclusion is a summary, not a test.** It is computed in the result page from the existing
+  protocol rows and adds no request and no verdict change; fallback costs are qualitative (no measured
+  latency or token figures).
+- **No live third-party E2E was run for the Chat Completions entry.** Those gateway tests run against
+  loopback stubs or an in-process gateway with a loopback upstream; the 0.5.0 Claude Code E2E remains the
+  only real-client evidence.
+- **It is a protocol adapter, not a credential vault.** An upstream key comes from `keyEnv` or the inbound
+  request and is never logged; the gateway binds `127.0.0.1` only.
 
 ## [0.5.0] — 2026-12-24
 

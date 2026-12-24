@@ -1,4 +1,4 @@
-﻿# codex-compat
+# codex-compat
 
 [![CI](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/tzq-tzq178/codex-compat/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -34,11 +34,11 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # The same checks as a local page, for people who would rather click than type flags.
-npx codex-compat-cli@0.5.0 gui
+npx codex-compat-cli@0.7.1 gui
 
 # A local protocol gateway for Anthropic Messages, OpenAI Responses and OpenAI Chat Completions
 # clients (loopback only).
-npx codex-compat-cli@0.5.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
+npx codex-compat-cli@0.7.1 gateway --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses --model gpt-5-codex
 ```
 
@@ -49,7 +49,7 @@ instead, and that route needs nothing but Node.
 The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `dist/gui/` and no `gui` command, so
 `npx codex-compat-cli@0.1.8 gui` exits `2` with `error: no target given` — measured on the published package, whose
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
-package from **0.2.0** on (0.5.0: 60 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
+package from **0.2.0** on (0.7.1: 62 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
 three-entry surface — 检测 (detect), 我的 API (my API) and 消息 (messages); 我的 API and 消息 stay empty by
 design (no saved API list and no message history exist). The detect screen names the three protocols it can
 check — OpenAI Responses through the full detector, OpenAI Chat Completions and Anthropic Messages through one
@@ -57,7 +57,11 @@ minimal live text probe each in a real run — alongside the one question (an ad
 result page lists one row per protocol with that protocol's own status, HTTP status, duration and model. It
 can fetch the model list from that address when asked or let you type the model instead,
 and the result screen gives one plain-language conclusion, folds the evidence, and prepares a redacted
-diagnostic report in Chinese and English to copy. Since **0.4.0** the result page can also preview and write
+diagnostic report in Chinese and English to copy. Since **0.7.1** the result page also states a four-way
+access conclusion — 原生兼容, 兼容层接入成功, 有限兼容, 失败或无法确认 — keeps the native Responses access and
+the converted Chat Completions / Messages access on separate rows, marks when the conversion route is actually
+used together with its qualitative cost, and keeps polling while a protocol probe is still running. Since
+**0.4.0** the result page can also preview and write
 the Codex config (`~/.codex/config.toml`, or `$CODEX_HOME/config.toml`) — with a backup, and a confirmation
 bound to the preview it confirmed, so a stale preview is refused instead of overwriting anything — send one
 consent-gated minimal request to verify the written config, and `/history` lists finished local runs, compares
@@ -69,11 +73,12 @@ port is already taken the server moves to a free one and says so in the same out
 Since **0.5.0** the same binary also starts a local protocol gateway (`gateway`): one loopback server that
 accepts Anthropic Messages (`POST /v1/messages`) and OpenAI Responses (`POST /v1/responses`) and routes each
 model to an upstream, translating Messages ↔ Responses — text, tool calls and SSE — so a Claude Code client
-can be pointed at a Responses-only gateway. The **0.6.0** milestone (pending release) adds the OpenAI Chat
-Completions entry (`POST /v1/chat/completions`) and the Chat Completions ↔ Responses / Messages ↔ Chat
-Completions translation, including non-streaming and streaming tool-call loops. See
+can be pointed at a Responses-only gateway. Since **0.7.1** the gateway also accepts an OpenAI Chat
+Completions entry (`POST /v1/chat/completions`) and translates Chat Completions ↔ Responses / Messages ↔ Chat
+Completions, including non-streaming and streaming tool-call loops. See
 [Local protocol gateway: `gateway`](#local-protocol-gateway-gateway) below, and the acceptance records in
-[docs/acceptance-0.5.md](docs/acceptance-0.5.md) and [docs/acceptance-0.6.md](docs/acceptance-0.6.md).
+[docs/acceptance-0.5.md](docs/acceptance-0.5.md), [docs/acceptance-0.6.md](docs/acceptance-0.6.md) and
+[docs/acceptance-0.7.md](docs/acceptance-0.7.md).
 
 The key you type there is handed to the run as an environment variable and never as an argument: it is not
 written to a log, a report or a run snapshot, and it is only ever sent to the address you typed.
@@ -123,7 +128,7 @@ A mock run also says so out loud — every format opens with an `OFFLINE DEMO` b
 > for testing purposes, contains no OpenAI code and embeds no vendor's error catalogue. It is not a
 > certification: a green run says the wire format held, and it says nothing about what the model answers.
 
-> **This tree is `0.5.0`.** Mock evidence is not gateway evidence; the
+> **This tree is `0.7.1`.** Mock evidence is not gateway evidence; the
 > [tested-endpoints](#tested-endpoints) table below is the only real-run evidence claimed, and it fills in
 > from redacted reports rather than promises. Version history and defect fixes: [CHANGELOG](CHANGELOG.md).
 > One redacted report from a gateway that passes — or fails differently — is the most useful thing you can send.
@@ -278,8 +283,8 @@ enforced before the transform runs: `fail-no-tools` breaks scenario `c`'s forced
 queue. The evidence a reader sees is therefore the defect under test, not that plus everything the mode happened
 to match.
 
-Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.5.0` package ships `dist/`,
-`fixtures/`, `docs/*.md` and the root documents — 60 entries, 22 of them under `dist/gui/` (the page's build
+Those samples live in the repository, not in the npm tarball. The `codex-compat-cli@0.7.1` package ships `dist/`,
+`fixtures/`, `docs/*.md` and the root documents — 62 entries, 22 of them under `dist/gui/` (the page's build
 output; the gateway is compiled into `dist/cli.js`). The earlier `0.1.8` package had 36 entries and no `dist/gui/`
 (both counts printed by `npm pack --dry-run --json`). Byte counts are not written down here on purpose: they move whenever a shipped
 document changes, so this page would be stale the next time it is edited — `npm run check:pack` prints them for
@@ -448,8 +453,8 @@ Exit codes: `0` no configuration problem, `1` configuration problems found, `2` 
 
 ## Local protocol gateway: `gateway`
 
-`gateway` (new in **0.5.0**; the Chat Completions entry below is part of the **0.6.0** milestone, pending
-release) is a small loopback HTTP server that speaks the protocols this tool knows and routes each request by
+`gateway` (new in **0.5.0**; the Chat Completions entry below ships since **0.7.1**) is a small loopback HTTP
+server that speaks the protocols this tool knows and routes each request by
 model to an upstream you name. It is for pointing existing clients at a gateway that speaks another protocol —
 the wire translation runs here, on this machine.
 
@@ -473,13 +478,13 @@ and a routes file's `protocol` accept `openai-chat-completions`.
 
 ```bash
 # one shared upstream (flag mode); a loopback upstream needs no allow flag
-npx codex-compat-cli@0.5.0 gateway --port 4570 \
+npx codex-compat-cli@0.7.1 gateway --port 4570 \
   --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses \
   --model claude-gateway
 
 # or a routes file: [{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]
-npx codex-compat-cli@0.5.0 gateway --routes ./gateway-routes.json
+npx codex-compat-cli@0.7.1 gateway --routes ./gateway-routes.json
 ```
 
 It binds `127.0.0.1` only (default port 4570; `--port 0` picks a free one) and prints its two entry addresses.
@@ -516,7 +521,7 @@ jobs:
     steps:
       - name: Check the gateway speaks the Responses dialect
         run: |
-          npx -y codex-compat-cli@0.5.0 check \
+          npx -y codex-compat-cli@0.7.1 check \
             --base-url "$GATEWAY_URL" \
             --model "$GATEWAY_MODEL" \
             --allow-remote \
