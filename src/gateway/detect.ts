@@ -201,8 +201,14 @@ export function detectAndValidate(method: string, pathname: string, rawBody: str
           if (!isRecord(call) || typeof call['id'] !== 'string' || !isRecord(fn) || typeof fn['name'] !== 'string') {
             return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls.${j}: id, function.name and function.arguments are required` };
           }
-          if (typeof fn['arguments'] !== 'string') {
-            return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls.${j}.function.arguments: must be a string` };
+          // Some clients send function.arguments as a JSON object. The protocol
+          // carries a JSON string, so normalize exactly once here; the same
+          // value is then forwarded to every upstream protocol.
+          const rawArguments = fn['arguments'];
+          if (isRecord(rawArguments)) {
+            fn['arguments'] = JSON.stringify(rawArguments);
+          } else if (typeof rawArguments !== 'string') {
+            return { ok: false, status: 400, protocol: route.protocol, type: 'invalid_request_error', message: `messages.${i}.tool_calls.${j}.function.arguments: must be a string or an object` };
           }
         }
       }

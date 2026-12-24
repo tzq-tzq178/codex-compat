@@ -213,6 +213,7 @@ interface AnthropicTextBlock {
 }
 
 interface AnthropicToolBlock {
+  /** -1 until the block is announced at the first arguments fragment or at finish. */
   index: number;
   callId: string;
   name: string;
@@ -288,7 +289,12 @@ export class AnthropicFromChatStreamTranslator {
 
   private handleFrame(data: string): string {
     if (data === '') return '';
-    if (data === '[DONE]') return this.finish();
+    if (data === '[DONE]') {
+      // The transport terminator alone is not a successful completion: the
+      // protocol also requires a finish_reason on a choice.
+      if (this.finishReason === null) return this.fail('upstream stream sent [DONE] before a finish_reason');
+      return this.finish();
+    }
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
@@ -380,32 +386,27 @@ export class AnthropicFromChatStreamTranslator {
     const argsFragment = stringValue(fn['arguments']) ?? '';
 
     let block = this.toolBlocks.get(callIndex);
-    let out = '';
     if (block === undefined) {
       if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return '';
-      // Content blocks must stream sequentially; close an open text block first.
-      out += this.closeTextBlock();
       block = {
-        index: this.nextBlockIndex++,
+        index: -1,
         callId: id.length > 0 ? id : `toolu_${this.toolBlocks.size}`,
-        name: nameFragment,
+        name: '',
         arguments: '',
         open: true,
       };
       this.toolBlocks.set(callIndex, block);
-      out += sseEvent('content_block_start', {
-        type: 'content_block_start',
-        index: block.index,
-        content_block: { type: 'tool_use', id: block.callId, name: block.name, input: {} },
-      });
-    } else if (nameFragment.length > 0 && block.name.length === 0) {
-      block.name = nameFragment;
-    } else if (nameFragment.length > 0 && !block.name.endsWith(nameFragment)) {
-      block.name += nameFragment;
     }
+    // A tool name may arrive in several fragments; each call keeps its own
+    // name, concatenated in arrival order. The block is announced only once
+    // arguments arrive (or at finish), so content_block_start carries the full
+    // name instead of a prefix.
+    if (nameFragment.length > 0) block.name += nameFragment;
 
+    let out = '';
     if (argsFragment.length > 0) {
       block.arguments += argsFragment;
+      out += this.startToolBlock(block);
       out += sseEvent('content_block_delta', {
         type: 'content_block_delta',
         index: block.index,
@@ -415,18 +416,32 @@ export class AnthropicFromChatStreamTranslator {
     return out;
   }
 
+  private startToolBlock(block: AnthropicToolBlock): string {
+    if (block.index >= 0) return '';
+    // Content blocks must stream sequentially; close an open text block first.
+    let out = this.closeTextBlock();
+    block.index = this.nextBlockIndex++;
+    out += sseEvent('content_block_start', {
+      type: 'content_block_start',
+      index: block.index,
+      content_block: { type: 'tool_use', id: block.callId, name: block.name, input: {} },
+    });
+    return out;
+  }
+
   private finish(): string {
     if (this.finished || this.failed) return '';
     let out = this.emitStart();
     out += this.closeTextBlock();
     for (const block of this.toolBlocks.values()) {
+      out += this.startToolBlock(block);
       if (!block.open) continue;
       block.open = false;
       out += sseEvent('content_block_stop', { type: 'content_block_stop', index: block.index });
     }
     const finishReason = this.finishReason;
     let stopReason: string;
-    if (finishReason === 'tool_calls' || this.toolBlocks.size > 0) stopReason = 'tool_use';
+    if (finishReason === 'tool_calls' || finishReason === 'function_call') stopReason = 'tool_use';
     else if (finishReason === 'length') stopReason = 'max_tokens';
     else if (finishReason === 'content_filter') stopReason = 'refusal';
     else stopReason = 'end_turn';
@@ -460,10 +475,12 @@ interface ResponsesMessageItem {
 interface ResponsesToolItem {
   callIndex: number;
   id: string;
+  /** -1 until the output item is announced at the first arguments fragment or at finish. */
   outputIndex: number;
   callId: string;
   name: string;
   args: string;
+  started: boolean;
 }
 
 export interface ResponsesFromChatStreamOptions {
@@ -531,7 +548,11 @@ export class ResponsesFromChatStreamTranslator {
 
   private handleFrame(data: string): string {
     if (data === '') return '';
-    if (data === '[DONE]') return this.finish();
+    if (data === '[DONE]') {
+      // [DONE] without a finish_reason is an incomplete stream, not a success.
+      if (this.finishReason === null) return this.fail('upstream stream sent [DONE] before a finish_reason');
+      return this.finish();
+    }
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
@@ -634,39 +655,28 @@ export class ResponsesFromChatStreamTranslator {
     const argsFragment = stringValue(fn['arguments']) ?? '';
 
     let item = this.toolItems.get(callIndex);
-    let out = '';
     if (item === undefined) {
       if (nameFragment.length === 0 && argsFragment.length === 0 && id.length === 0) return '';
-      const outputIndex = this.nextOutputIndex++;
       item = {
         callIndex,
         id: `fc_${callIndex}`,
-        outputIndex,
+        outputIndex: -1,
         callId: id.length > 0 ? id : `call_${callIndex}`,
-        name: nameFragment,
+        name: '',
         args: '',
+        started: false,
       };
       this.toolItems.set(callIndex, item);
-      out += sseEvent('response.output_item.added', {
-        type: 'response.output_item.added',
-        output_index: outputIndex,
-        item: {
-          id: item.id,
-          type: 'function_call',
-          status: 'in_progress',
-          call_id: item.callId,
-          name: item.name,
-          arguments: '',
-        },
-      });
-    } else if (nameFragment.length > 0 && item.name.length === 0) {
-      item.name = nameFragment;
-    } else if (nameFragment.length > 0 && !item.name.endsWith(nameFragment)) {
-      item.name += nameFragment;
     }
+    // Names may be split across fragments; each call concatenates its own
+    // fragments in arrival order. The output item is announced only once
+    // arguments arrive (or at finish), so its name is complete.
+    if (nameFragment.length > 0) item.name += nameFragment;
 
+    let out = '';
     if (argsFragment.length > 0) {
       item.args += argsFragment;
+      out += this.startToolItem(item);
       out += sseEvent('response.function_call_arguments.delta', {
         type: 'response.function_call_arguments.delta',
         item_id: item.id,
@@ -675,6 +685,24 @@ export class ResponsesFromChatStreamTranslator {
       });
     }
     return out;
+  }
+
+  private startToolItem(item: ResponsesToolItem): string {
+    if (item.started) return '';
+    item.started = true;
+    item.outputIndex = this.nextOutputIndex++;
+    return sseEvent('response.output_item.added', {
+      type: 'response.output_item.added',
+      output_index: item.outputIndex,
+      item: {
+        id: item.id,
+        type: 'function_call',
+        status: 'in_progress',
+        call_id: item.callId,
+        name: item.name,
+        arguments: '',
+      },
+    });
   }
 
   private finish(): string {
@@ -714,6 +742,7 @@ export class ResponsesFromChatStreamTranslator {
     }
 
     for (const tool of this.toolItems.values()) {
+      out += this.startToolItem(tool);
       out += sseEvent('response.function_call_arguments.done', {
         type: 'response.function_call_arguments.done',
         item_id: tool.id,
@@ -789,6 +818,7 @@ export class ChatFromResponsesStreamTranslator {
   private readonly parser = new SseParser();
   private readonly emittedText = new Map<string, string>();
   private readonly toolByItem = new Map<string, ChatToolState>();
+  private readonly itemIdByOutputIndex = new Map<number, string>();
   private completionId: string;
   private created = Math.floor(Date.now() / 1000);
   private started = false;
@@ -874,9 +904,17 @@ export class ChatFromResponsesStreamTranslator {
     return '';
   }
 
+  private emitToolName(state: ChatToolState, name: string): string {
+    if (name.length === 0 || state.name.length > 0) return '';
+    state.name = name;
+    return this.chunkFrame({
+      tool_calls: [{ index: state.index, function: { name } }],
+    });
+  }
+
   private ensureTool(itemId: string, callId: string, name: string): { state: ChatToolState; out: string } {
     let state = this.toolByItem.get(itemId);
-    if (state !== undefined) return { state, out: '' };
+    if (state !== undefined) return { state, out: this.emitToolName(state, name) };
     state = { index: this.nextToolIndex++, callId: callId.length > 0 ? callId : itemId, name, arguments: '' };
     this.toolByItem.set(itemId, state);
     this.sawToolUse = true;
@@ -908,15 +946,36 @@ export class ChatFromResponsesStreamTranslator {
     return '';
   }
 
+  private resolveItemId(payload: JsonObject, fallbackPrefix: string): string {
+    const itemId = stringValue(payload['item_id']);
+    if (itemId !== undefined && itemId.length > 0) return itemId;
+    // Some arguments events carry no item_id; output_index still identifies
+    // the item announced earlier.
+    const outputIndex = numberValue(payload['output_index']);
+    if (outputIndex !== undefined) {
+      const known = this.itemIdByOutputIndex.get(outputIndex);
+      if (known !== undefined) return known;
+      return `${fallbackPrefix}_${outputIndex}`;
+    }
+    return `${fallbackPrefix}_${this.toolByItem.size}`;
+  }
+
   private handleFrame(eventName: string | undefined, data: string): string {
-    if (data === '[DONE]') return '';
+    if (data === '') return '';
+    if (data === '[DONE]') {
+      // [DONE] is not the protocol's terminal event; without response.completed
+      // the stream is incomplete.
+      return this.fail('upstream stream sent [DONE] before response.completed');
+    }
     let payload: JsonObject;
     try {
       const parsed: unknown = JSON.parse(data);
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return this.fail('upstream returned a non-object stream chunk');
+      }
       payload = parsed as JsonObject;
     } catch {
-      return '';
+      return this.fail('upstream returned a non-JSON stream chunk');
     }
     const type = typeof payload['type'] === 'string' ? payload['type'] : eventName ?? '';
     let out = '';
@@ -940,6 +999,8 @@ export class ChatFromResponsesStreamTranslator {
       const item = payload['item'];
       if (isRecord(item) && item['type'] === 'function_call') {
         const itemId = stringValue(item['id']) ?? `item_${payload['output_index'] ?? this.toolByItem.size}`;
+        const addedIndex = numberValue(payload['output_index']);
+        if (addedIndex !== undefined) this.itemIdByOutputIndex.set(addedIndex, itemId);
         const callId = stringValue(item['call_id']) ?? stringValue(item['id']) ?? '';
         const name = stringValue(item['name']) ?? '';
         const { state, out: intro } = this.ensureTool(itemId, callId, name);
@@ -1003,7 +1064,7 @@ export class ChatFromResponsesStreamTranslator {
 
     if (type === 'response.function_call_arguments.delta') {
       out += this.emitStart();
-      const itemId = stringValue(payload['item_id']) ?? `call_${payload['output_index'] ?? 0}`;
+      const itemId = this.resolveItemId(payload, 'call');
       const delta = stringValue(payload['delta']) ?? '';
       const { state, out: intro } = this.ensureTool(itemId, itemId, '');
       out += intro;
@@ -1012,7 +1073,7 @@ export class ChatFromResponsesStreamTranslator {
     }
 
     if (type === 'response.function_call_arguments.done') {
-      const itemId = stringValue(payload['item_id']) ?? `call_${payload['output_index'] ?? 0}`;
+      const itemId = this.resolveItemId(payload, 'call');
       const full = stringValue(payload['arguments']) ?? '';
       const { state, out: intro } = this.ensureTool(itemId, itemId, '');
       out += intro;
@@ -1024,12 +1085,13 @@ export class ChatFromResponsesStreamTranslator {
       const item = payload['item'];
       if (isRecord(item)) {
         const itemId = stringValue(item['id']) ?? `item_${payload['output_index'] ?? 0}`;
+        const doneIndex = numberValue(payload['output_index']);
+        if (doneIndex !== undefined) this.itemIdByOutputIndex.set(doneIndex, itemId);
         if (item['type'] === 'function_call') {
           const callId = stringValue(item['call_id']) ?? stringValue(item['id']) ?? '';
           const name = stringValue(item['name']) ?? '';
           const { state, out: intro } = this.ensureTool(itemId, callId, name);
           out += intro;
-          if (state.name.length === 0 && name.length > 0) state.name = name;
           const full = stringValue(item['arguments']) ?? '';
           out += this.flushArguments(state, full);
         } else if (item['type'] === 'message') {
@@ -1082,7 +1144,6 @@ export class ChatFromResponsesStreamTranslator {
         const name = stringValue(rawItem['name']) ?? '';
         const { state, out: intro } = this.ensureTool(itemId.length > 0 ? itemId : `final_${this.toolByItem.size}`, callId, name);
         out += intro;
-        if (state.name.length === 0 && name.length > 0) state.name = name;
         out += this.flushArguments(state, stringValue(rawItem['arguments']) ?? '');
       } else if (rawItem['type'] === 'message') {
         const itemId = stringValue(rawItem['id']) ?? '';

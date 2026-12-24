@@ -131,8 +131,8 @@ Executed on 2026-12-24 on Windows with the repository's own vitest.
 | Chat Completions — whole file | 1 file, 20 passed |
 | Anthropic Messages regression (existing protocol) | 4 files, 53 passed |
 | OpenAI Responses regression (existing protocol) | 1 file, 11 passed |
-| All gateway suites | 6 files, 84 passed |
-| Whole suite (inside `npm run verify`) | 80 files, 902 passed |
+| All gateway suites | 7 files, 107 passed |
+| Whole suite (inside `npm run verify`) | 81 files, 925 passed |
 
 Commands (from the repository root):
 
@@ -155,17 +155,50 @@ npx vitest run tests/gateway-detect.test.ts tests/gateway-messages.test.ts \
 # OpenAI Responses regression
 npx vitest run tests/gateway-regression.test.ts
 
-# All six gateway suites
-npx vitest run tests/gateway-chat.test.ts tests/gateway-detect.test.ts \
-  tests/gateway-messages.test.ts tests/gateway-sse.test.ts \
-  tests/gateway-tools.test.ts tests/gateway-regression.test.ts
+# All gateway suites (including the row 01–04 repair regressions)
+npx vitest run tests/gateway-chat.test.ts tests/gateway-chat-repair.test.ts \
+  tests/gateway-detect.test.ts tests/gateway-messages.test.ts \
+  tests/gateway-sse.test.ts tests/gateway-tools.test.ts \
+  tests/gateway-regression.test.ts
 
 # Whole suite and the repository gates
 npm run verify
 ```
 
 `npm run verify` (typecheck, lint, `test:coverage`, build) exited `0` after the
-docs and code of this record were in place; coverage `All files` was 86.85 %.
+docs and code of this record were in place; coverage `All files` was 87.69 %.
+
+## 0.6 FAIL repair rows 01–04
+
+Four FAIL rows reported against the 0.6 delivery were stabilized as permanent
+regression tests (`tests/gateway-chat-repair.test.ts`, 23 cases; 17 red on
+`7805eed`, then green). Original FAIL line numbers and samples were not
+supplied in the work order, so each row binds to the reproduction recorded here.
+
+| Row | Root cause and frozen behavior | Regression |
+|---|---|---|
+| 01 Request normalization | `arguments` validation accepted only strings and rejected objects; Responses shorthand messages (no `type`) were dropped. Object `arguments` is now normalized once to a JSON string (kept for every upstream); legal string arguments stay verbatim; shorthand messages expand to standard messages keeping order and semantics. | 01a–01d (object, string, mixed order, chat→Responses) |
+| 02 Output mapping | `function_call_output` read `content` instead of `output`, losing or misreading the result. The `output` branch is now read per protocol; empty values keep the protocol's empty string; part arrays are concatenated as before. | 02a–02c (only `output`, `output`+`content` different, empty/parts) |
+| 03 Stream error & ending | Malformed frames were swallowed; a stream without the required `finish` still synthesized a successful ending. Malformed frames now return an observable error; a missing protocol termination signal is reported as stream-incomplete; a normal ending keeps the upstream finish reason. | 03a–03j (bad JSON, non-object, `[DONE]` before `finish_reason`, EOF, legal finish) |
+| 04 Tool name assembly | Streaming tool-name fragments were deduplicated by substring and leaked across calls. Names are now concatenated per call (by protocol call id / index) in arrival order and announced only when complete (or at finish for the Responses side). | 04a–04f (single fragmented, two interleaved, single frame, done-only name, `output_index` without `item_id`) |
+
+**Protocol semantics for row 03** (the "finish vs terminator" distinction):
+
+- **Chat Completions**: a choice's `finish_reason` is the protocol's completion
+  signal; `[DONE]` is only the transport terminator. `[DONE]` without a
+  `finish_reason` is stream-incomplete (error frame), never success.
+- **Responses (upstream)**: `response.completed` / `response.incomplete` is
+  the terminal event. `[DONE]` alone, a truncated EOF, or a non-JSON /
+  non-object frame is reported as an error; no `response.completed` is
+  synthesized on failure.
+- **Anthropic Messages (translated entry or pass-through)**: the terminal
+  signal is `message_stop` (stop reason in the preceding `message_delta`); a
+  missing terminator or an error event ends the stream as an error and never
+  emits a fabricated `message_stop`.
+- A stream that finishes normally keeps the upstream finish reason
+  (`stop` / `length` / `content_filter` / `tool_calls` → mapped stop
+  reasons); an incomplete stream emits exactly one error event and no
+  completion marker.
 
 ## Deviations and limits
 

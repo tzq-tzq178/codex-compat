@@ -165,8 +165,11 @@ export function responsesToChatRequest(body: JsonObject, upstreamModel: string):
       }
       if (!isRecord(rawItem)) throw new TranslationError('each input item must be an object');
       const itemType = rawItem['type'];
-      if (itemType === 'message') {
-        const role = rawItem['role'] === 'assistant' ? 'assistant' : rawItem['role'] === 'system' ? 'system' : 'user';
+      // Responses allows the shorthand EasyInputMessage {role, content} with no
+      // type field; expand it like a full message so it is not dropped.
+      if (itemType === 'message' || (itemType === undefined && typeof rawItem['role'] === 'string')) {
+        const rawRole = rawItem['role'];
+        const role = rawRole === 'assistant' ? 'assistant' : rawRole === 'system' || rawRole === 'developer' ? 'system' : 'user';
         messages.push({ role, content: responsesItemText(rawItem) });
         continue;
       }
@@ -194,7 +197,9 @@ export function responsesToChatRequest(body: JsonObject, upstreamModel: string):
       if (itemType === 'function_call_output') {
         const callId = stringValue(rawItem['call_id']) ?? stringValue(rawItem['id']);
         if (callId === undefined) throw new TranslationError('function_call_output item requires call_id');
-        messages.push({ role: 'tool', tool_call_id: callId, content: responsesItemText(rawItem) });
+        // function_call_output carries its payload in `output`, not `content`.
+        // An empty or absent output becomes the protocol's empty string.
+        messages.push({ role: 'tool', tool_call_id: callId, content: chatTextOfContent(rawItem['output']) });
         continue;
       }
       // Reasoning and other Responses-only items have no Chat equivalent.

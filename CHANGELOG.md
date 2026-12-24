@@ -30,8 +30,12 @@ released version with evidence in the repository.
 - **Streaming text**: SSE records split across network chunks are reassembled; `finish_reason` and `[DONE]`
   end the stream; an upstream interruption or a parse failure ends as a reported error frame, never a silent
   success. `--upstream-protocol` and a routes file's `protocol` accept `openai-chat-completions`.
-- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 80 files /
-  902 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
+- **0.6 FAIL repair (rows 01–04)**: object `function.arguments` is normalized once and kept as a JSON string
+  for every upstream; Responses shorthand messages and `function_call_output.output` are read without loss;
+  malformed stream frames and a missing `finish_reason` are reported instead of being swallowed or synthesized;
+  and tool names are assembled per call when fragments arrive interleaved (or only on the done item).
+- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 81 files /
+  925 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
 
 ## [0.5.0] — 2026-12-24
 
