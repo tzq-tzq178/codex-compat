@@ -26,6 +26,7 @@ let upstream: Server;
 let upstreamUrl = '';
 let upstreamPort = 0;
 const delayByModel = new Map<string, number>();
+const raceCount = new Map<string, number>();
 const upstreamRequests: Array<{ path: string; auth: string; body: string }> = [];
 
 interface SetupStateJson {
@@ -133,6 +134,28 @@ beforeAll(async () => {
           send(400, { error: { message: 'model not found: bad-model' } });
           return;
         }
+        if (model === 'retry-race') {
+          // Same configuration verified twice in a row: the older attempt answers LAST with a 503,
+          // the retry answers first with 200, so the test can tell which attempt the current view holds.
+          const call = (raceCount.get(model) ?? 0) + 1;
+          raceCount.set(model, call);
+          setTimeout(
+            () => {
+              if (call === 1) {
+                send(503, { error: { message: 'upstream overloaded' } });
+                return;
+              }
+              send(200, {
+                id: 'resp_race',
+                status: 'completed',
+                model,
+                output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }],
+              });
+            },
+            call === 1 ? 2500 : 0,
+          );
+          return;
+        }
         const delay = delayByModel.get(model) ?? 0;
         setTimeout(() => {
           send(200, {
@@ -180,6 +203,7 @@ afterAll(() => {
 
 beforeEach(() => {
   delayByModel.clear();
+  raceCount.clear();
 });
 
 describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000 }, () => {
@@ -446,6 +470,52 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     const finalState = await getState();
     expect(finalState.label).toBe('通过');
     expect(finalState.attemptId).toBe(passedAttempt);
+  });
+
+  it('a concurrent retry of the same configuration keeps the retry result when the older response returns last', async () => {
+    // The baseline starts a new verification on every POST /setup/verify, so two attempts for the
+    // same configuration can be in flight. The older one answers last here (retry-race upstream).
+    const response1 = await verifyConfig({ baseUrl: upstreamUrl, apiKey: GOOD_KEY, model: 'retry-race' });
+    expect(response1.status).toBe(303);
+    const first = await waitForState((state) => state.label === '验证中' && state.attemptId !== null);
+    const firstAttempt = String(first.attemptId);
+    // make sure the first attempt is the one that reached the upstream first
+    const upstreamStarted = Date.now();
+    while (
+      Date.now() - upstreamStarted < 10_000 &&
+      !upstreamRequests.some((entry) => entry.path.endsWith('/responses') && entry.body.includes('retry-race'))
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const response2 = await verifyConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'retry-race' });
+    expect(response2.status).toBe(303);
+    const retried = await waitForState(
+      (state) => state.label !== '验证中' && state.attemptId !== null && state.attemptId !== firstAttempt,
+    );
+    const retryAttempt = String(retried.attemptId);
+    expect(retryAttempt).not.toBe(firstAttempt);
+    expect(retried.label).toBe('通过');
+    expect(retried.checks.every((check) => check.status === 'passed')).toBe(true);
+
+    // the older attempt lands later on its own record; the current view must stay on the retry
+    const waitStarted = Date.now();
+    while (Date.now() - waitStarted < 15_000 && verifyRecord(firstAttempt).state === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    const oldRecord = verifyRecord(firstAttempt);
+    expect(oldRecord.state).toBe('completed');
+    expect(oldRecord.ok).toBe(false);
+    expect(oldRecord.verifyKind).toBe('server');
+    expect(oldRecord.failureStage).toBe('服务');
+
+    const afterLate = await getState();
+    expect(afterLate.label).toBe('通过');
+    expect(afterLate.attemptId).toBe(retryAttempt);
+    expect(afterLate.checks.every((check) => check.status === 'passed')).toBe(true);
+
+    const history = await (await fetch(`${base}/history`)).text();
+    expect(history).toContain(`data-run="${firstAttempt}"`);
+    expect(history).toContain(`data-run="${retryAttempt}"`);
   });
 
   it('a missing-field legacy record shows what it has and marks the rest 未知, without moving the current state', async () => {

@@ -25,7 +25,7 @@ failing; ⬜ Pending; 🟡 Blocked; `未验证` = no execution evidence in this 
 | S5 | The wizard reuses `init` | a wizard verification runs `planCodexInit` + `verifyCodexConfig` (`init --verify`'s own planner and minimal `POST /responses`), the same check order and failure stage as the command, and the record stores the outcome kind | 🟢 | `tests/gui-setup-server.test.ts` (`verifies through init's planner and verifyCodexConfig, and stores no key on disk`; `the wizard and init verifyCodexConfig agree on the same configuration: same verifyKind, checks and failure stage`); `src/gui/v5/setup.ts` (`checksFromVerify`) |
 | S6 | Failure prompt follows execution evidence | an unreachable URL fails at 连通, an invalid key at 认证, a rejected model at 模型; the wizard page and the result page name that stage and offer a retry with the current configuration | 🟢 | `tests/gui-setup-server.test.ts` (`unreachable URL…`, `invalid key…`, `rejected model…`) |
 | S7 | A retry uses the submitted configuration | fixing a field and pressing 带当前配置重试 writes a new record under the corrected configuration; the earlier failure stays in history | 🟢 | `tests/gui-setup-server.test.ts` (same three tests; each retries in the same form and checks the new state / config id) |
-| S8 | A result belongs to the configuration it was started for | current state is derived from records whose `configId` equals the current one; a late response for an old configuration never moves the current view — both orders (edit while in flight, and new-verification-first) | 🟢 | `tests/gui-setup-server.test.ts` (`a late response only moves the configuration it was started for`) |
+| S8 | A result belongs to the configuration it was started for | current state is derived from records whose `configId` equals the current one; a late response for an old configuration never moves the current view — both orders (edit while in flight, and new-verification-first) — and a same-configuration concurrent retry keeps the retry's result when the older response returns last | 🟢 | `tests/gui-setup-server.test.ts` (`a late response only moves the configuration it was started for`; `a concurrent retry of the same configuration keeps the retry result when the older response returns last`) |
 | S9 | Legacy records stay readable | a record without `configId` / missing checks still renders its usable fields; missing items read 未知 / `data-missing`, the current state is untouched, and the missing fields are named in the history report | 🟢 | `tests/gui-setup-server.test.ts` (`a missing-field legacy record shows what it has and marks the rest 未知, without moving the current state`) |
 | S10 | Evidence export and history report | `/report/:id/export.json|.md` and `/setup/export.json|.md` carry schema `codex-compat-setup-evidence/1`; `/history/export.json|.md` carries `codex-compat-history-report/1`; exported fields match the page; no key, header or response body; mask + fingerprint only | 🟢 | `tests/gui-setup-server.test.ts` (export assertions in the verify test and the legacy test); `src/gui/v5/setup.ts` (`buildSetupEvidence`, `renderSetupEvidenceMarkdown`) |
 | S11 | Mobile / keyboard / performance self-check | narrow-screen and keyboard-only passes recorded with browser and viewport; frame timings recorded, or marked 未验证 with the reason | 🟢 | real-browser self-check 33/33 (`browser-selfcheck-0.8.mjs`, Edge 159 headless via CDP; 390×844 and 390×360 mobile, 1440×900 desktop) — see "Second-round self-check" below |
@@ -160,12 +160,13 @@ npm run verify
 
 ## Results
 
-- Targeted: `tests/gui-setup-server.test.ts` — 11 passed (one process per file, real HTTP
+- Targeted: `tests/gui-setup-server.test.ts` — 12 passed (one process per file, real HTTP
   port, controllable upstream: 401 → 认证, 400 `bad-model` → 模型, delayed `slow-model`
-  for the late-response orders, plus a direct `verifyCodexConfig` comparison against the
-  wizard on the same configuration).
+  for the late-response orders, `retry-race` for the same-configuration concurrent retry,
+  plus a direct `verifyCodexConfig` comparison against the wizard on the same
+  configuration).
 - `npx tsc --noEmit`: 0 errors. `npx eslint src tests scripts`: clean.
-- Full `npm run verify`: exit 0, **87 files / 990 tests**, coverage 88.7 / 77.34 / 95.63 / 88.7 (log kept outside the repository).
+- Full `npm run verify`: exit 0, **87 files / 991 tests**, coverage 88.7 / 77.34 / 95.63 / 88.7 (log kept outside the repository).
 - Real-service first access with a real credential: not executed in this round (no
   credential supplied); the equivalent controllable-upstream cases are green, and the
   affected rows are marked accordingly in the return note.
