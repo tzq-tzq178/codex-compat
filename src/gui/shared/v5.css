@@ -433,6 +433,25 @@ button:disabled {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+a.setup-entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: var(--v5-accent);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--v5-step) var(--v5-spring);
+}
+a.setup-entry-link:hover {
+  background: var(--v5-accent-press);
+}
+.setup-entry {
+  margin: 0 0 20px;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

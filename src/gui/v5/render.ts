@@ -86,6 +86,8 @@ export interface V5DetectOptions {
   blockers?: string[];
   ready: boolean;
   inFlight: boolean;
+  /** 0.8: the current configuration's state, so the first screen can point at the wizard. */
+  setup?: { word: string; label: string; hint: string };
 }
 
 export function renderV5DetectPage(options: V5DetectOptions): string {
@@ -134,6 +136,12 @@ export function renderV5DetectPage(options: V5DetectOptions): string {
   <h1>${esc(t('detect.heading'))}</h1>
   <p class="lede">${esc(t('detect.lede'))}</p>
 </section>
+
+${options.setup === undefined ? '' : `<section class="panel setup-entry" id="setupEntry" data-setup-word="${esc(options.setup.word)}" aria-label="接入向导">
+  <p class="eyebrow">接入配置</p>
+  <p class="lede">当前配置：<strong>${esc(options.setup.label)}</strong> — ${esc(options.setup.hint)}</p>
+  <p><a class="setup-entry-link" id="setupEntryLink" href="/setup">进入接入向导：填写地址、Key 和模型</a></p>
+</section>`}
 
 ${protocolBand}
 
@@ -919,6 +927,7 @@ ${protocolBlock}
 
 <section class="actions-row">
   <button type="button" class="secondary" id="toggleEvidence" aria-expanded="false" aria-controls="evidence">${esc(t('result.evidence.title'))}</button>
+  <a class="text-link" id="setupLink" href="/setup">接入向导：填写地址、Key 和模型</a>
   <a class="text-link" id="historyLink" href="/history">运行记录</a>
   ${againLink}
 </section>

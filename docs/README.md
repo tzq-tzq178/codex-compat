@@ -1,6 +1,6 @@
 # `docs/`
 
-The reference pages, plus the images the README embeds. Sixteen files — the thirteen pages below, this index and the
+The reference pages, plus the images the README embeds. Seventeen files — the fourteen pages below, this index and the
 two case pages — each with one job; nothing here is a tutorial for its own sake.
 
 | Page | What it answers | Read it when |
@@ -18,6 +18,7 @@ two case pages — each with one job; nothing here is a tutorial for its own sak
 | [acceptance-0.5.md](acceptance-0.5.md) | The 0.5 milestone record: frozen acceptance rows P/M/T/C/S/R with their evidence, protocol detection precedence, Messages SSE timing and route matrices, Red/Green record and the real Claude Code tool-loop runs. | You are reviewing the Anthropic Messages gateway or its acceptance evidence. |
 | [acceptance-0.6.md](acceptance-0.6.md) | The 0.6 milestone record: the OpenAI Chat Completions entry and its non-streaming and streaming tool loops, the chat route matrix and detection rules, and the test commands and results behind each frozen row. | You are reviewing the Chat Completions gateway or its acceptance evidence. |
 | [acceptance-0.7.md](acceptance-0.7.md) | The 0.7 milestone record: the three-protocol detect screen and result rows, the four-way access conclusion (native / compatibility layer / limited / unconfirmed), the fallback-cost note, result-page polling and the typed-model config fix, with the tests behind each row. | You are reviewing the three-protocol local page or its acceptance evidence. |
+| [acceptance-0.8.md](acceptance-0.8.md) | The 0.8 milestone record: the central setup wizard (`/setup`) for address, key and model, the `init` planner and verification the wizard reuses, configuration-bound results with `待验证` / `验证中` / `通过` / `失败` / `未知`, late responses, legacy records, evidence and history exports, with the tests behind each row. | You are reviewing the setup wizard or its acceptance evidence. |
 | [cases/](cases/l2-self-hosted-gateway.md) | Redacted end-to-end captures of real runs: what was pointed at what, the verdict, the warnings it raised, the defect the run exposed and what it still does not prove. Two pages: [l2](cases/l2-self-hosted-gateway.md) (a gateway that reaches `CODEX-READY`) and [l3](cases/l3-streamed-continuation.md) (a gateway that refuses the streamed continuation, with the local reproducer). | You want evidence instead of a claim, or you are writing your own case. |
 
 `assets/` holds the images the README embeds — `demo.gif` (the zero-config run, three frames), `terminal-report.png`

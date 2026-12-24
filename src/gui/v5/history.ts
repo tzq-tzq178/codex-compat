@@ -13,6 +13,16 @@
 import { compareToBaseline } from '../../report/baseline.js';
 import type { BaselineComparison, Level, ReportEnvelope, Status, VerdictLevel } from '../../types.js';
 import { buildV5Result, type V5ResultModel, type V5VerdictKind } from './result.js';
+import { checksFromRecord } from './setup.js';
+import type { SetupCheck, VerifyRecord } from './setup.js';
+
+/** History rows include the wizard's verification records, whose kind is not a report verdict. */
+export type HistoryVerdictKind =
+  | V5VerdictKind
+  | 'verify-passed'
+  | 'verify-failed'
+  | 'verify-running'
+  | 'verify-unknown';
 
 /** The projection the CLI's own baseline comparison reads from one report. */
 interface ComparisonReport {
@@ -42,14 +52,25 @@ export interface HistoryEntry {
   endpointDisplay: string;
   /** Grouping key: mode + masked address + model. Never shown. */
   groupKey: string;
-  verdictKind: V5VerdictKind;
+  verdictKind: HistoryVerdictKind;
   headline: string;
   level: string | null;
   demo: boolean;
   hasReport: boolean;
   report: unknown | null;
-  result: V5ResultModel;
+  result: V5ResultModel | null;
   mockScenario: string | null;
+  /** A report run, or one verification attempt started from the setup wizard. */
+  kind: 'run' | 'verify';
+  /** The saved configuration this record belongs to, when the record carries one. */
+  configId: string | null;
+  /** The wizard's four checks, for a verification record. Null for a report run. */
+  checks: SetupCheck[] | null;
+  failureStage: string | null;
+  /** 通过 / 失败 / 验证中 / 未知 — only verification records carry this word. */
+  statusWord: string | null;
+  /** Fields this record lacks that a verdict would need (shown as 未知, never guessed). */
+  missingFields: string[];
 }
 
 export interface HistoryChangeRow {
@@ -93,6 +114,7 @@ function buildEntry(source: HistorySource): HistoryEntry | null {
   const record = source.record;
   const runId = text(record.runId);
   if (runId === null) return null;
+  if (record.kind === 'verify') return buildVerifyEntry(record, runId);
   const state = text(record.state) ?? 'unknown';
   const mode: 'mock' | 'real' = record.mode === 'mock' ? 'mock' : 'real';
   const config = isRecord(record.config) ? record.config : null;
@@ -110,6 +132,7 @@ function buildEntry(source: HistorySource): HistoryEntry | null {
     report === null && state === 'completed' ? '报告文件缺失或无法读取' : result.headline;
   const endpointDisplay = result.endpointDisplay ?? (rawBaseUrl !== '' ? rawBaseUrl : '—');
   const model = result.model ?? text(config?.model);
+  const configId = text(record.configId);
   return {
     runId,
     state,
@@ -127,6 +150,75 @@ function buildEntry(source: HistorySource): HistoryEntry | null {
     report,
     result,
     mockScenario,
+    kind: 'run',
+    configId,
+    checks: null,
+    failureStage: text(record.failureStage),
+    statusWord: null,
+    // A record written before 0.8 has no configuration link: the fields it does carry stay
+    // readable, and anything a verdict would need is listed here instead of being inferred.
+    missingFields: configId === null ? ['配置关联'] : [],
+  };
+}
+
+/** A readable endpoint for history pages: drop any query string or fragment a token could hide in. */
+function displayUrl(value: string | null): string | null {
+  if (value === null || value === '') return null;
+  return value.split(/[?#]/)[0] ?? value;
+}
+
+const VERIFY_STATE_WORDS: Record<string, string> = {
+  running: '验证中',
+  pending: '验证中',
+};
+
+/**
+ * A setup-wizard verification record. Its state is the same five-word vocabulary the setup page
+ * uses; a record missing the check list keeps every item at 未知 instead of scoring it.
+ */
+function buildVerifyEntry(record: Record<string, unknown>, runId: string): HistoryEntry {
+  const state = text(record.state) ?? 'unknown';
+  const configId = text(record.configId);
+  const checks = checksFromRecord(record as unknown as VerifyRecord);
+  const ok = record.ok === true ? true : record.ok === false ? false : null;
+  const failed = checks.some((check) => check.status === 'failed');
+  const running = VERIFY_STATE_WORDS[state] !== undefined;
+  const statusWord = running ? '验证中' : ok === true ? '通过' : ok === false || failed ? '失败' : '未知';
+  const verdictKind: HistoryVerdictKind = running
+    ? 'verify-running'
+    : statusWord === '通过'
+      ? 'verify-passed'
+      : statusWord === '失败'
+        ? 'verify-failed'
+        : 'verify-unknown';
+  const missingFields: string[] = [];
+  if (configId === null) missingFields.push('配置关联');
+  if (!Array.isArray(record.checks)) missingFields.push('检查项');
+  const model = text(record.model);
+  const baseUrl = displayUrl(text(record.baseUrl));
+  return {
+    runId,
+    state,
+    mode: 'real',
+    startedAt: text(record.startedAt),
+    endedAt: text(record.endedAt),
+    model,
+    endpointDisplay: baseUrl ?? '—',
+    groupKey: `verify\u0000${configId ?? ''}\u0000${model ?? ''}`,
+    verdictKind,
+    headline: text(record.headline) ?? `接入验证：${statusWord}`,
+    level: null,
+    demo: false,
+    hasReport: false,
+    report: null,
+    result: null,
+    mockScenario: null,
+    kind: 'verify',
+    configId,
+    checks,
+    failureStage: text(record.failureStage),
+    statusWord,
+    missingFields,
   };
 }
 
@@ -263,6 +355,55 @@ export function buildHistoryComparison(current: HistoryEntry, previous: HistoryE
 /** Which runs have a mock configuration that can be re-run directly (no key, no consent needed). */
 export function canRerunDirectly(entry: HistoryEntry): boolean {
   return entry.mode === 'mock' && entry.mockScenario !== null;
+}
+
+export interface HistoryReportRow {
+  id: string;
+  kind: 'run' | 'verify';
+  entry: 'detect' | 'wizard';
+  startedAt: string | null;
+  endedAt: string | null;
+  state: string;
+  configId: string | null;
+  /** 通过 / 失败 / 验证中 / 未知 for a verification record; null for a report run. */
+  status: string | null;
+  verdictKind: string;
+  failureStage: string | null;
+  checks: Array<{ id: string; label: string; status: string; word: string }> | null;
+  missingFields: string[];
+  headline: string;
+}
+
+export interface HistoryReport {
+  schema: 'codex-compat-history-report/1';
+  generatedAt: string;
+  rows: HistoryReportRow[];
+}
+
+/** One row per record with what a reviewer needs to compare items: id, time, checks, missing fields. */
+export function buildHistoryReport(entries: HistoryEntry[], generatedAt: string): HistoryReport {
+  return {
+    schema: 'codex-compat-history-report/1',
+    generatedAt,
+    rows: entries.map((entry) => ({
+      id: entry.runId,
+      kind: entry.kind,
+      entry: entry.kind === 'verify' ? 'wizard' : 'detect',
+      startedAt: entry.startedAt,
+      endedAt: entry.endedAt,
+      state: entry.state,
+      configId: entry.configId,
+      status: entry.statusWord,
+      verdictKind: entry.verdictKind,
+      failureStage: entry.failureStage,
+      checks:
+        entry.checks === null
+          ? null
+          : entry.checks.map((check) => ({ id: check.id, label: check.label, status: check.status, word: check.word })),
+      missingFields: entry.missingFields,
+      headline: entry.headline,
+    })),
+  };
 }
 
 /** The status word for an assertion row in the comparison table (never the bare machine token). */

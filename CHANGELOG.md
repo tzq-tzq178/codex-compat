@@ -10,6 +10,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### The workbench speaks one setup path: wizard, configuration-bound results, honest history (0.8, pending release)
+
+- **One setup entry** (`/setup`): address, API key and model name in one form, reachable from the
+  first screen (`#setupEntry`) and the result page (`#setupLink`); the model is always typeable and
+  a failed/empty model list is explained in place without blocking a typed model.
+- **Key handling**: the saved key is shown only as a mask (`sk-••••••••01`), stored as a mask plus a
+  one-way fingerprint in `setup/config.json`, kept in memory for the run and handed to the verifier
+  through the environment; no log, report or run record carries it.
+- **`init` reuse**: 验证接入 runs `planCodexInit` + `verifyCodexConfig` — the same configuration
+  planning and the same minimal `POST /responses` as `init --verify` — and records the outcome kind,
+  failure stage and per-check evidence (`config`, `connect`, `auth`, `model`).
+- **Results belong to a configuration**: the current state is `待验证` / `验证中` / `通过` / `失败`,
+  derived from records whose `configId` matches the saved configuration; editing URL, key or model
+  starts a new configuration, the old result stays in `/history`, and a late response only updates
+  its own record (both orderings covered by tests).
+- **History**: verify records appear next to run records with their check list; a record missing
+  `configId` or `checks` shows what it has and marks the rest `未知` (`data-missing`).
+- **Evidence exports**: `/history/export.json` / `.md` (`codex-compat-history-report/1`) and
+  `/report/<id>/export.json` / `.md` plus `/setup/export.json` / `.md`
+  (`codex-compat-setup-evidence/1`); masks and fingerprints only.
+- Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (10 cases).
+
 ## [0.7.1] — 2026-12-25
 
 Release round: the package ships the OpenAI Chat Completions entry and its two tool loops (the 0.6

@@ -61,6 +61,11 @@ diagnostic report in Chinese and English to copy. Since **0.7.1** the result pag
 access conclusion — 原生兼容, 兼容层接入成功, 有限兼容, 失败或无法确认 — keeps the native Responses access and
 the converted Chat Completions / Messages access on separate rows, marks when the conversion route is actually
 used together with its qualitative cost, and keeps polling while a protocol probe is still running. Since
+the 0.8 work (not yet released) the first screen also leads into an access wizard (`/setup`) where the address, the key and the model
+are entered in one form; saving the form and pressing 验证接入 runs the same `init` planner and the same minimal
+`POST …/responses` that `init --verify` runs, and the result page states the conclusion for that configuration —
+`待验证` until it has one, `验证中` while it runs, `通过` or `失败` after, `未知` for old records that lack the
+evidence — with the key stored only as a mask and a one-way fingerprint. Since
 **0.4.0** the result page can also preview and write
 the Codex config (`~/.codex/config.toml`, or `$CODEX_HOME/config.toml`) — with a backup, and a confirmation
 bound to the preview it confirmed, so a stale preview is refused instead of overwriting anything — send one

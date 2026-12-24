@@ -58,9 +58,23 @@ import { t } from '../src/gui/v5/strings.js';
 import {
   buildHistoryComparison,
   buildHistoryEntries,
+  buildHistoryReport,
   previousEntry,
 } from '../src/gui/v5/history.js';
-import { renderV5HistoryPage } from '../src/gui/v5/render-history.js';
+import { renderHistoryReportMarkdown, renderV5HistoryPage } from '../src/gui/v5/render-history.js';
+import {
+  buildSetupConfig,
+  buildSetupEvidence,
+  checksAfterInterruption,
+  checksFromVerify,
+  checksWhileRunning,
+  deriveSetupState,
+  keyFingerprintOf,
+  normalizeBaseUrlInput,
+  renderSetupEvidenceMarkdown,
+  validateSetupInput,
+} from '../src/gui/v5/setup.js';
+import { renderV5SetupPage, renderVerifyRecordPage } from '../src/gui/v5/render-setup.js';
 import { renderV5InitPage } from '../src/gui/v5/render-init.js';
 import { applyCodexInit, fingerprintCodexInitPlan, planCodexInit, resolveCodexConfigPath } from '../src/codex-config/init.js';
 import { verifyCodexConfig } from '../src/codex-config/verify.js';
@@ -411,6 +425,7 @@ function renderDetectV5(config, options = {}) {
     blockers: options.showErrors === true ? view.blockers : [],
     ready: view.ready,
     inFlight: options.runInFlight === true,
+    setup: setupEntryFor(),
   });
   return { view, page };
 }
@@ -1671,6 +1686,312 @@ function enqueueRun(config) {
   return run;
 }
 
+// ---------------------------------------------------------------------------
+// 0.8: the setup wizard — one place for URL, key and model; the check reuses init's planner
+// ---------------------------------------------------------------------------
+
+const SETUP_DIR = join(REPORT_ROOT, 'setup');
+const SETUP_CONFIG_FILE = join(SETUP_DIR, 'config.json');
+/** The scratch config a verify attempt reads back; never the operator's own config.toml. */
+const SETUP_VERIFY_TARGET = join(SETUP_DIR, 'verify-config.toml');
+
+function readSetupConfigOnDisk() {
+  try {
+    if (!existsSync(SETUP_CONFIG_FILE)) return null;
+    const parsed = JSON.parse(readFileSync(SETUP_CONFIG_FILE, 'utf8'));
+    if (parsed === null || typeof parsed !== 'object' || typeof parsed.configId !== 'string') return null;
+    if (typeof parsed.baseUrl !== 'string' || typeof parsed.model !== 'string') return null;
+    return {
+      configId: parsed.configId,
+      baseUrl: parsed.baseUrl,
+      model: parsed.model,
+      keyMask: typeof parsed.keyMask === 'string' ? parsed.keyMask : '',
+      keyFingerprint: typeof parsed.keyFingerprint === 'string' ? parsed.keyFingerprint : '',
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+      lastAttemptId: typeof parsed.lastAttemptId === 'string' ? parsed.lastAttemptId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The saved configuration (identity only). The key value lives in `setupKey`, never here. */
+let setupConfig = readSetupConfigOnDisk();
+/** The key for `setupConfig`, memory only: after a restart the mask stays and the key is asked again. */
+let setupKey = null;
+
+function persistSetupConfig() {
+  if (setupConfig === null) return;
+  try {
+    mkdirSync(SETUP_DIR, { recursive: true });
+    writeFileSync(SETUP_CONFIG_FILE, `${JSON.stringify(setupConfig, null, 2)}\n`, 'utf8');
+  } catch {
+    // A save that cannot reach disk shows up as a missing record on the next read; nothing else breaks.
+  }
+}
+
+function hasUsableSavedKey() {
+  return setupConfig !== null && setupKey !== null && setupConfig.keyFingerprint === keyFingerprintOf(setupKey);
+}
+
+function setupRecords() {
+  return listRuns().runs.filter((record) => record.kind === 'verify');
+}
+
+/** The first screen points at the wizard, with the current configuration's own state. */
+function setupEntryFor() {
+  const state = deriveSetupState(setupConfig, setupRecords());
+  const hint =
+    setupConfig === null
+      ? '还没有保存的接入配置：点进去在同一处填写地址、Key 和模型，再发一条最小请求。'
+      : state.word === 'unvalidated'
+        ? '这份配置还没有验证结果；验证之后，结论只属于这份配置。'
+        : state.word === 'running'
+          ? '这份配置的验证正在进行中。'
+          : state.word === 'passed'
+            ? '这份配置已通过验证；改 URL、Key 或模型都会回到待验证。'
+            : '这份配置的验证没有通过；点进去会带入当前配置重试。';
+  return { word: state.word, label: state.label, hint };
+}
+
+function writeVerifyRecord(record) {
+  try {
+    const dir = runDirFor(record.runId);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  } catch {
+    // Nothing to tell the page from here: the state read reports the record as missing.
+  }
+}
+
+function readVerifyRecord(runId) {
+  const record = readRunRecord(runId);
+  return record !== null && record.kind === 'verify' ? record : null;
+}
+
+function setupSourceOf(baseUrl) {
+  const normalized = normalizeBaseUrlInput(baseUrl);
+  return normalized.ok && normalized.loopback ? 'loopback-control' : 'remote-service';
+}
+
+function scrubFor(key) {
+  const redactor = new Redactor();
+  if (typeof key === 'string' && key !== '') redactor.addLiteral(key);
+  return (value) => (typeof value === 'string' && value !== '' ? redactor.text(value) : value);
+}
+
+function renderSetupPage(extra = {}) {
+  const records = setupRecords();
+  const state = deriveSetupState(setupConfig, records);
+  const hasRecord =
+    setupConfig !== null && records.some((record) => record.configId === setupConfig.configId);
+  const page = renderV5SetupPage({
+    css: CSS,
+    config: setupConfig,
+    state,
+    values: {
+      baseUrl: extra.values?.baseUrl ?? setupConfig?.baseUrl ?? '',
+      model: extra.values?.model ?? setupConfig?.model ?? '',
+    },
+    hasSavedKey: hasUsableSavedKey(),
+    keyMask: setupConfig?.keyMask ?? null,
+    errors: extra.errors,
+    notice: extra.notice ?? null,
+    hasRecord,
+  });
+  return { state, page, records };
+}
+
+/**
+ * Validate and store the three fields. An empty key field keeps the saved key; a changed URL,
+ * key or model changes the configuration id, so the previous result stays in history and the new
+ * configuration starts at 待验证.
+ */
+function saveSetupFromBody(body) {
+  const validated = validateSetupInput({
+    baseUrl: textOr(body.get('baseUrl')),
+    model: textOr(body.get('model')),
+    apiKey: textOr(body.get('apiKey')),
+    hasSavedKey: hasUsableSavedKey(),
+  });
+  if (!validated.ok) return { ok: false, errors: validated.errors };
+  const key = validated.key ?? setupKey;
+  if (key === null) {
+    return {
+      ok: false,
+      errors: { apiKey: '已保存的 Key 不在内存里了（服务重启过）：重新填一次 Key 才能继续。' },
+    };
+  }
+  const built = buildSetupConfig({
+    baseUrl: validated.baseUrl,
+    model: validated.model,
+    key,
+    updatedAt: now(),
+  });
+  const sameConfig = setupConfig !== null && setupConfig.configId === built.configId;
+  setupConfig = { ...built, lastAttemptId: sameConfig ? (setupConfig.lastAttemptId ?? null) : null };
+  if (validated.key !== null) setupKey = validated.key;
+  persistSetupConfig();
+  return { ok: true, config: setupConfig, key };
+}
+
+/**
+ * One verification attempt. The planner is `init`'s own (src/codex-config/init.ts), pointed at a
+ * scratch config under the report root so the operator's real config.toml is never written by a
+ * check; verifyCodexConfig then runs its minimal POST /responses exactly as `codex-compat init
+ * --verify` does.
+ */
+function startSetupVerify(config, key) {
+  const attemptId = `v${randomUUID().replace(/-/g, '').slice(0, 7)}`;
+  const record = {
+    runId: attemptId,
+    kind: 'verify',
+    entry: 'wizard',
+    state: 'running',
+    mode: 'live',
+    startedAt: now(),
+    endedAt: null,
+    configId: config.configId,
+    ok: null,
+    failureStage: null,
+    headline: '正在验证当前配置',
+    detail: null,
+    verifyKind: null,
+    status: null,
+    model: config.model,
+    keyMask: config.keyMask,
+    keyFingerprint: config.keyFingerprint,
+    source: setupSourceOf(config.baseUrl),
+    baseUrl: config.baseUrl,
+    config: { baseUrl: config.baseUrl, model: config.model, apiKeyEnv: GUI_KEY_ENV, keySource: 'value' },
+    checks: checksWhileRunning(),
+    error: null,
+  };
+  writeVerifyRecord(record);
+  if (setupConfig !== null && setupConfig.configId === config.configId) {
+    setupConfig = { ...setupConfig, lastAttemptId: attemptId };
+    persistSetupConfig();
+  }
+  setTimeout(() => {
+    void runSetupVerify(record, key);
+  }, 0);
+  return record;
+}
+
+async function runSetupVerify(record, key) {
+  const scrub = scrubFor(key);
+  const finish = (patch) => {
+    const next = { ...record, ...patch, endedAt: now() };
+    for (const field of ['headline', 'detail', 'error']) {
+      if (typeof next[field] === 'string') next[field] = scrub(next[field]);
+    }
+    writeVerifyRecord(next);
+    return next;
+  };
+  try {
+    const plan = planCodexInit(
+      { baseUrl: record.baseUrl, model: record.model, keyEnv: GUI_KEY_ENV, verdictLevel: '' },
+      {
+        path: SETUP_VERIFY_TARGET,
+        display: 'setup/verify-config.toml（本次验证的临时配置，不会改你的 config.toml）',
+        source: 'default',
+      },
+      null,
+    );
+    if (!plan.ok || typeof plan.newContent !== 'string') {
+      const message = plan.ok ? '配置校验没有给出可写入的内容' : plan.error;
+      finish({
+        state: 'completed',
+        ok: false,
+        failureStage: '配置校验',
+        headline: '验证没有开始：配置校验没通过',
+        detail: message,
+        verifyKind: 'config-invalid',
+        status: null,
+        checks: checksFromVerify({ ok: false, kind: 'config-invalid', requestSent: false, status: null, model: record.model, headline: '验证没有开始：配置校验没通过', detail: message }).checks,
+      });
+      return;
+    }
+    try {
+      mkdirSync(SETUP_DIR, { recursive: true });
+      writeFileSync(SETUP_VERIFY_TARGET, plan.newContent, 'utf8');
+    } catch (error) {
+      const message = `临时配置写不下去：${error instanceof Error ? error.message : String(error)}`;
+      finish({
+        state: 'completed',
+        ok: false,
+        failureStage: '配置校验',
+        headline: '验证没有开始：配置校验没通过',
+        detail: message,
+        verifyKind: 'config-invalid',
+        status: null,
+        checks: checksFromVerify({ ok: false, kind: 'config-invalid', requestSent: false, status: null, model: record.model, headline: '验证没有开始：配置校验没通过', detail: message }).checks,
+      });
+      return;
+    }
+    const verify = await verifyCodexConfig({
+      configPath: SETUP_VERIFY_TARGET,
+      apiKey: key,
+      env: { ...process.env, [GUI_KEY_ENV]: key },
+      consent: true,
+    });
+    const outcome = {
+      ok: verify.ok === true,
+      kind: String(verify.kind),
+      requestSent: verify.requestSent === true,
+      status: typeof verify.status === 'number' ? verify.status : null,
+      model: verify.model ?? record.model,
+      headline: verify.headline,
+      detail: verify.detail,
+    };
+    const checks = checksFromVerify(outcome);
+    finish({
+      state: 'completed',
+      ok: outcome.ok,
+      failureStage: checks.failureStage,
+      headline: outcome.headline,
+      detail: outcome.detail,
+      verifyKind: outcome.kind,
+      status: outcome.status,
+      checks: checks.checks,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    finish({
+      state: 'failed',
+      ok: false,
+      failureStage: '执行',
+      headline: '验证中断：没有拿到结果',
+      detail: message,
+      verifyKind: 'exception',
+      error: message,
+      checks: checksAfterInterruption(),
+    });
+  }
+}
+
+function setupEvidenceFor(config) {
+  return buildSetupEvidence({
+    config,
+    records: setupRecords(),
+    generatedAt: now(),
+  });
+}
+
+function renderVerifyPage(runId) {
+  const record = readVerifyRecord(runId);
+  if (record === null) return null;
+  const isCurrent = setupConfig !== null && record.configId === setupConfig.configId;
+  return renderVerifyRecordPage({
+    css: CSS,
+    record,
+    configId: typeof record.configId === 'string' ? record.configId : null,
+    configModel: isCurrent ? setupConfig.model : (typeof record.model === 'string' ? record.model : null),
+    configKeyMask: isCurrent ? setupConfig.keyMask : (typeof record.keyMask === 'string' ? record.keyMask : null),
+    isCurrent,
+  });
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   const path = url.pathname;
@@ -1838,8 +2159,25 @@ const server = createServer(async (request, response) => {
       return redirect(response, `/run/${run.id}`);
     }
 
+    const verifyExportMatch = /^\/report\/([A-Za-z0-9_-]+)\/export\.(json|md)$/.exec(path);
+    if (request.method === 'GET' && verifyExportMatch) {
+      const record = readVerifyRecord(verifyExportMatch[1]);
+      if (record === null) {
+        return send(response, 404, 'text/plain; charset=utf-8', '没有这条接入验证记录。\n');
+      }
+      const evidence = buildSetupEvidence({ config: setupConfig, records: [record], generatedAt: now() });
+      if (verifyExportMatch[2] === 'json') {
+        return send(response, 200, 'application/json; charset=utf-8', `${JSON.stringify(evidence, null, 2)}\n`);
+      }
+      return send(response, 200, 'text/markdown; charset=utf-8', renderSetupEvidenceMarkdown(evidence));
+    }
+
     const reportMatch = /^\/report\/([A-Za-z0-9_-]+)$/.exec(path);
     if (request.method === 'GET' && reportMatch) {
+      const verifyPage = renderVerifyPage(reportMatch[1]);
+      if (verifyPage !== null) {
+        return send(response, 200, 'text/html; charset=utf-8', verifyPage);
+      }
       const live = runs.get(reportMatch[1]) ?? null;
       const record = live === null ? readRunRecord(reportMatch[1]) : snapshotOf(live);
       if (record === null || typeof record.reportPath !== 'string' || !existsSync(record.reportPath)) {
@@ -1897,6 +2235,110 @@ const server = createServer(async (request, response) => {
       }
       const run = enqueueRun(config);
       return redirect(response, `/run/${run.id}`);
+    }
+
+    if (request.method === 'GET' && (path === '/history/export.json' || path === '/history/export.md')) {
+      const report = buildHistoryReport(
+        historyRowsFor().map((row) => row.entry),
+        now(),
+      );
+      if (path.endsWith('.json')) {
+        return send(response, 200, 'application/json; charset=utf-8', `${JSON.stringify(report, null, 2)}\n`);
+      }
+      return send(response, 200, 'text/markdown; charset=utf-8', renderHistoryReportMarkdown(report));
+    }
+
+    if (request.method === 'GET' && (path === '/setup' || path === '/setup/')) {
+      return send(response, 200, 'text/html; charset=utf-8', renderSetupPage().page);
+    }
+
+    if (request.method === 'GET' && (path === '/setup/export.json' || path === '/setup/export.md')) {
+      const evidence = setupEvidenceFor(setupConfig);
+      if (path.endsWith('.json')) {
+        return send(response, 200, 'application/json; charset=utf-8', `${JSON.stringify(evidence, null, 2)}\n`);
+      }
+      return send(response, 200, 'text/markdown; charset=utf-8', renderSetupEvidenceMarkdown(evidence));
+    }
+
+    if (request.method === 'GET' && path === '/api/setup') {
+      const state = deriveSetupState(setupConfig, setupRecords());
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ state }, null, 2));
+    }
+
+    if (request.method === 'POST' && path === '/api/setup/models') {
+      let payload = {};
+      try {
+        const raw = await readBody(request);
+        payload = raw === '' ? {} : JSON.parse(raw);
+      } catch {
+        payload = {};
+      }
+      const normalized = normalizeBaseUrlInput(textOr(payload?.baseUrl) ?? setupConfig?.baseUrl ?? null);
+      if (!normalized.ok) {
+        return send(
+          response,
+          200,
+          'application/json; charset=utf-8',
+          JSON.stringify({ state: 'failed', models: [], reasonClass: 'url', reasonText: normalized.error }, null, 2),
+        );
+      }
+      const typedKey = textOr(payload?.apiKey);
+      const key = typedKey ?? (hasUsableSavedKey() ? setupKey : null);
+      const flags = allowFlagsFor(normalized.value, true);
+      const lookup = await lookupModels({
+        baseUrl: normalized.value,
+        apiKey: key,
+        allowPrivate: flags.allowPrivate,
+        allowRemote: flags.allowRemote,
+      });
+      return send(
+        response,
+        200,
+        'application/json; charset=utf-8',
+        JSON.stringify(
+          {
+            state: lookup.state,
+            models: lookup.models ?? [],
+            reasonClass: lookup.reasonClass ?? null,
+            reasonText: lookup.reasonText ?? null,
+          },
+          null,
+          2,
+        ),
+      );
+    }
+
+    if (request.method === 'POST' && (path === '/setup/save' || path === '/setup/verify')) {
+      const body = new URLSearchParams(await readBody(request));
+      const wantsVerify = path === '/setup/verify';
+      if (body.get('useSaved') === '1') {
+        // Retry with the configuration that is saved right now: a field the operator edited in the
+        // form is not part of this path — 验证接入 saves the edited fields first and then verifies.
+        if (setupConfig === null || !hasUsableSavedKey() || setupKey === null) {
+          return send(
+            response,
+            200,
+            'text/html; charset=utf-8',
+            renderSetupPage({ notice: '这份配置的 Key 不在内存里了（服务重启过）：重新填写 Key 后再验证。' }).page,
+          );
+        }
+        startSetupVerify(setupConfig, setupKey);
+        return redirect(response, '/setup');
+      }
+      const saved = saveSetupFromBody(body);
+      if (!saved.ok) {
+        return send(
+          response,
+          400,
+          'text/html; charset=utf-8',
+          renderSetupPage({
+            errors: saved.errors,
+            values: { baseUrl: textOr(body.get('baseUrl')) ?? '', model: textOr(body.get('model')) ?? '' },
+          }).page,
+        );
+      }
+      if (wantsVerify) startSetupVerify(saved.config, saved.key);
+      return redirect(response, '/setup');
     }
 
     const initMatch = /^\/init\/([A-Za-z0-9_-]+)$/.exec(path);
