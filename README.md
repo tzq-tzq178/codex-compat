@@ -51,8 +51,11 @@ The earlier `0.1.8` release predates the page: its tarball has 36 entries, no `d
 `--help` command list stops at `check`, `codex-smoke`, `doctor`, `fixes` and `mock`. The page ships with the npm
 package from **0.2.0** on (0.5.0: 60 entries, 22 of them under `dist/gui/`). Since **0.3.0** the page is a
 three-entry surface — 检测 (detect), 我的 API (my API) and 消息 (messages); 我的 API and 消息 stay empty by
-design (no saved API list and no message history exist). The detect screen asks one question (an address, a
-key and a model), can fetch the model list from that address when asked or let you type the model instead,
+design (no saved API list and no message history exist). The detect screen names the three protocols it can
+check — OpenAI Responses through the full detector, OpenAI Chat Completions and Anthropic Messages through one
+minimal live text probe each in a real run — alongside the one question (an address, a key and a model); its
+result page lists one row per protocol with that protocol's own status, HTTP status, duration and model. It
+can fetch the model list from that address when asked or let you type the model instead,
 and the result screen gives one plain-language conclusion, folds the evidence, and prepares a redacted
 diagnostic report in Chinese and English to copy. Since **0.4.0** the result page can also preview and write
 the Codex config (`~/.codex/config.toml`, or `$CODEX_HOME/config.toml`) — with a backup, and a confirmation
@@ -142,16 +145,18 @@ report](docs/assets/html-report.png), which is the one that shows the red and gr
 ![the GUI first flow: an address, a key and a model](docs/assets/gui-first-flow.png)
 
 *The v5 first screen, captured from the packaged page (`node dist/cli.js gui`) on this checkout
-(2026-12-23): three entries (检测 / 我的 API / 消息) and one asked question in three fields — address,
-key and model. The model list can be fetched from that address and picked, or typed by hand; everything
-else stays folded in the advanced options. A demo run needs no endpoint at all.*
+(2026-12-24): three entries (检测 / 我的 API / 消息), the three protocols — OpenAI Responses, OpenAI Chat
+Completions and Anthropic Messages — and one asked question in three fields — address, key and model. The
+model list can be fetched from that address and picked, or typed by hand; everything else stays folded in
+the advanced options. A demo run needs no endpoint at all.*
 
 ![the result page of a demo run](docs/assets/gui-result.png)
 
-*The v5 result page of a demo (`--mock`) run: one plain-language conclusion and one next step, three
-answered questions (can it work / what is wrong / what to use), the folded evidence, and the redacted
-diagnostic report (Chinese / English) at the bottom of the page to copy. A demo run has no real address
-to hand to Codex, and the page says so instead of inventing one.*
+*The v5 result page of a demo (`--mock`) run: one plain-language conclusion, one protocol row each for
+Responses, Chat Completions and Messages (a demo run sends nothing, so all three read `未执行`), three answered
+questions (can it work / what is wrong / what to use), the folded evidence, and the redacted diagnostic
+report (Chinese / English) at the bottom of the page to copy. A demo run has no real address to hand to
+Codex, and the page says so instead of inventing one.*
 
 ## The verdict
 
@@ -726,7 +731,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (82 files, 933 tests)
+├── tests/          the vitest suite (83 files, 948 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

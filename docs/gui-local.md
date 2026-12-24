@@ -30,9 +30,12 @@ because it *is* the CLI that made them.
 ## What it costs
 
 A live run spends real quota. It sends up to `--max-requests` (default 8) real `POST …/responses` calls, plus
-whatever the individual checks issue, all to the address you typed; and the first screen's model-list lookup sends
-one request to that address when you leave the address field. Those calls may bill you, rate-limit you or consume
-your plan. `--mock`, `doctor` and the offline DEMO send nothing and cost nothing.
+whatever the individual checks issue, all to the address you typed. The same real run also sends one minimal
+non-streaming text request to `…/v1/chat/completions` and one to `…/v1/messages` (Anthropic Messages), so the result
+page can say whether those two protocols answer; the Responses detector stays the only full compatibility grade.
+The first screen's model-list lookup sends one request to that address when you leave the address field. Those
+calls may bill you, rate-limit you or consume your plan. `--mock`, `doctor` and the offline DEMO send nothing and
+cost nothing, and a demo run starts no protocol probe.
 
 ## What the page can and cannot touch
 
@@ -44,8 +47,10 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 - **The key you type lives in the process, not in a file.** The start form takes the key value; the page hands it
   to the execution side on the same loopback host, which puts it in the child process's environment
   (`CODEX_COMPAT_API_KEY`). It never reaches the command line, a log, a response or a run snapshot — the record
-  written beside a run keeps the variable *name*, not the value. `codex-compat check` itself still refuses
-  `--api-key` outright; there the value comes from `--api-key-env <NAME>`.
+  written beside a run keeps the variable *name*, not the value. The two protocol probes read the same in-memory
+  value only to put it in their own request headers; their result records keep no key and no host.
+  `codex-compat check` itself still refuses `--api-key` outright; there the value comes from
+  `--api-key-env <NAME>`.
 - **Loopback only.** The server binds `127.0.0.1`. It is not a shared service and has no authentication, because
   keeping it off every other interface is the boundary instead.
 - **Run output stays local.** A run's report lands in `gui-reports/<runId>/`, which `.gitignore` ignores for the
@@ -62,14 +67,14 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 
 | Page | Path | What it shows |
 | --- | --- | --- |
-| 检测 (v5 entry) | `/` | One asked question — does this gateway run Codex — with three fields (address, key, model) and one primary button. The model list is fetched once from the address when it is left, is searchable, and can always be typed by hand if the lookup fails. Offline demo or real endpoint is an explicit choice; real runs need the consent line. Advanced options (env name, mock scenario, limits, scenario selection) stay folded. |
+| 检测 (v5 entry) | `/` | One asked question — does this gateway run Codex — with three fields (address, key, model) and one primary button. The first screen names the three protocols side by side: OpenAI Responses (full detector), OpenAI Chat Completions and Anthropic Messages (one minimal text probe each in a real run). The model list is fetched once from the address when it is left, is searchable, and can always be typed by hand if the lookup fails. Offline demo or real endpoint is an explicit choice; real runs need the consent line. Advanced options (env name, mock scenario, limits, scenario selection) stay folded. |
 | 我的 API (v5 entry) | `/my-api` | An honest empty state: a local page keeps no saved API list and has no account, so nothing is shown instead of a placeholder list. Run history lives on its own page (`/history`), not here. |
 | 消息 (v5 entry) | `/messages` | An honest empty state for the same reason: no account, no server, no notifications. |
-| 结果 (v5 result) | `/report/<runId>` | The v5 result page built from one result model: the conclusion in human words (proto pass / proto fail / limited / account blocked / operational), three answered questions (can it work / what is the problem / what to use), one next step, the folded evidence (steps, counts, tested/not-tested lists, assertions) and the diagnostic report in Chinese and English with preview-then-confirm copy. The Codex config snippet appears only when the protocol conclusion allows it and the snapshot is still current; when it does, a link opens the write-preview page for `/init/<runId>`. |
+| 结果 (v5 result) | `/report/<runId>` | The v5 result page built from one result model: the conclusion in human words (proto pass / proto fail / limited / account blocked / operational), the three protocol rows (each with its own status, HTTP status, duration and model; a run that did not probe Chat/Messages reads `未执行`, never a fake pass), three answered questions (can it work / what is the problem / what to use), one next step, the folded evidence (steps, counts, tested/not-tested lists, assertions) and the diagnostic report in Chinese and English with preview-then-confirm copy. The Codex config snippet appears only when the protocol conclusion allows it and the snapshot is still current; when it does, a link opens the write-preview page for `/init/<runId>`. |
 | 运行历史 | `/history` | Finished runs on this machine, newest first, read from the same records the /runs page shows. Each row quotes the result model's headline, compares with the previous run of the same masked endpoint and model using the CLI's baseline rules (direction and per-assertion changes), offers a one-click mock rerun and, for a real run, a link back to the detect form with the model pre-filled — address and key are never carried back. |
 | Codex 配置 init | `/init/<runId>` | Preview of the change to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`): a line diff of the managed keys only — `model`, `model_provider`, `[model_providers.codex-compat]` — with every unrelated key and table carried through. Writes only after the operator clicks apply, backs the old file up as `.bak-<stamp>`, and is a no-op when the file already matches. The preview carries a signed plan token with the semantic fingerprint of the shown plan; apply rebuilds the plan from current state and refuses with 409 `STALE_PLAN` (no write, no backup, no temp file) when the confirmed plan and the current one differ — a missing, tampered, foreign-route or expired token is refused too. Afterwards the page offers one consent-gated minimal `POST …/responses` against the written file (key from the form for that request or from the `env_key` variable; never stored). |
 | D01 — start (legacy) | `/d01` (legacy query routes kept) | The previous start surface: detection mode, attribution, address/key/model, hard limits, scenario list, and the exact argv. |
-| D02 — run (legacy) | `/run/<runId>` | The run's lifecycle state in words, a timeline, per-scenario counters, failure detail, and recovery options (the v5 run page shows the same facts in the new shell). |
+| D02 — run (legacy) | `/run/<runId>` | The run's lifecycle state in words, a timeline, per-scenario counters, failure detail, and recovery options (the v5 run page shows the same facts in the new shell, plus the two protocol probe rows while a real run is in flight). |
 | D03 — result (legacy sample view) | `/d03` | The archived sample page: the conclusion the report itself reached (usable / operational / unusable / not measured), what it rests on, what it cannot prove, the four counts, the untested list, the failures, and the Codex config panel. `/d03` opens the committed samples without running anything. See [gui-d03-field-map.md](gui-d03-field-map.md). |
 | R01 — workspace | `/runs` | The workspace the frozen matrix asks for: every run record on disk (`gui-reports/<runId>/run.json`, written by the execution side on each transition), with its state, mode, start time, exit code and a way back in. A record past its 24-hour window is kept for the archive and offers no reconnect; a record that cannot be parsed is counted and reported, never hidden; the page starts nothing and re-runs nothing. |
 | R01 — projects | `/projects` | The cross-project view: one panel per project, five dimensions printed separately (processing, privacy, verification, documentation, export) with the basis for each value. It reads `gui-reports/projects.json` — written by `npm run snapshot:projects` — and never collects on demand; a dimension the snapshot did not measure reads `未提供`, and a snapshot older than 24 hours is marked expired and offers no action. |
@@ -81,7 +86,9 @@ The call boundary is the point of the whole thing, so it is worth stating plainl
 
 ## What it deliberately does not do
 
-- It does not reimplement the checks. Anything about compatibility is the CLI's answer, quoted.
+- It does not reimplement the checks. Anything about compatibility is the CLI's answer, quoted. The Chat and
+  Messages protocol probes each send one minimal text request and say only whether that protocol answers; they
+  never run a tool loop, never stream and never grade a result.
 - It does not show a progress ring, a percentage or an estimate it cannot derive. A pending run reads as pending.
 - It does not offer "continue" where resuming is not supported, and does not present an expired or evicted run as
   something you can still act on.

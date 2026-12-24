@@ -7,6 +7,7 @@
  * of a run. No renderer computes its own verdict.
  */
 import { buildCodexConfig } from '../../codex-config/index.js';
+import type { V5ProtocolId, V5ProtocolProbe, V5ProtocolStatus } from './protocol-probe.js';
 
 export type V5StepId = 'connect' | 'chat' | 'stream' | 'tools' | 'continue';
 export type V5StepStatus =
@@ -77,6 +78,23 @@ export interface V5ConfigView {
   snippet: string | null;
 }
 
+/** One protocol row on the result page: what was actually measured for that protocol. */
+export interface V5ProtocolRow {
+  id: V5ProtocolId;
+  name: string;
+  status: V5ProtocolStatus;
+  httpStatus: number | null;
+  detail: string;
+  responseModel: string | null;
+  durationMs: number | null;
+}
+
+export const V5_PROTOCOL_NAMES: Record<V5ProtocolId, string> = {
+  responses: 'OpenAI Responses',
+  chat: 'OpenAI Chat Completions',
+  messages: 'Anthropic Messages',
+};
+
 export interface V5ResultModel {
   state: V5State;
   verdictKind: V5VerdictKind;
@@ -92,6 +110,7 @@ export interface V5ResultModel {
   incomplete: boolean;
   failureLayer: string | null;
   steps: V5Step[];
+  protocols: V5ProtocolRow[];
   can: string[];
   canCaveat: boolean;
   problems: V5Problem[];
@@ -118,6 +137,8 @@ export interface V5ResultInput {
   config?: { baseUrl?: string | null; model?: string | null; apiKeyEnv?: string | null } | null;
   error?: string | null;
   reportPath?: string | null;
+  /** Probe results recorded with the run (chat + messages); Responses comes from the detector report. */
+  protocols?: { chat?: V5ProtocolProbe | null; messages?: V5ProtocolProbe | null } | null;
 }
 
 export const ACCOUNT_BLOCK_STATUSES = [401, 402, 403, 429] as const;
@@ -340,6 +361,52 @@ function emptySteps(runState: V5State): V5Step[] {
  * Build the single result model. `report` is the parsed report JSON (or null);
  * `runState` is the runner state when there is no report yet.
  */
+const PROTOCOL_STATUS_ZH: Record<V5ProtocolStatus, string> = {
+  passed: '通过',
+  failed: '失败',
+  running: '检测中',
+  'no-result': '无结果',
+  'not-run': '未执行',
+};
+const PROTOCOL_STATUS_EN: Record<V5ProtocolStatus, string> = {
+  passed: 'passed',
+  failed: 'failed',
+  running: 'running',
+  'no-result': 'no result',
+  'not-run': 'not run',
+};
+
+function protocolRow(
+  id: V5ProtocolId,
+  status: V5ProtocolStatus,
+  detail: string,
+  httpStatus: number | null = null,
+  responseModel: string | null = null,
+  durationMs: number | null = null,
+): V5ProtocolRow {
+  return { id, name: V5_PROTOCOL_NAMES[id], status, httpStatus, detail, responseModel, durationMs };
+}
+
+function probeRow(
+  id: 'chat' | 'messages',
+  probe: V5ProtocolProbe | null | undefined,
+  fallback: { status: V5ProtocolStatus; detail: string },
+): V5ProtocolRow {
+  if (probe === null || probe === undefined || typeof probe !== 'object') {
+    return protocolRow(id, fallback.status, fallback.detail);
+  }
+  const known: V5ProtocolStatus[] = ['passed', 'failed', 'running', 'no-result', 'not-run'];
+  const status = known.includes(probe.status) ? probe.status : 'no-result';
+  return protocolRow(
+    id,
+    status,
+    text(probe.detail) ?? fallback.detail,
+    typeof probe.httpStatus === 'number' ? probe.httpStatus : null,
+    text(probe.responseModel),
+    typeof probe.durationMs === 'number' ? probe.durationMs : null,
+  );
+}
+
 export function buildV5Result(input: V5ResultInput): V5ResultModel {
   const report = isRecord(input.report) ? input.report : null;
   const expired = input.expired === true;
@@ -390,6 +457,23 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     const steps = emptySteps(state);
     const can = [] as string[];
     const usage = state === 'not-run' ? [] : [nextStep];
+    const protocolFallbackStatus: V5ProtocolStatus =
+      state === 'running' ? 'running' : state === 'failed' ? 'failed' : 'not-run';
+    const protocolFallbackDetail =
+      state === 'running'
+        ? '检测进行中，尚未返回协议结论。'
+        : state === 'failed'
+          ? '运行没有完成，未得出协议结论。'
+          : state === 'stopped'
+            ? '检测已停止，未得出协议结论。'
+            : state === 'expired'
+              ? '结果已过期，请重新检测。'
+              : '还没有检测。';
+    const protocols: V5ProtocolRow[] = [
+      protocolRow('responses', protocolFallbackStatus, protocolFallbackDetail),
+      probeRow('chat', input.protocols?.chat, { status: protocolFallbackStatus, detail: protocolFallbackDetail }),
+      probeRow('messages', input.protocols?.messages, { status: protocolFallbackStatus, detail: protocolFallbackDetail }),
+    ];
     return {
       state,
       verdictKind: kind,
@@ -405,6 +489,7 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
       incomplete: false,
       failureLayer: null,
       steps,
+      protocols,
       can,
       canCaveat: false,
       problems: [],
@@ -721,6 +806,43 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
   const modelName = text(report.model) ?? snapModel;
   const counters = isRecord(report.counters) ? report.counters : {};
 
+  const protocolDemoDetail = '离线演示没有发送真实请求，未执行。';
+  const withStatus = (sentence: string): string => (worstStatus === null ? sentence : `HTTP ${String(worstStatus)}：${sentence}`);
+  const responsesStatus: V5ProtocolStatus = expired
+    ? 'not-run'
+    : demo
+      ? 'not-run'
+      : kind === 'protocol-pass'
+        ? 'passed'
+        : kind === 'protocol-fail' || kind === 'account-blocked' || kind === 'operational'
+          ? 'failed'
+          : 'no-result';
+  const responsesDetail = expired
+    ? '结果已过期，旧结论不再展示，请重新检测。'
+    : demo
+      ? protocolDemoDetail
+      : kind === 'protocol-pass'
+        ? `协议检测通过${level === null ? '' : `（等级 ${level}）`}。`
+        : kind === 'limited'
+          ? '检测没有跑完整，结论有限。'
+          : kind === 'protocol-fail'
+            ? `有 ${failedCritical.length} 项关键检查没有通过。`
+            : kind === 'account-blocked'
+              ? withStatus('账户或端点阻断了检测。')
+              : kind === 'operational'
+                ? withStatus('端点当前不可用或连接失败。')
+                : '没测出协议结论。';
+  const probeFallback: { status: V5ProtocolStatus; detail: string } = expired
+    ? { status: 'not-run', detail: '结果已过期，请重新检测。' }
+    : demo
+      ? { status: 'not-run', detail: protocolDemoDetail }
+      : { status: 'not-run', detail: '本次运行没有这项协议探测的记录。' };
+  const protocols: V5ProtocolRow[] = [
+    protocolRow('responses', responsesStatus, responsesDetail),
+    probeRow('chat', input.protocols?.chat, probeFallback),
+    probeRow('messages', input.protocols?.messages, probeFallback),
+  ];
+
   const diagnostic = buildDiagnostic({
     toolVersion,
     generatedAt,
@@ -739,6 +861,7 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     worstStatus,
     nextStep,
     nextStepEn,
+    protocols,
   });
 
   return {
@@ -756,6 +879,7 @@ export function buildV5Result(input: V5ResultInput): V5ResultModel {
     incomplete,
     failureLayer,
     steps,
+    protocols,
     can,
     canCaveat: kind === 'protocol-pass',
     problems,
@@ -794,6 +918,7 @@ function buildDiagnostic(input: {
   worstStatus: number | null;
   nextStep: string;
   nextStepEn: string;
+  protocols: V5ProtocolRow[];
 }): V5DiagnosticReport {
   const {
     toolVersion,
@@ -813,6 +938,7 @@ function buildDiagnostic(input: {
     worstStatus,
     nextStep,
     nextStepEn,
+    protocols,
   } = input;
   const failureStage = failedAssertions[0]?.scenario ?? (failureLayer !== null && failureLayer !== 'none' ? failureLayer : '无');
   const failedIds = failedAssertions.slice(0, 8).map((a) => a.id);
@@ -829,6 +955,8 @@ function buildDiagnostic(input: {
   const notTestedShort = notTested.slice(0, 4).map((line) => short(line, 140)).join('；') || '无';
   const testedShortEn = tested.slice(0, 6).map((line) => short(line, 120)).join('; ') || 'none';
   const notTestedShortEn = notTested.slice(0, 4).map((line) => short(line, 140)).join('; ') || 'none';
+  const protocolLineZh = `协议探测：${protocols.map((row) => `${row.name}：${PROTOCOL_STATUS_ZH[row.status]}`).join('；')}`;
+  const protocolLineEn = `Protocol probes: ${protocols.map((row) => `${row.name}: ${PROTOCOL_STATUS_EN[row.status]}`).join('; ')}`;
 
   const zh = [
     'codex-compat 诊断报告（已脱敏）',
@@ -838,6 +966,7 @@ function buildDiagnostic(input: {
     `模型：${model ?? '未提供'}`,
     `结论：${headline}${level === null ? '' : `（等级 ${level}）`}${demo ? '；来源：模拟演示' : '；来源：真实端点'}`,
     '证据范围：协议重放（没有运行真实 Codex 会话）',
+    protocolLineZh,
     `已验证范围：${testedShort}`,
     `未验证项：${notTestedShort}`,
     `失败阶段与状态码：${stageLine} / ${statusText}`,
@@ -854,6 +983,7 @@ function buildDiagnostic(input: {
     `Model: ${model ?? 'not provided'}`,
     `Conclusion: ${headlineEn}${level === null ? '' : ` (level ${level})`}${demo ? '; source: simulated demo' : '; source: live endpoint'}`,
     'Evidence scope: protocol replay (no real Codex session was run)',
+    protocolLineEn,
     `Tested: ${testedShortEn}`,
     `Not tested: ${notTestedShortEn}`,
     `Failure stage and status: ${stageLineEn} / ${statusTextEn}`,

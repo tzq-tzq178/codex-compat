@@ -31,6 +31,11 @@
   --v5-fold: 180ms;
   --v5-error: 140ms;
   --v5-press: 100ms;
+  /* One spring curve for every real interaction: buttons, folds, page switch.
+     The duration tokens above stay the source of truth; this only gives each
+     move the same overshoot-and-settle feel. Interrupting it is free: an
+     in-flight transition simply retargets to the new value. */
+  --v5-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --v5-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
@@ -75,7 +80,7 @@ a {
   border: 1px solid var(--v5-line);
   border-radius: var(--v5-radius-ctl);
   transform: translateY(-150%);
-  transition: transform var(--v5-step) ease;
+  transition: transform var(--v5-step) var(--v5-spring);
 }
 .skip-link:focus {
   transform: translateY(0);
@@ -132,7 +137,7 @@ a {
   color: var(--v5-ink);
   text-decoration: none;
   font-size: 14px;
-  transition: background-color var(--v5-step) ease;
+  transition: background-color var(--v5-step) var(--v5-spring);
 }
 .nav a:hover {
   background: #e8e8ed;
@@ -146,7 +151,7 @@ a {
   max-width: 980px;
   margin: 0 auto;
   padding: 20px 20px 56px;
-  animation: v5-fade var(--v5-page) ease-out;
+  animation: v5-fade var(--v5-page) var(--v5-spring);
 }
 
 .hero {
@@ -281,7 +286,7 @@ textarea {
   background: var(--v5-surface);
   border: 1px solid #b9b9c2;
   border-radius: var(--v5-radius-ctl);
-  transition: border-color var(--v5-step) ease;
+  transition: border-color var(--v5-step) var(--v5-spring);
 }
 input:focus-visible,
 select:focus-visible,
@@ -329,7 +334,7 @@ legend {
   border-radius: 999px;
   background: var(--v5-surface);
   cursor: pointer;
-  transition: background-color var(--v5-step) ease, border-color var(--v5-step) ease;
+  transition: background-color var(--v5-step) var(--v5-spring), border-color var(--v5-step) var(--v5-spring);
 }
 .seg:has(input:checked) {
   background: #e8f1fd;
@@ -396,7 +401,7 @@ button {
   border-radius: 10px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--v5-step) ease, color var(--v5-step) ease, filter var(--v5-press) ease;
+  transition: background-color var(--v5-step) var(--v5-spring), color var(--v5-step) var(--v5-spring), filter var(--v5-press) var(--v5-spring);
 }
 button.primary {
   background: var(--v5-accent);
@@ -473,7 +478,7 @@ button:disabled {
   background: var(--v5-bad-bg);
   border-radius: 8px;
   font-size: 13px;
-  animation: v5-fade var(--v5-error) ease-out;
+  animation: v5-fade var(--v5-error) var(--v5-spring);
 }
 
 details.panel > summary,
@@ -487,7 +492,7 @@ details.report-block > summary {
   font-weight: 600;
   font-size: 14px;
   list-style-position: inside;
-  transition: color var(--v5-step) ease;
+  transition: color var(--v5-step) var(--v5-spring);
 }
 details.panel > summary::-webkit-details-marker {
   display: none;
@@ -497,7 +502,7 @@ details.panel > summary::before {
   display: inline-block;
   margin-right: 8px;
   color: var(--v5-muted);
-  transition: transform var(--v5-step) ease;
+  transition: transform var(--v5-step) var(--v5-spring);
 }
 details[open].panel > summary::before {
   transform: rotate(90deg);
@@ -510,7 +515,7 @@ details > summary:focus-visible {
 .advanced-body,
 .evidence-body,
 .report-block[open] > * {
-  animation: v5-fade var(--v5-fold) ease-out;
+  animation: v5-fade var(--v5-fold) var(--v5-spring);
 }
 .advanced-body {
   padding-top: 6px;
@@ -524,7 +529,7 @@ details > summary:focus-visible {
 
 /* ---- result ---- */
 .panel.conclusion {
-  animation: v5-fade var(--v5-result) ease-out;
+  animation: v5-fade var(--v5-result) var(--v5-spring);
   border-left: 4px solid var(--v5-line);
 }
 .panel.conclusion.tone-ok {
@@ -751,7 +756,7 @@ code {
   font-weight: 500;
   background: #ededf0;
   color: var(--v5-ink-2);
-  transition: color var(--v5-step) ease, background-color var(--v5-step) ease;
+  transition: color var(--v5-step) var(--v5-spring), background-color var(--v5-step) var(--v5-spring);
 }
 .step-state.ok {
   background: var(--v5-ok-bg);
@@ -764,6 +769,75 @@ code {
 .step-state.idle {
   background: #ededf0;
   color: var(--v5-ink-2);
+}
+
+/* ---- three protocols: first screen band and per-run rows ---- */
+.protocol-band {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.protocol-chip {
+  padding: 12px 14px;
+  background: var(--v5-surface);
+  border: 1px solid var(--v5-line);
+  border-radius: var(--v5-radius);
+}
+.protocol-chip strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.protocol-chip span {
+  display: block;
+  margin-top: 4px;
+  color: var(--v5-muted);
+  font-size: 12px;
+}
+.protocol-note {
+  margin: 0 0 14px;
+  color: var(--v5-muted);
+  font-size: 12px;
+}
+.protocol-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.protocol-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--v5-line);
+}
+.protocol-row:last-child {
+  border-bottom: 0;
+}
+.protocol-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.protocol-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.protocol-detail {
+  margin: 4px 0 0;
+  color: var(--v5-ink-2);
+  font-size: 13px;
+}
+.protocol-meta {
+  margin: 4px 0 0;
+  color: var(--v5-muted);
+  font-size: 12px;
+}
+.protocol-state.run {
+  background: #e8f1fd;
+  color: #0b4a9b;
 }
 
 /* ---- empty pages ---- */
@@ -802,6 +876,9 @@ code {
 }
 
 @media (min-width: 720px) {
+  .protocol-band {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .grid-qa {
     grid-template-columns: 1fr 1fr;
     gap: 0 14px;

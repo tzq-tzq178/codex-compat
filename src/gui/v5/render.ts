@@ -6,7 +6,8 @@
  * progress, durations or history: a step with no measured duration prints "—".
  */
 import { esc, t } from './strings.js';
-import type { V5ResultModel, V5Step, V5StepStatus } from './result.js';
+import type { V5ProtocolStatus } from './protocol-probe.js';
+import type { V5ProtocolRow, V5ResultModel, V5Step, V5StepStatus } from './result.js';
 
 export interface V5ShellOptions {
   css: string;
@@ -91,7 +92,7 @@ export function renderV5DetectPage(options: V5DetectOptions): string {
   const v = options.values;
   const pickedMock = v.mode === 'mock';
   const pickedReal = v.mode === 'real';
-  const bannerText = pickedMock ? t('detect.mode.mockNote') : pickedReal ? '真实检测：点「开始检测」后会向你填写的地址发出真实请求（最多 8 个）。' : t('detect.status.needMode');
+  const bannerText = pickedMock ? t('detect.mode.mockNote') : pickedReal ? t('detect.mode.realNote') : t('detect.status.needMode');
   const bannerClass = pickedMock ? 'banner demo' : pickedReal ? 'banner live' : 'banner unknown';
 
   const known = options.modelOptions;
@@ -120,12 +121,21 @@ export function renderV5DetectPage(options: V5DetectOptions): string {
   };
   const invalid = (key: 'baseUrl' | 'apiKey' | 'model' | 'consent'): string => (options.errors[key] === undefined ? '' : ' aria-invalid="true"');
 
+  const protocolBand = `<ul class="protocol-band" aria-label="${esc(t('detect.protocols.aria'))}">
+  <li class="protocol-chip" data-protocol="responses"><strong>${esc(t('detect.protocols.responses.name'))}</strong><span>${esc(t('detect.protocols.responses.detail'))}</span></li>
+  <li class="protocol-chip" data-protocol="chat"><strong>${esc(t('detect.protocols.chat.name'))}</strong><span>${esc(t('detect.protocols.chat.detail'))}</span></li>
+  <li class="protocol-chip" data-protocol="messages"><strong>${esc(t('detect.protocols.messages.name'))}</strong><span>${esc(t('detect.protocols.messages.detail'))}</span></li>
+</ul>
+<p class="protocol-note">${esc(t('detect.protocols.note'))}</p>`;
+
   const body = `
 <section class="hero">
   <p class="eyebrow">${esc(t('detect.eyebrow'))}</p>
   <h1>${esc(t('detect.heading'))}</h1>
   <p class="lede">${esc(t('detect.lede'))}</p>
 </section>
+
+${protocolBand}
 
 ${options.errors.form === undefined ? '' : `<p class="banner error" role="alert"><strong>还不能开始：</strong>${esc(options.errors.form)}</p>`}
 ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id="blockers" role="alert">尚不能启动：${esc(options.blockers.join('；'))}</p>` : ''}
@@ -294,7 +304,7 @@ ${options.blockers && options.blockers.length > 0 ? `<p class="banner error" id=
     ready: t('detect.status.ready'),
     readyMock: t('status.readyMock'),
     mockNote: t('detect.mode.mockNote'),
-    liveNote: '真实检测：点「开始检测」后会向你填写的地址发出真实请求（最多 8 个）。',
+    liveNote: t('detect.mode.realNote'),
     needUrl: t('detect.model.lookupNeedUrl'),
     stale: t('detect.model.lookupStale'),
     fetching: '正在读取模型列表…',
@@ -508,6 +518,7 @@ export interface V5RunOptions {
   runId: string;
   state: string;
   steps: Array<{ id: string; label: string; status: V5StepStatus; note: string }>;
+  protocols?: V5ProtocolRow[];
   pollPath: string;
   stopPath: string;
   reportHref: string;
@@ -525,6 +536,33 @@ const STATUS_TEXT: Record<V5StepStatus, string> = {
   stopped: '已停止',
   'not-run': '未开始',
 };
+
+const PROTOCOL_STATUS_TEXT: Record<V5ProtocolStatus, string> = {
+  passed: t('protocol.status.passed'),
+  failed: t('protocol.status.failed'),
+  running: t('protocol.status.running'),
+  'no-result': t('protocol.status.no-result'),
+  'not-run': t('protocol.status.not-run'),
+};
+
+function protocolTone(status: V5ProtocolStatus): string {
+  return status === 'passed' ? 'ok' : status === 'failed' ? 'bad' : status === 'running' ? 'run' : 'idle';
+}
+
+function protocolRowHtml(row: V5ProtocolRow): string {
+  const meta: string[] = [];
+  if (row.httpStatus !== null) meta.push(`HTTP ${String(row.httpStatus)}`);
+  if (row.durationMs !== null) meta.push(`${String(row.durationMs)} ms`);
+  if (row.responseModel !== null) meta.push(`模型 ${row.responseModel}`);
+  return `<li class="protocol-row" data-protocol="${esc(row.id)}" data-status="${esc(row.status)}">
+      <div class="protocol-head">
+        <span class="protocol-name">${esc(row.name)}</span>
+        <span class="step-state protocol-state ${protocolTone(row.status)}" data-status="${esc(row.status)}">${esc(PROTOCOL_STATUS_TEXT[row.status])}</span>
+      </div>
+      <p class="protocol-detail">${esc(row.detail)}</p>
+      ${meta.length === 0 ? '' : `<p class="protocol-meta">${esc(meta.join(' · '))}</p>`}
+    </li>`;
+}
 
 function statusMark(status: V5StepStatus): string {
   const cls = status === 'pass' || status === 'warn' ? 'ok' : status === 'fail' || status === 'blocked' ? 'bad' : 'idle';
@@ -551,6 +589,12 @@ export function renderV5RunPage(options: V5RunOptions): string {
 <section class="panel results" aria-labelledby="runTitle">
   <h2 class="section-title">${esc(t('run.overview'))}</h2>
   <ol class="steps" id="runSteps">${rows}</ol>
+  ${
+    options.protocols === undefined || options.protocols.length === 0
+      ? ''
+      : `<h2 class="section-title">${esc(t('run.protocols.title'))}</h2>
+  <ul class="protocol-list" id="runProtocols">${options.protocols.map((row) => protocolRowHtml(row)).join('')}</ul>`
+  }
   <div class="actions">
     <button type="button" id="stopButton" class="secondary"${options.state === 'stopping' ? ' disabled' : ''}${running ? '' : ' hidden'}>${esc(t('run.stop'))}</button>
     <a class="text-link" id="resultLink" href="${esc(options.reportHref)}"${running ? ' hidden' : ''}>${esc(t('run.report'))}</a>
@@ -569,6 +613,7 @@ ${options.failure ? `<section class="panel failure-panel" id="runFailure" role="
   var title = document.getElementById('runTitle');
   var note = document.getElementById('runNote');
   var link = document.getElementById('resultLink');
+  var protocolList = document.getElementById('runProtocols');
   var TEXT = ${JSON.stringify({
     running: t('run.title'),
     stopped: t('state.stopped'),
@@ -576,6 +621,7 @@ ${options.failure ? `<section class="panel failure-panel" id="runFailure" role="
     stoppedNext: t('state.stopped.next'),
     stopRequested: '已发出停止请求：不再启动后续请求；不承诺在途请求已经取消。',
     report: t('run.report'),
+    protocolText: PROTOCOL_STATUS_TEXT,
   })};
   var finished = ${JSON.stringify(!running)};
   function mark(id, status, durationMs, requests) {
@@ -590,6 +636,24 @@ ${options.failure ? `<section class="panel failure-panel" id="runFailure" role="
     }
     var spin = li.querySelector('.spinner');
     if (spin) spin.hidden = status !== 'running';
+  }
+  function markProtocols(raw) {
+    if (!protocolList || !raw) return;
+    var ids = ['chat', 'messages'];
+    for (var i = 0; i < ids.length; i += 1) {
+      var entry = raw[ids[i]];
+      if (!entry) continue;
+      var li = protocolList.querySelector('[data-protocol="' + ids[i] + '"]');
+      if (!li) continue;
+      var stateNode = li.querySelector('.protocol-state');
+      if (stateNode) {
+        stateNode.setAttribute('data-status', entry.status);
+        stateNode.textContent = TEXT.protocolText[entry.status] || entry.status;
+        stateNode.className = 'step-state protocol-state ' + (entry.status === 'passed' ? 'ok' : entry.status === 'failed' ? 'bad' : entry.status === 'running' ? 'run' : 'idle');
+      }
+      var detailNode = li.querySelector('.protocol-detail');
+      if (detailNode && typeof entry.detail === 'string') detailNode.textContent = entry.detail;
+    }
   }
   function stop() {
     if (finished) return;
@@ -608,6 +672,7 @@ ${options.failure ? `<section class="panel failure-panel" id="runFailure" role="
         if (!data) return;
         var list = data.steps || [];
         for (var i = 0; i < list.length; i += 1) mark(list[i].id, list[i].status, list[i].durationMs, list[i].requests);
+        markProtocols(data.protocols);
         if (data.state && data.state !== 'running' && data.state !== 'queued' && data.state !== 'stopping') {
           finished = true;
           if (title) title.textContent = data.state === 'stopped' ? TEXT.stopped : TEXT.running;
@@ -742,6 +807,12 @@ export function renderV5ResultPage(model: V5ResultModel, options: V5ResultOption
       ? `<a class="text-link" href="/">${esc(t('result.again'))}</a>`
       : `<a class="text-link" href="/">${esc(t('detect.btn.start'))}</a>`;
 
+  const protocolBlock = `<section class="panel protocols" id="protocols" aria-labelledby="protocolsTitle">
+  <h2 class="section-title" id="protocolsTitle">${esc(t('result.protocols.title'))}</h2>
+  <ul class="protocol-list">${model.protocols.map((row) => protocolRowHtml(row)).join('')}</ul>
+  <p class="note">${esc(t('result.protocols.note'))}</p>
+</section>`;
+
   const body = `
 <section class="hero">
   <p class="eyebrow">${esc(t('result.eyebrow'))}</p>
@@ -758,6 +829,8 @@ ${expiredBlock}
   <p class="verdict-why">${esc(model.summary)}</p>
   <p class="next-step" id="nextStep"><span class="next-label">${esc(t('result.next'))}</span>${esc(model.nextStep)}</p>
 </section>
+
+${protocolBlock}
 
 <section class="grid-qa">
   <article class="panel qa" id="qaCan">

@@ -16,12 +16,24 @@ export const V5_STRINGS: Record<string, string> = {
 
   // ---- detect page ----
   'detect.eyebrow': '检测',
-  'detect.heading': '你的 API，能跑 Codex 吗？',
-  'detect.lede': '填好三件事，检测协议、找出问题，并告诉你该怎么使用。',
+  'detect.heading': '你的 API，三种协议都能跑吗？',
+  'detect.lede':
+    '填好地址、密钥和模型，一次检测 OpenAI Responses、OpenAI Chat Completions 与 Anthropic Messages，看看它能不能跑 Codex。',
+  'detect.protocols.aria': '三种协议',
+  'detect.protocols.responses.name': 'OpenAI Responses',
+  'detect.protocols.responses.detail': '完整检测：文本、流式、工具调用、多轮续接、错误形态',
+  'detect.protocols.chat.name': 'OpenAI Chat Completions',
+  'detect.protocols.chat.detail': '最小探测：发一次文本请求，确认能正常回复',
+  'detect.protocols.messages.name': 'Anthropic Messages',
+  'detect.protocols.messages.detail': '最小探测：发一次文本请求，确认能正常回复',
+  'detect.protocols.note':
+    'OpenAI Responses 由现有检测器跑完整场景；另外两种协议各发一次真实文本请求，只确认能建立对话，不代表完整兼容。',
   'detect.mode.label': '检测方式',
   'detect.mode.real': '真实端点',
   'detect.mode.mock': '离线演示',
   'detect.mode.mockNote': '离线演示：不发任何网络请求，用模拟网关把整个流程跑一遍。',
+  'detect.mode.realNote':
+    '真实检测：点「开始检测」后会向你填写的地址发出真实请求：现有检测器最多 8 个请求，Chat Completions 与 Messages 各 1 个探测请求。',
   'detect.field.baseUrl': 'API 地址',
   'detect.field.baseUrl.placeholder': 'https://你的网关地址/v1',
   'detect.field.apiKey': '密钥',
@@ -35,7 +47,7 @@ export const V5_STRINGS: Record<string, string> = {
   'detect.btn.demo': '用离线演示跑一遍（不发请求）',
   'detect.btn.fetchModels': '自动获取',
   'detect.model.toolsNote':
-    '列出了模型 ≠ 密钥能调用 ≠ 能跑 Codex。自动获取只会发一次模型列表请求，不会逐个检测模型。',
+    '列出了模型 ≠ 密钥能调用 ≠ 能通过协议检测。自动获取只会发一次模型列表请求，不会逐个检测模型。',
   'detect.model.searchPlaceholder': '搜索模型…',
   'detect.model.manualLabel': '手动填写模型名',
   'detect.model.lookupHint': '模型字段始终可以手动填写，不会被列表锁定。',
@@ -55,8 +67,10 @@ export const V5_STRINGS: Record<string, string> = {
   'detect.error.apiKey': '请填写密钥，或在高级选项里指定本机环境变量。',
   'detect.error.model': '请选择或手动填写模型名。',
   'detect.error.mode': '请先选择检测方式：真实端点，或离线演示。',
-  'detect.error.consent': '真实端点会发送最多 8 个请求，请先确认后运行。',
-  'detect.consent.label': '我确认会向填写的地址发送真实请求（最多 8 个）。',
+  'detect.error.consent':
+    '真实端点会发送真实请求：现有检测器最多 8 个请求，Chat Completions 与 Messages 各 1 个探测请求，请先确认后运行。',
+  'detect.consent.label':
+    '我确认会向填写的地址发送真实请求（现有检测器最多 8 个请求，Chat Completions 与 Messages 各 1 个探测请求）。',
   'detect.consent.envHint': '密钥来自环境变量：',
   'detect.advanced.title': '高级选项',
   'detect.advanced.mockScenario': '离线演示场景（pass / fail-no-tools）',
@@ -87,6 +101,15 @@ export const V5_STRINGS: Record<string, string> = {
   'result.q.can': '它能做什么？',
   'result.q.problem': '它有什么问题？',
   'result.q.use': '我该怎么使用？',
+  'result.protocols.title': '三种协议的结果',
+  'result.protocols.note':
+    'OpenAI Responses 来自现有检测器的完整检查；OpenAI Chat Completions 与 Anthropic Messages 各来自一次最小文本探测，只说明该协议能否建立对话。',
+  'protocol.status.passed': '通过',
+  'protocol.status.failed': '失败',
+  'protocol.status.running': '检测中',
+  'protocol.status.no-result': '无结果',
+  'protocol.status.not-run': '未执行',
+  'run.protocols.title': '协议探测',
   'result.evidence.title': '证据',
   'result.evidence.note': '协议检测通过 ≠ 真实 Codex 会话已验证。',
   'result.evidence.noteDetail':

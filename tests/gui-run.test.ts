@@ -98,7 +98,7 @@ describe('the local execution side', { timeout: 120_000 }, () => {
     const page = await fetch(`${base}/`);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('你的 API，能跑 Codex 吗？');
+    expect(html).toContain('你的 API，三种协议都能跑吗？');
     expect(html).toContain('尚未选择检测方式');
     // The first flow owes a visitor three fields and one button; the rest is folded away.
     expect(html).toContain('name="baseUrl"');

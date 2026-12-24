@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pending. Any item below may not be claimed as shipped until it appears in a
 released version with evidence in the repository.
 
+### Local page: the three protocols on the first screen and the result page (0.7.0, pending release)
+
+- **The detect screen names the three protocols it can check.** OpenAI Responses (the existing full detector),
+  OpenAI Chat Completions and Anthropic Messages are listed side by side with what each check does, in place of
+  a Codex-only headline: Responses is the full scenario run, the other two are one minimal non-streaming text
+  probe each, and the page says exactly that — no tool loop, no streaming, no grade for the probes.
+- **Protocol probes run with the rest of a real run.** A real run sends one `POST …/v1/chat/completions` (Bearer)
+  and one `POST …/v1/messages` (`x-api-key` + `anthropic-version`) through the product's entry, concurrently,
+  redacted result records only (no key, no host in the record), and stops when a stop was requested. A demo or a
+  run without a key/model records the probes as `未执行`. `protocolEndpoint` accepts a `/v1` base, a bare base or
+  a full endpoint URL of any of the three protocols.
+- **Results list the three protocols before the folded evidence.** Each row carries the protocol's own status
+  (passed / failed / running / no-result / not-run — the same words in the result model, the run page and the
+  diagnostic report), HTTP status, duration and model. Partial failure keeps whatever the other probes
+  returned; a demo never reports a probe as passed.
+- **One spring motion for every real interaction.** Buttons, folds, page switches and state changes share
+  `--v5-spring`; reduced-motion keeps state feedback (text labels) with transitions collapsed and the spinner
+  hidden. The protocol band joins the 390 / 320 / 1440 layout and contrast floors.
+- **Acceptance record**: [docs/acceptance-0.7.md](docs/acceptance-0.7.md). The full suite is now 83 files / 948
+  tests; no version bump, tag or publish belongs to this entry (0.7.0 is a milestone name here).
+
 ### Gateway: OpenAI Chat Completions entry and the two tool loops (0.6.0, pending release)
 
 - **`POST /v1/chat/completions` is a third entry path.** The path decides the entry protocol
@@ -40,8 +61,8 @@ released version with evidence in the repository.
   fragment (the name-complete signal) or the finish, and then carries the full name with the buffered
   argument fragments replayed after it; the Responses-side translator follows the same rule
   (`tests/gateway-chat-same-frame.test.ts`, 8 cases; 7 red on `8e4b358`).
-- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite is now 82 files /
-  933 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
+- **Acceptance record**: [docs/acceptance-0.6.md](docs/acceptance-0.6.md). The full suite at this milestone was
+  82 files / 933 tests; no version bump, tag or publish belongs to this entry (0.6.0 is a milestone name here).
 
 ## [0.5.0] — 2026-12-24
 

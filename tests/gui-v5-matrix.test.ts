@@ -380,7 +380,7 @@ describe('U-09/U-10/U-11 model lookup: exactly one request, degradable, snapshot
     expect(detect).toContain('id="modelSearch"');
     expect(detect).toContain('id="fetchModels"');
     expect(detect).toContain('模型字段始终可以手动填写，不会被列表锁定。');
-    expect(detect).toContain('列出了模型 ≠ 密钥能调用 ≠ 能跑 Codex。');
+    expect(detect).toContain('列出了模型 ≠ 密钥能调用 ≠ 能通过协议检测。');
   });
 
   it('issues exactly one lookup request per click and no retry loop', () => {

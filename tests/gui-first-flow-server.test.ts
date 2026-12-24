@@ -434,6 +434,7 @@ describe('a direct start that carries the advanced fields (P0-2)', { timeout: 12
     );
     const runId = rendered.runId ?? '';
     expect(runId).not.toBe('');
+    const seenBefore = seen.length;
 
     const started = await post('/run', {
       ...rendered,
@@ -482,6 +483,28 @@ describe('a direct start that carries the advanced fields (P0-2)', { timeout: 12
       idleTimeoutMs: 2345,
       maxResponseBytes: 4096,
     });
+
+    // 0.7 regression: a real run whose model was typed into the manual field still reaches the
+    // two minimal protocol probes with that same model. The probes used to require the select's
+    // `model` value and silently skipped a typo-tolerant manual-model run, leaving both rows
+    // "not-run" on a real result page.
+    const probeDeadline = Date.now() + 10_000;
+    let protocols = done.protocols as Record<string, { status?: string }>;
+    while (
+      Date.now() < probeDeadline &&
+      (protocols.chat?.status === 'running' || protocols.messages?.status === 'running')
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      protocols = (await snapshot(runId)).protocols as Record<string, { status?: string }>;
+    }
+    const probePaths = seen
+      .slice(seenBefore)
+      .filter((entry) => /\/chat\/completions$/.test(entry.url) || /\/messages$/.test(entry.url))
+      .map((entry) => entry.url)
+      .sort();
+    expect(probePaths).toEqual(['/v1/chat/completions', '/v1/messages']);
+    expect(protocols.chat?.status).toBe('failed');
+    expect(protocols.messages?.status).toBe('failed');
   });
 
   it('leaves an untouched folded section alone instead of inventing limits for it', async () => {

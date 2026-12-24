@@ -52,6 +52,8 @@ import {
   renderV5EmptyPage,
 } from '../src/gui/v5/render.js';
 import { buildV5Result } from '../src/gui/v5/result.js';
+import { probeProtocols } from '../src/gui/v5/protocol-probe.js';
+import { DEFAULT_MODEL } from '../src/constants.js';
 import { t } from '../src/gui/v5/strings.js';
 import {
   buildHistoryComparison,
@@ -455,6 +457,117 @@ function v5RunState(record) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 0.7 three-protocol rows: the Responses side comes from the existing detector,
+// Chat Completions and Messages from one minimal text probe each. The probe
+// lives in src/gui/v5/protocol-probe.ts; this record only ever carries the
+// outcome, never the key it was given.
+// ---------------------------------------------------------------------------
+
+const V5_PROTOCOL_IDS = ['chat', 'messages'];
+const V5_PROTOCOL_PROBE_LABELS = { chat: 'OpenAI Chat Completions', messages: 'Anthropic Messages' };
+
+function normalizeProtocolProbe(raw) {
+  const status = ['passed', 'failed', 'running', 'no-result', 'not-run'].includes(raw?.status) ? raw.status : 'not-run';
+  return {
+    status,
+    httpStatus: typeof raw?.httpStatus === 'number' ? raw.httpStatus : null,
+    detail: typeof raw?.detail === 'string' ? raw.detail : '',
+    responseModel: typeof raw?.responseModel === 'string' ? raw.responseModel : null,
+    durationMs: typeof raw?.durationMs === 'number' ? raw.durationMs : null,
+  };
+}
+
+function protocolsOf(record) {
+  return {
+    chat: normalizeProtocolProbe(record?.protocols?.chat),
+    messages: normalizeProtocolProbe(record?.protocols?.messages),
+  };
+}
+
+function idleProtocols() {
+  return {
+    chat: normalizeProtocolProbe(null),
+    messages: normalizeProtocolProbe(null),
+  };
+}
+
+function protocolRowsForRun(record) {
+  const probes = protocolsOf(record);
+  return V5_PROTOCOL_IDS.map((id) => {
+    const probe = probes[id];
+    const fallback =
+      probe.status === 'running'
+        ? '正在发出最小文本请求…'
+        : record?.mode === 'mock'
+          ? '模拟运行不会发出真实请求。'
+          : '本次运行没有这项协议探测的记录。';
+    return {
+      id,
+      name: V5_PROTOCOL_PROBE_LABELS[id],
+      status: probe.status,
+      httpStatus: probe.httpStatus,
+      detail: probe.detail === '' ? fallback : probe.detail,
+      responseModel: probe.responseModel,
+      durationMs: probe.durationMs,
+    };
+  });
+}
+
+function startProtocolProbes(run, keyValue) {
+  const cfg = run.config ?? {};
+  const resolvedKey =
+    typeof keyValue === 'string' && keyValue !== ''
+      ? keyValue
+      : typeof cfg.apiKeyEnv === 'string' && cfg.apiKeyEnv !== ''
+        ? process.env[cfg.apiKeyEnv]
+        : undefined;
+  // Same model resolution as the detector's own form view (D01): a manually typed model wins
+  // over the select, and an empty form falls back to the CLI's default model. The probes must
+  // ask the endpoint about the model the run actually used, or a real run with a typed model
+  // would silently skip the Chat Completions and Messages probes.
+  const resolvedModel =
+    typeof cfg.modelManual === 'string' && cfg.modelManual !== ''
+      ? cfg.modelManual
+      : typeof cfg.model === 'string' && cfg.model !== ''
+        ? cfg.model
+        : DEFAULT_MODEL;
+  if (
+    typeof resolvedKey !== 'string' ||
+    resolvedKey === '' ||
+    typeof cfg.baseUrl !== 'string' ||
+    cfg.baseUrl === ''
+  ) {
+    return;
+  }
+  const pending = {
+    status: 'running',
+    httpStatus: null,
+    detail: '正在发出最小文本请求…',
+    responseModel: null,
+    durationMs: null,
+  };
+  run.protocols = { chat: { ...pending }, messages: { ...pending } };
+  probeProtocols({ baseUrl: cfg.baseUrl, apiKey: resolvedKey, model: resolvedModel })
+    .then((results) => {
+      if (run.stopRequestedAt !== null) return;
+      run.protocols = { chat: normalizeProtocolProbe(results.chat), messages: normalizeProtocolProbe(results.messages) };
+      persistRun(run);
+    })
+    .catch(() => {
+      if (run.stopRequestedAt !== null) return;
+      const failed = {
+        status: 'failed',
+        httpStatus: null,
+        detail: '协议探测没有完成：本地请求出错。',
+        responseModel: null,
+        durationMs: null,
+      };
+      run.protocols = { chat: { ...failed }, messages: { ...failed } };
+      persistRun(run);
+    });
+}
+
 /*
  * P0-8: the run record is an export surface, so the address inside it is masked by the same rule
  * the CLI uses on the same address in its report — same rule, same token, so a reader can line the
@@ -522,6 +635,7 @@ function snapshotOf(run) {
     cliExitCode: run.cliExitCode,
     lastError: run.lastError === null ? null : redactor.text(run.lastError),
     stderrTail: run.stderrTail === null ? null : redactor.text(run.stderrTail),
+    protocols: protocolsOf(run),
     config: maskedConfigFor(run, redactor),
   };
 }
@@ -950,6 +1064,8 @@ function spawnRun(run) {
   });
   run.pid = child.pid ?? null;
   run.child = child;
+  if (run.mode === 'real') startProtocolProbes(run, keyValue);
+  persistRun(run);
 
   child.stdout.on('data', () => {});
   child.stderr.on('data', (chunk) => {
@@ -1021,6 +1137,18 @@ function stopRun(run) {
   run.state = 'stopping';
   run.stopRequestedAt = now();
   note(run, '已发出停止请求：不承诺在途请求已经取消。');
+  for (const id of V5_PROTOCOL_IDS) {
+    if (run.protocols?.[id]?.status === 'running') {
+      run.protocols[id] = {
+        status: 'no-result',
+        httpStatus: null,
+        detail: '运行已停止，没有等待这项探测的结果。',
+        responseModel: null,
+        durationMs: null,
+      };
+    }
+  }
+  persistRun(run);
   if (run.child && run.pid !== null) {
     run.child.kill('SIGTERM');
     // Windows does not always deliver SIGTERM to the whole tree.
@@ -1327,6 +1455,7 @@ function v5ModelFor(runId) {
     runState: record.state,
     config: liveConfig,
     reportPath: typeof record.reportPath === 'string' && record.reportPath !== '' ? shownRecordPath(record.reportPath) : null,
+    protocols: protocolsOf(record),
   });
   return { live, record, model };
 }
@@ -1495,6 +1624,7 @@ function enqueueRun(config) {
   };
   runs.set(run.id, run);
   note(run, '已加入执行队列。');
+  run.protocols = idleProtocols();
   setTimeout(() => spawnRun(run), 0).unref();
   return run;
 }
@@ -1624,6 +1754,7 @@ const server = createServer(async (request, response) => {
         runId: runMatch[1],
         state: v5RunState(shownRecord),
         steps: v5StepsForRecord(shownRecord),
+        protocols: protocolRowsForRun(shownRecord),
         // A record read from disk has no live process to poll or to stop, so the page
         // must not offer either; the report link stays usable.
         pollPath: live === null ? '' : `/api/run/${runMatch[1]}`,
@@ -1644,7 +1775,11 @@ const server = createServer(async (request, response) => {
         response,
         200,
         'application/json; charset=utf-8',
-        JSON.stringify({ ...record, v5State: v5RunState(record), steps: v5StepsForRecord(record) }, null, 2),
+        JSON.stringify(
+          { ...record, v5State: v5RunState(record), steps: v5StepsForRecord(record), protocols: protocolsOf(record) },
+          null,
+          2,
+        ),
       );
     }
 
@@ -1675,6 +1810,7 @@ const server = createServer(async (request, response) => {
         runState: record.state,
         config: liveConfig,
         reportPath: shownRecordPath(record.reportPath),
+        protocols: protocolsOf(record),
       });
       const page = renderV5ResultPage(model, { css: CSS, runId: reportMatch[1] });
       return send(response, 200, 'text/html; charset=utf-8', page);

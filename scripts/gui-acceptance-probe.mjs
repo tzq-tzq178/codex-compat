@@ -617,6 +617,71 @@ function longTokenChecks(entry) {
   }];
 }
 
+/** 0.7: the three protocols are on the detect screen and on the result page, in a real page. */
+async function protocolChecks(session, base) {
+  const checks = [];
+  const goto = async (url, anchor) => {
+    await session.send('Page.navigate', { url });
+    await sleep(900);
+    for (let i = 0; i < 24; i += 1) {
+      if ((await session.evaluate(`Boolean(document.querySelector(${JSON.stringify(anchor)}))`)) === true) return;
+      await sleep(250);
+    }
+    throw new Error(`no ${anchor} at ${url}`);
+  };
+
+  await goto(`${base}/`, '.protocol-band');
+  const detect = await session.evaluate(`(() => ({
+    protocols: [...document.querySelectorAll('.protocol-band .protocol-chip')].map((li) => li.getAttribute('data-protocol')),
+    names: [...document.querySelectorAll('.protocol-band .protocol-chip strong')].map((n) => String(n.textContent || '').trim()),
+    details: [...document.querySelectorAll('.protocol-band .protocol-chip span')].map((n) => String(n.textContent || '').trim()),
+    note: (() => { const n = document.querySelector('.protocol-note'); return n === null ? null : String(n.textContent || '').trim(); })(),
+  }))()`);
+  checks.push({
+    name: '0.7 detect: the three protocols are named side by side with their own explanation',
+    ok:
+      JSON.stringify(detect.protocols) === JSON.stringify(['responses', 'chat', 'messages']) &&
+      detect.names.length === 3 &&
+      detect.names.every((name) => name.length > 0) &&
+      detect.details.every((detail) => detail.length > 0) &&
+      detect.note !== null &&
+      detect.note.length > 0,
+    detail: JSON.stringify(detect),
+  });
+
+  await goto(`${base}/report/probe-pass`, '#protocols');
+  const result = await session.evaluate(`(() => ({
+    rows: [...document.querySelectorAll('#protocols .protocol-list .protocol-row')].map((row) => row.getAttribute('data-protocol') + ':' + row.getAttribute('data-status')),
+    texts: [...document.querySelectorAll('#protocols .protocol-list .protocol-row')].map((row) => String(row.innerText || '').replace(/\\s+/g, ' ').trim()),
+  }))()`);
+  checks.push({
+    name: '0.7 result: the result page lists the three protocols; a demo run marks all three not-run',
+    ok:
+      JSON.stringify(result.rows) === JSON.stringify(['responses:not-run', 'chat:not-run', 'messages:not-run']) &&
+      result.texts.length === 3 &&
+      result.texts.every((text) => text.length > 0),
+    detail: JSON.stringify(result),
+  });
+
+  await goto(`${base}/run/probe-pass`, '#runProtocols');
+  const run = await session.evaluate(`(() => ({
+    rows: [...document.querySelectorAll('#runProtocols .protocol-row')].map((row) => row.getAttribute('data-protocol') + ':' + row.getAttribute('data-status')),
+    steps: [...document.querySelectorAll('#runSteps .step')].map((row) => {
+      const state = row.querySelector('.step-state');
+      return row.getAttribute('data-step') + ':' + (state === null ? '' : state.getAttribute('data-status'));
+    }),
+  }))()`);
+  checks.push({
+    name: '0.7 run page: the two probe rows and the five Responses steps are present while the run page renders',
+    ok:
+      JSON.stringify(run.rows) === JSON.stringify(['chat:not-run', 'messages:not-run']) &&
+      JSON.stringify(run.steps) ===
+        JSON.stringify(['connect:pass', 'chat:pass', 'stream:pass', 'tools:pass', 'continue:pass']),
+    detail: JSON.stringify(run),
+  });
+  return checks;
+}
+
 /** v5 interaction rows (U-12 preview→confirm, U-19 Escape, U-23 honest empty states) in a real page. */
 async function v5FlowChecks(session, base) {
   const checks = [];
@@ -831,6 +896,7 @@ async function main() {
     longTokens.push({ name: 'result-pass-390-evidence', injected, measured: await session.evaluate(MEASURE) });
     shots.push(await screenshot(session, join(shotsDir, 'result-pass-390-evidence-long-token.png')));
     const flows = await v5FlowChecks(session, base);
+    const protocolFlows = await protocolChecks(session, base);
     report = { base, root, generatedAt: new Date().toISOString(), pages, longTokens, shots };
     const sampleChecks = pages
       .filter((page) => page.sample !== null)
@@ -842,7 +908,7 @@ async function main() {
     const passPage = pages.find((page) => page.name === 'result-pass-390');
     const failPage = pages.find((page) => page.name === 'result-fail-390');
     all = pages.flatMap((page) => checksFor(page))
-      .concat(sampleChecks, snapshotUniquenessChecks(pages), flows)
+      .concat(sampleChecks, snapshotUniquenessChecks(pages), flows, protocolFlows)
       .concat(
         conclusionChecks(failPage, { classList: 'tone-fail', headline: '协议检测未通过' }),
         conclusionChecks(passPage, { classList: 'tone-ok', headline: '协议检测通过' }),
