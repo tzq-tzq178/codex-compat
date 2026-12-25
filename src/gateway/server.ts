@@ -3,6 +3,7 @@ import { enforceHttpBoundary } from '../http-boundary.js';
 import { MIN_SCRUBBABLE_SECRET, Redactor, containsAnySecretForm } from '../security/redact.js';
 import { SecretStreamScrubber } from '../security/stream-redact.js';
 import { StreamContentGuard } from '../security/stream-content-guard.js';
+import { decodedJsonStrings } from '../security/json-strings.js';
 import { detectAndValidate } from './detect.js';
 import { upstreamFailureOf } from './failure.js';
 import { responseFactOf } from './response-fact.js';
@@ -283,46 +284,6 @@ function scrubJsonValue(value: unknown, redactor: Redactor): unknown {
     return out;
   }
   return value;
-}
-
-/**
- * Every string literal in raw text, decoded when it is a valid JSON string.
- * Keys and values are included, duplicates included, and a malformed literal
- * yields its raw inner text so a truncated escaped secret is still inspected.
- */
-function decodedJsonStrings(raw: string): string[] {
-  const out: string[] = [];
-  let i = 0;
-  while (i < raw.length) {
-    const open = raw.indexOf('"', i);
-    if (open === -1) break;
-    let j = open + 1;
-    let escaped = false;
-    let close = -1;
-    while (j < raw.length) {
-      const ch = raw[j];
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') {
-        close = j;
-        break;
-      }
-      j += 1;
-    }
-    if (close === -1) {
-      out.push(raw.slice(open + 1));
-      break;
-    }
-    const inner = raw.slice(open + 1, close);
-    try {
-      const value: unknown = JSON.parse(raw.slice(open, close + 1));
-      out.push(typeof value === 'string' ? value : inner);
-    } catch {
-      out.push(inner);
-    }
-    i = close + 1;
-  }
-  return out;
 }
 
 /**

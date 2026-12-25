@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { EntryProtocol } from '../gateway/types.js';
 import { secretForms } from './secret-forms.js';
+import { decodedJsonStrings } from './json-strings.js';
 
 /**
  * Logical-stream credential guard (CC-081 R3 / OBS-10).
@@ -229,6 +230,14 @@ function extractContent(protocol: EntryProtocol, frameText: string): FrameConten
   if (dataLines.length === 0) return content;
   const data = dataLines.join('\n').trim();
   if (data.length === 0 || data === '[DONE]') return content;
+  // CC-081 F-081-08: every string literal in the complete bounded frame data
+  // is inspected after ordinary JSON decoding — property names and values,
+  // duplicate keys and malformed or truncated literals included. This runs
+  // whether or not the frame also contributed logical-channel entries, so a
+  // metadata field cannot slip past a frame that carries legitimate content.
+  for (const value of decodedJsonStrings(data)) {
+    if (value.length > 0) content.snapshots.push(value);
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(data);
@@ -241,9 +250,6 @@ function extractContent(protocol: EntryProtocol, frameText: string): FrameConten
   if (protocol === 'anthropic-messages') messagesFrame(parsed, content);
   else if (protocol === 'openai-responses') responsesFrame(parsed, content);
   else chatFrame(parsed, content);
-  // Any string value inside the frame that is not a logical channel can still
-  // echo a credential in a protocol metadata field.
-  if (content.entries.length === 0) stringLeaves(parsed, content.snapshots);
   return content;
 }
 

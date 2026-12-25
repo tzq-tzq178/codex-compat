@@ -1,6 +1,6 @@
 # `tests/`
 
-The vitest suite: 94 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
+The vitest suite: 95 files, run by `npm test`, gated together with lint, typecheck, coverage and the build by
 `npm run verify`. Files are grouped by the kind of claim they pin, not by the module they happen to import.
 
 | File | What it pins |
@@ -55,6 +55,7 @@ The vitest suite: 94 files, run by `npm test`, gated together with lint, typeche
 | `init-history-v04.test.ts` | The 0.4 init and history surface (23 cases): the config preview writes `model`/`model_provider`/`[model_providers.codex-compat]` while carrying unrelated keys and tables through, refuses a URL that embeds credentials, backs up the old file, is idempotent on a second apply and reports a stale preview; the consent-gated minimal call reads the written file, sends one `POST …/responses` with `redirect: "manual"`, classifies 401/302/key-missing/no-consent without leaking the key; history lists entries newest first, compares with the CLI baseline rules, offers a one-click mock rerun and a real-run form link, and the init/history routes render preview, apply, verify and empty states. |
 | `init-stale-plan.test.ts` | The ST matrix for the init preview→apply confirmation protocol (17 cases, all through real HTTP): a confirmed plan applies once with a backup; a relevant edit, deleted target, added managed table or changed run snapshot refuses with 409 `STALE_PLAN` and zero side effects (target unchanged, no backup, no temp file); unrelated files and mtime-only changes still apply; missing, tampered, cross-run and expired tokens are refused (400/409); two concurrent submissions of one plan let exactly one through; a second submission after success is refused; a stale refusal followed by a fresh preview applies once; and a failed write leaves no committed changes and no backup. |
 | `doctor.test.ts` | The offline command: where the config path comes from (`--config`, then `$CODEX_HOME`, then the default), the small TOML reader (a `#` inside a string survives, three malformed lines are reported with their numbers), the seven fixture classes under `tests/fixtures/doctor/` and the finding each one produces, exit codes 0/1/2, and a sentinel key value that must never appear in the report, the printed text or the JSON. |
+| `trust-c01-stream-metadata.test.ts` | F-081-08: every string literal in an outbound SSE frame's JSON data — property names, values, duplicates, escaped and mixed-escaped forms, multiline/CRLF frames, nested metadata — is checked after ordinary JSON decoding; the stream is stopped with a protocol error frame and `stream=error`, a plain answer's bytes are unchanged, and `decodedJsonStrings` extracts literals without a full parse. |
 
 Conventions every new test follows:
 

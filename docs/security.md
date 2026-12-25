@@ -93,13 +93,16 @@ boundary is what clients rely on when the upstream is somebody else's service. S
 - **Short credentials.** Values shorter than six characters cannot be replaced without colliding with
   ordinary prose. The gateway keeps the existing admission rule (no new global minimum) and, for a
   request whose credential is that short, logs a warning and withholds any payload that contains it
-  rather than silently relaying or silently redacting everywhere. `verify` and the GUI show the same
-  warning where the diagnostic path differs from the data path.
+  rather than silently relaying or silently redacting everywhere. `verify` diagnostics take a separate
+  path: a short key echoed into diagnostic text is replaced with `[已脱敏]` there, not withheld as a
+  whole response. The GUI shows the short-key warning at setup / `/setup`.
 - **Streaming.** A byte scrubber can see a credential only in contiguous bytes, not one assembled from
-  separate SSE deltas in a client. The gateway therefore parses the outbound SSE frames, checks the
-  logical text and tool-argument channels against the registered secret forms (plain and, where the
-  protocol has a structured event, decoded deltas), and holds back only the tail of each channel that
-  could still complete a known credential. Everything else is released in order without waiting for the
+  separate SSE deltas in a client. The gateway therefore parses the outbound SSE frames and checks
+  every string literal in a frame's JSON data — property names and values, duplicates included — after
+  ordinary JSON decoding, independently of which delta channels it also carries. It checks the logical
+  text and tool-argument channels against the registered secret forms (plain and, where the protocol
+  has a structured event, decoded deltas), and holds back only the tail of each channel that could
+  still complete a known credential. Everything else is released in order without waiting for the
   stream to end. The guard has a per-frame size cap, a pending-channel cap and a maximum pending
   character budget; exceeding a cap or finding a credential terminates the stream with the protocol's
   own error frame (`[REDACTED]`-free, quoting nothing from upstream) and logs `stream=error`. A legal
