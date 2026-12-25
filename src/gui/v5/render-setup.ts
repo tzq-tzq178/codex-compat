@@ -396,7 +396,7 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
         : '未知';
   const html =
     `<p class="eyebrow">接入验证记录</p>` +
-    `<h1 class="result-headline" id="verifyHeadline">${esc(record.headline ?? (label === '验证中' ? '正在验证当前配置' : '接入验证'))}</h1>` +
+    `<h1 class="result-headline" id="verifyHeadline">${esc(label === '未知' ? '接入验证：未知' : (record.headline ?? (label === '验证中' ? '正在验证当前配置' : '接入验证')))}</h1>` +
     `<section class="panel conclusion" data-verify-state="${esc(tone)}" data-verify-label="${esc(label)}">` +
     `<p class="verdict-word" id="verifyLabel">${esc(label)}</p>` +
     missingNote +

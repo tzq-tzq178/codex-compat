@@ -208,7 +208,12 @@ function buildVerifyEntry(record: Record<string, unknown>, runId: string): Histo
     endpointDisplay: baseUrl ?? '—',
     groupKey: `verify\u0000${configId ?? ''}\u0000${model ?? ''}`,
     verdictKind,
-    headline: text(record.headline) ?? `接入验证：${statusWord}`,
+    // An unknown reading must not repeat whatever the record claims about itself: a legacy record
+    // whose stored headline says "接入通过" would otherwise put 通过 right next to the 未知 label.
+    headline:
+      statusWord === '未知'
+        ? '接入验证：未知'
+        : (text(record.headline) ?? `接入验证：${statusWord}`),
     level: null,
     demo: false,
     hasReport: false,

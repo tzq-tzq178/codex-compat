@@ -355,4 +355,28 @@ describe('C22: the earlier acceptance cases stay protected', () => {
     expect(assessVerifyRecord(sparse).resultWord).toBe('未知');
     expect(recordHasChecks(sparse)).toBe(false);
   });
+
+  it('never repeats a stored "接入通过" headline of an untrusted record next to the 未知 label', () => {
+    const sparse = makeRecord({
+      runId: 'legacy-headline',
+      configId: null,
+      checks: [{ id: 'config', status: 'passed' }],
+      headline: '接入通过：最小调用成功',
+    });
+    const page = renderVerifyRecordPage({
+      css: '',
+      record: sparse,
+      configId: null,
+      configModel: null,
+      configKeyMask: null,
+      isCurrent: false,
+    });
+    expect(page).toContain('接入验证：未知');
+    expect(page).not.toContain('接入通过');
+    const [entry] = buildHistoryEntries([
+      { record: { ...sparse, kind: 'verify' } as unknown as Record<string, unknown>, report: null },
+    ]);
+    expect(entry?.headline).toBe('接入验证：未知');
+    expect(entry?.statusWord).toBe('未知');
+  });
 });
