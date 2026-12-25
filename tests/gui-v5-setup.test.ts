@@ -81,6 +81,14 @@ function verifyRecord(overrides: Partial<VerifyRecord> = {}): VerifyRecord {
   };
 }
 
+/** The full check list a real passing verification stores — 通过 rests on these, not on `ok`. */
+const PASSED_CHECKS: NonNullable<VerifyRecord['checks']> = [
+  { id: 'config', status: 'passed', detail: 'ok' },
+  { id: 'connect', status: 'passed', detail: null },
+  { id: 'auth', status: 'passed', detail: 'HTTP 200' },
+  { id: 'model', status: 'passed', detail: 'ok' },
+];
+
 describe('setup model: configuration identity', () => {
   it('masks keys and never reproduces their value', () => {
     expect(maskApiKey('')).toBe('');
@@ -312,10 +320,15 @@ describe('setup model: state derivation from the current configuration only', ()
     expect(running.progress ?? '').toContain('POST /responses');
     expect(running.checks[1]?.status).toBe('running');
 
-    const passed = deriveSetupState(CONFIG, [verifyRecord()]);
+    const passed = deriveSetupState(CONFIG, [verifyRecord({ checks: PASSED_CHECKS })]);
     expect(passed).toMatchObject({ word: 'passed', label: '通过', primary: 'result', failureStage: null });
-    expect(passed.checks.every((check) => check.status === 'unknown' || check.status === 'passed')).toBe(true);
-    expect(passed.checks.every((check) => check.status === 'unknown')).toBe(true);
+    expect(passed.checks.every((check) => check.status === 'passed')).toBe(true);
+
+    // OBS-1: a record that self-reports ok:true but stores no checks has no evidence — 未知.
+    const missingChecks = deriveSetupState(CONFIG, [verifyRecord({ checks: undefined })]);
+    expect(missingChecks).toMatchObject({ word: 'unknown', label: '未知', primary: 'result' });
+    expect(missingChecks.checks.every((check) => check.status === 'unknown')).toBe(true);
+    expect(missingChecks.headline).toContain('缺少检查项');
 
     const failed = deriveSetupState(CONFIG, [
       verifyRecord({ ok: false, failureStage: '认证', headline: '认证失败', detail: 'HTTP 401' }),
@@ -420,12 +433,21 @@ describe('setup model: evidence export', () => {
     expect(view.checks.every((check) => check.status === 'unknown')).toBe(true);
     expect(evidenceRecordView(verifyRecord({ source: 'remote-service' })).source).toBe('remote-service');
     expect(evidenceRecordView(verifyRecord({ ok: false, checks: undefined })).ok).toBe(false);
+
+    // OBS-1 in the export: the markdown result word follows the same rule as the page and history.
+    const okNoChecks = buildSetupEvidence({ config: CONFIG, records: [verifyRecord({ checks: undefined })], generatedAt: '2026-12-25T02:00:00.000Z' });
+    expect(evidenceRecordView(verifyRecord({ checks: undefined })).resultWord).toBe('未知');
+    expect(renderSetupEvidenceMarkdown(okNoChecks)).toContain('- 结果：未知');
+    expect(renderSetupEvidenceMarkdown(okNoChecks)).not.toContain('- 结果：通过');
+    const okWithChecks = buildSetupEvidence({ config: CONFIG, records: [verifyRecord({ checks: PASSED_CHECKS })], generatedAt: '2026-12-25T02:00:00.000Z' });
+    expect(evidenceRecordView(verifyRecord({ checks: PASSED_CHECKS })).resultWord).toBe('通过');
+    expect(renderSetupEvidenceMarkdown(okWithChecks)).toContain('- 结果：通过');
   });
 });
 
 describe('setup pages', () => {
   it('renders the wizard with the three fields, errors, state and actions', () => {
-    const state = deriveSetupState(CONFIG, [verifyRecord()]);
+    const state = deriveSetupState(CONFIG, [verifyRecord({ checks: PASSED_CHECKS })]);
     const html = renderV5SetupPage({
       css: 'body{}',
       config: CONFIG,
@@ -457,6 +479,9 @@ describe('setup pages', () => {
     expect(html).toContain('id="setupFetchModels"');
     expect(html).toContain('id="setupModelList"');
     expect(html).toContain('id="setupModelStatus"');
+    // OBS-2: the server answers an empty list with state 'empty'; the page handles it, not only 'ok'.
+    expect(html).toContain(String.raw`data.state === 'empty' || data.state === 'ok'`);
+    expect(html).toContain('列表是空的：直接手填模型名，照样可以验证。');
     expect(html).not.toContain('id="setupPoll"');
     expect(html).not.toContain('sk-good-key-0001');
     expect(html).toContain('留空 = 保留已保存的 Key（sk-••••••••01）');
@@ -523,7 +548,7 @@ describe('setup pages', () => {
     expect(fresh).toContain('id="setupHistoryLink"');
 
     // a state with no attempt (though passed/failed normally carries one) falls back to history only
-    const oddState = { ...deriveSetupState(CONFIG, [verifyRecord()]), attemptId: null };
+    const oddState = { ...deriveSetupState(CONFIG, [verifyRecord({ checks: PASSED_CHECKS })]), attemptId: null };
     const odd = renderV5SetupPage({
       css: '',
       config: CONFIG,
@@ -598,14 +623,31 @@ describe('setup pages', () => {
     expect(running).toContain('setTimeout(function () { window.location.reload(); }, 1200);');
 
     expect(verifyRecordLabel(verifyRecord({ state: 'running', ok: null }))).toBe('验证中');
-    expect(verifyRecordLabel(verifyRecord({ state: 'completed', ok: true }))).toBe('通过');
+    expect(verifyRecordLabel(verifyRecord({ state: 'completed', ok: true, checks: PASSED_CHECKS }))).toBe('通过');
+    expect(verifyRecordLabel(verifyRecord({ state: 'completed', ok: true, checks: undefined }))).toBe('未知');
     expect(verifyRecordLabel(verifyRecord({ state: 'completed', ok: false }))).toBe('失败');
     expect(verifyRecordLabel(verifyRecord({ state: 'failed', ok: null, checks: undefined }))).toBe('未知');
     expect(verifyRecordLabel(verifyRecord({ state: 'failed', ok: null, checks: [{ id: 'auth', status: 'failed' }] }))).toBe('失败');
     expect(verifyRecordTone(verifyRecord({ state: 'pending' }))).toBe('running');
-    expect(verifyRecordTone(verifyRecord({ state: 'completed', ok: true }))).toBe('ok');
+    expect(verifyRecordTone(verifyRecord({ state: 'completed', ok: true, checks: PASSED_CHECKS }))).toBe('ok');
+    expect(verifyRecordTone(verifyRecord({ state: 'completed', ok: true, checks: undefined }))).toBe('unknown');
     expect(verifyRecordTone(verifyRecord({ state: 'failed', ok: null }))).toBe('unknown');
     expect(verifyRecordTone(verifyRecord({ ok: false }))).toBe('bad');
+
+    // OBS-1 on the record page: a legacy record with ok:true but no checks reads 未知 and says why.
+    const legacy = renderVerifyRecordPage({
+      css: '',
+      record: verifyRecord({ state: 'completed', ok: true, checks: undefined }),
+      configId: 'cfg-12345678',
+      configModel: 'gpt-5-codex',
+      configKeyMask: 'sk-••••••••01',
+      isCurrent: false,
+    });
+    expect(legacy).toContain('data-verify-state="unknown"');
+    expect(legacy).toContain('data-verify-label="未知"');
+    expect(legacy).toContain('id="verifyMissingNote"');
+    expect(legacy).toContain('这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。');
+    expect(legacy).not.toContain('id="verifyLabel">通过<');
   });
 });
 
@@ -796,5 +838,34 @@ describe('history: verification records, missing fields and the report export', 
     );
     expect(verifyOnly).toContain('data-run="v-ok"');
     expect(verifyOnly).not.toContain('上次的报告不可读');
+  });
+
+  it('keeps an ok:true verify record without checks at 未知 in history and the report (OBS-1)', () => {
+    const entries = buildHistoryEntries([
+      {
+        record: {
+          runId: 'v-legacy-ok',
+          kind: 'verify',
+          state: 'completed',
+          ok: true,
+          startedAt: '2026-12-25T01:00:00.000Z',
+          configId: 'cfg-aaaaaaaa',
+          model: 'gpt-5-codex',
+        },
+        report: null,
+      },
+    ]);
+    const entry = entries.find((item) => item.runId === 'v-legacy-ok');
+    expect(entry).toMatchObject({ verdictKind: 'verify-unknown', statusWord: '未知' });
+    expect(entry?.missingFields).toEqual(['检查项']);
+    expect(entry?.checks?.every((check) => check.status === 'unknown')).toBe(true);
+
+    const page = renderV5HistoryPage(entries.map((item) => ({ entry: item, previous: null, comparison: null })), { css: '' });
+    expect(page).toContain('data-verdict="verify-unknown"');
+    expect(page).toContain('接入验证：未知');
+    expect(page).not.toContain('data-verdict="verify-passed"');
+
+    const report = buildHistoryReport(entries, '2026-12-25T05:00:00.000Z');
+    expect(report.rows[0]).toMatchObject({ id: 'v-legacy-ok', status: '未知', missingFields: ['检查项'] });
   });
 });

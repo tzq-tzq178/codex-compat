@@ -21,7 +21,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -699,11 +699,38 @@ function snapshotOf(run) {
  */
 const RUN_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Write text so a concurrent reader never observes a half-written file: a sibling temp file is
+ * written first and then renamed over the target. renameSync replaces the destination atomically
+ * on this platform (MoveFileEx with MOVEFILE_REPLACE_EXISTING on Windows), so readers see either
+ * the old or the new document — never a truncated one. The page polls `/api/setup` every 800 ms,
+ * tests wait on `run.json`, and a concurrent verification reads the scratch TOML another attempt
+ * just wrote.
+ */
+function writeTextAtomic(file, text) {
+  const temp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    writeFileSync(temp, text, 'utf8');
+    renameSync(temp, file);
+  } catch (error) {
+    try {
+      unlinkSync(temp);
+    } catch {
+      // The temp file was never created; nothing to clean up.
+    }
+    throw error;
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  writeTextAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
 function persistRun(run) {
   try {
     const dir = runDirFor(run.id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'run.json'), `${JSON.stringify(snapshotOf(run), null, 2)}\n`, 'utf8');
+    writeJsonAtomic(join(dir, 'run.json'), snapshotOf(run));
   } catch (error) {
     if (run.persistFailureNoted !== true) {
       run.persistFailureNoted = true;
@@ -1724,7 +1751,7 @@ function persistSetupConfig() {
   if (setupConfig === null) return;
   try {
     mkdirSync(SETUP_DIR, { recursive: true });
-    writeFileSync(SETUP_CONFIG_FILE, `${JSON.stringify(setupConfig, null, 2)}\n`, 'utf8');
+    writeJsonAtomic(SETUP_CONFIG_FILE, setupConfig);
   } catch {
     // A save that cannot reach disk shows up as a missing record on the next read; nothing else breaks.
   }
@@ -1750,7 +1777,9 @@ function setupEntryFor() {
           ? '这份配置的验证正在进行中。'
           : state.word === 'passed'
             ? '这份配置已通过验证；改 URL、Key 或模型都会回到待验证。'
-            : '这份配置的验证没有通过；点进去会带入当前配置重试。';
+            : state.word === 'unknown'
+              ? '这份配置的记录缺少检查项：结论按「未知」处理，点进去可以重新验证。'
+              : '这份配置的验证没有通过；点进去会带入当前配置重试。';
   return { word: state.word, label: state.label, hint };
 }
 
@@ -1758,7 +1787,7 @@ function writeVerifyRecord(record) {
   try {
     const dir = runDirFor(record.runId);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+    writeJsonAtomic(join(dir, 'run.json'), record);
   } catch {
     // Nothing to tell the page from here: the state read reports the record as missing.
   }
@@ -1838,8 +1867,7 @@ function saveSetupFromBody(body) {
 /**
  * One verification attempt. The planner is `init`'s own (src/codex-config/init.ts), pointed at a
  * scratch config under the report root so the operator's real config.toml is never written by a
- * check; verifyCodexConfig then runs its minimal POST /responses exactly as `codex-compat init
- * --verify` does.
+ * check; verifyCodexConfig then runs its minimal POST /responses.
  */
 function startSetupVerify(config, key) {
   const attemptId = `v${randomUUID().replace(/-/g, '').slice(0, 7)}`;
@@ -1914,7 +1942,7 @@ async function runSetupVerify(record, key) {
     }
     try {
       mkdirSync(SETUP_DIR, { recursive: true });
-      writeFileSync(SETUP_VERIFY_TARGET, plan.newContent, 'utf8');
+      writeTextAtomic(SETUP_VERIFY_TARGET, plan.newContent);
     } catch (error) {
       const message = `临时配置写不下去：${error instanceof Error ? error.message : String(error)}`;
       finish({

@@ -8,14 +8,16 @@
  *   验证中 running     — a verification was started and is still in flight
  *   通过   passed      — the check actually ran and succeeded
  *   失败   failed      — the check actually ran and failed
- *   未知   unknown     — a history record is missing the evidence this item would need
+ *   未知   unknown     — a history record is missing the evidence this item would need; a
+ *                       record that only self-reports `ok: true` without its checks is 未知
+ *                       too, never 通过
  *
  * Nothing here touches the network or the disk, and the key value never enters the model:
  * only its mask and a one-way fingerprint are kept.
  */
 import { createHash } from 'node:crypto';
 
-export type SetupStatusWord = 'unvalidated' | 'running' | 'passed' | 'failed';
+export type SetupStatusWord = 'unvalidated' | 'running' | 'passed' | 'failed' | 'unknown';
 export type CheckStatusWord = 'passed' | 'failed' | 'unvalidated' | 'unknown' | 'running';
 export type SetupCheckId = 'config' | 'connect' | 'auth' | 'model';
 
@@ -41,6 +43,7 @@ const STATE_WORDS: Record<SetupStatusWord, string> = {
   running: '验证中',
   passed: '通过',
   failed: '失败',
+  unknown: '未知',
 };
 
 export function checkWord(status: CheckStatusWord): string {
@@ -390,6 +393,15 @@ export function checksWhileRunning(): SetupCheck[] {
   });
 }
 
+/**
+ * Whether a stored record carries the per-check evidence a 通过 / 失败 conclusion rests on.
+ * A record that only self-reports `ok: true` has nothing to show for it, so every surface that
+ * reads the record — current state, record page, history row, export — treats it as 未知.
+ */
+export function recordHasChecks(record: VerifyRecord | null): boolean {
+  return record !== null && Array.isArray(record.checks) && record.checks.length > 0;
+}
+
 /** Rebuild the check list from the stored record shape, filling missing items with 未知. */
 export function checksFromRecord(record: VerifyRecord | null): SetupCheck[] {
   if (record === null || !Array.isArray(record.checks)) return emptyChecks(record === null ? 'unvalidated' : 'unknown');
@@ -481,6 +493,19 @@ export function deriveSetupState(config: SetupConfig | null, records: VerifyReco
     };
   }
   const ok = latest.state === 'completed' && latest.ok === true;
+  if (ok && !recordHasChecks(latest)) {
+    return {
+      ...base,
+      word: 'unknown',
+      label: '未知',
+      headline: '记录缺少检查项：结论按「未知」处理',
+      detail: '这份记录自报通过，但没有留下逐项检查的结果，所以不按「通过」展示。可以重新验证一次。',
+      failureStage: null,
+      progress: null,
+      primary: 'result',
+      primaryLabel: '查看本次结果',
+    };
+  }
   if (ok) {
     return {
       ...base,
@@ -528,6 +553,17 @@ export interface EvidenceRecordView {
   keyMask: string | null;
   verifyKind: string | null;
   httpStatus: number | null;
+  /** The word this record reads as everywhere (history, result page, export): a completed record
+   * that reports ok without a check list is 未知, never 通过. */
+  resultWord: '通过' | '失败' | '未知' | '未完成';
+}
+
+/** The single place that turns a verify record into its user-facing result word. */
+export function verifyResultWord(record: VerifyRecord): '通过' | '失败' | '未知' | '未完成' {
+  if (record.state !== 'completed') return '未完成';
+  if (record.ok === true) return recordHasChecks(record) ? '通过' : '未知';
+  if (record.ok === false) return '失败';
+  return '未知';
 }
 
 export function evidenceRecordView(record: VerifyRecord): EvidenceRecordView {
@@ -549,6 +585,7 @@ export function evidenceRecordView(record: VerifyRecord): EvidenceRecordView {
     keyMask: record.keyMask ?? null,
     verifyKind: record.verifyKind ?? null,
     httpStatus: typeof record.status === 'number' ? record.status : null,
+    resultWord: verifyResultWord(record),
   };
 }
 
@@ -631,7 +668,7 @@ export function renderSetupEvidenceMarkdown(evidence: SetupEvidence): string {
       lines.push('');
       lines.push(`- 时间：${record.startedAt ?? '未知'} → ${record.endedAt ?? '未知'}`);
       lines.push(`- 入口：接入向导（复用 init 的最小调用）`);
-      lines.push(`- 结果：${record.ok === true ? '通过' : record.ok === false ? '失败' : '未完成'}`);
+      lines.push(`- 结果：${record.resultWord}`);
       if (record.failureStage !== null) lines.push(`- 失败阶段：${record.failureStage}`);
       lines.push(`- 结果来源：${record.source}`);
       lines.push(`- 模型：${record.model ?? '未知'} · Key：${record.keyMask ?? '未知'} · HTTP：${record.httpStatus ?? '—'}`);

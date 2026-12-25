@@ -18,19 +18,21 @@ released version with evidence in the repository.
 - **Key handling**: the saved key is shown only as a mask (`sk-••••••••01`), stored as a mask plus a
   one-way fingerprint in `setup/config.json`, kept in memory for the run and handed to the verifier
   through the environment; no log, report or run record carries it.
-- **`init` reuse**: 验证接入 runs `planCodexInit` + `verifyCodexConfig` — the same configuration
-  planning and the same minimal `POST /responses` as `init --verify` — and records the outcome kind,
+- **`init` reuse**: 验证接入 runs `planCodexInit` + `verifyCodexConfig` — the planner the local
+  config-write page uses, then a minimal `POST /responses` — and records the outcome kind,
   failure stage and per-check evidence (`config`, `connect`, `auth`, `model`).
 - **Results belong to a configuration**: the current state is `待验证` / `验证中` / `通过` / `失败`,
   derived from records whose `configId` matches the saved configuration; editing URL, key or model
   starts a new configuration, the old result stays in `/history`, and a late response only updates
   its own record (both orderings covered by tests).
 - **History**: verify records appear next to run records with their check list; a record missing
-  `configId` or `checks` shows what it has and marks the rest `未知` (`data-missing`).
+  `configId` or `checks` shows what it has and marks the rest `未知` (`data-missing`). A record that
+  reports `ok: true` without a check list is shown as `未知` everywhere — state, result page and
+  history — never as `通过`.
 - **Evidence exports**: `/history/export.json` / `.md` (`codex-compat-history-report/1`) and
   `/report/<id>/export.json` / `.md` plus `/setup/export.json` / `.md`
   (`codex-compat-setup-evidence/1`); masks and fingerprints only.
-- Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (10 cases).
+- Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (12 cases).
 
 ## [0.7.1] — 2026-12-25
 

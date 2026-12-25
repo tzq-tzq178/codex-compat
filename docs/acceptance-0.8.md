@@ -22,7 +22,7 @@ failing; ⬜ Pending; 🟡 Blocked; `未验证` = no execution evidence in this 
 | S2 | Model name is always typeable | the list loads when asked, an empty or failed list is explained where the list lives, and a typed model still verifies | 🟢 | `tests/gui-setup-server.test.ts` (`model list: loads when available, explains when not, and a typed model still verifies`) |
 | S3 | Saved key is masked, never stored | the page shows `sk-••••••••01`-style masks only; `setup/config.json` carries `keyMask` + a 16-hex fingerprint and no key; the key is held in memory for the run only; no file under the report root contains the key | 🟢 | `tests/gui-setup-server.test.ts` (the `filesContaining(ROOT, key) === []` assertions in the verify / invalid-key / edit tests) |
 | S4 | Saving a change returns the configuration to 待验证 | editing URL, key or model produces a new `configId`, the page reads 待验证, and the previous result stays in `/history` | 🟢 | `tests/gui-setup-server.test.ts` (`editing URL, key or model sends the current configuration back to 待验证 while the result stays in history`) |
-| S5 | The wizard reuses `init` | a wizard verification runs `planCodexInit` + `verifyCodexConfig` (`init --verify`'s own planner and minimal `POST /responses`), the same check order and failure stage as the command, and the record stores the outcome kind | 🟢 | `tests/gui-setup-server.test.ts` (`verifies through init's planner and verifyCodexConfig, and stores no key on disk`; `the wizard and init verifyCodexConfig agree on the same configuration: same verifyKind, checks and failure stage`); `src/gui/v5/setup.ts` (`checksFromVerify`) |
+| S5 | The wizard reuses `init` | a wizard verification runs `planCodexInit` (the planner the local config-write page uses) + `verifyCodexConfig`'s minimal `POST /responses`, the same check order and failure stage as a direct `verifyCodexConfig` call, and the record stores the outcome kind | 🟢 | `tests/gui-setup-server.test.ts` (`verifies through init's planner and verifyCodexConfig, and stores no key on disk`; `the wizard and init verifyCodexConfig agree on the same configuration: same verifyKind, checks and failure stage`); `src/gui/v5/setup.ts` (`checksFromVerify`) |
 | S6 | Failure prompt follows execution evidence | an unreachable URL fails at 连通, an invalid key at 认证, a rejected model at 模型; the wizard page and the result page name that stage and offer a retry with the current configuration | 🟢 | `tests/gui-setup-server.test.ts` (`unreachable URL…`, `invalid key…`, `rejected model…`) |
 | S7 | A retry uses the submitted configuration | fixing a field and pressing 带当前配置重试 writes a new record under the corrected configuration; the earlier failure stays in history | 🟢 | `tests/gui-setup-server.test.ts` (same three tests; each retries in the same form and checks the new state / config id) |
 | S8 | A result belongs to the configuration it was started for | current state is derived from records whose `configId` equals the current one; a late response for an old configuration never moves the current view — both orders (edit while in flight, and new-verification-first) — and a same-configuration concurrent retry keeps the retry's result when the older response returns last | 🟢 | `tests/gui-setup-server.test.ts` (`a late response only moves the configuration it was started for`; `a concurrent retry of the same configuration keeps the retry result when the older response returns last`) |
@@ -46,13 +46,13 @@ a real screen reader was **not** exercised and is marked 未验证).
   "接入验证记录 / 通过" with all four checks (`config`, `connect`, `auth`, `model` →
   `passed`) and both exports. Evidence: `browser-selfcheck-0.8.mjs` run log
   `browser-selfcheck-0.8.log` (PASS lines S1/S5/S6), plus `tests/gui-setup-server.test.ts`
-  (10 passed).
+  (12 passed).
 - **Second round — clean session (executed):** first access with an empty config, then
   failure → fix → retry on an existing configuration: unreachable URL fails at 连通,
   invalid key fails at 认证 (key stays masked, `filesContaining(root, key) === []`), a
   rejected model fails at 模型; each corrected retry passes under a new `configId`
   (`cfg-…`). Recovery flow run twice (desktop 1440×900 and mobile 390×844). Baseline
-  check commands: `npm run verify` → exit 0, 87 files / 989 tests; `npm run build` →
+  check commands: `npm run verify` → exit 0, 87 files / 992 tests; `npm run build` →
   exit 0; `node dist/cli.js gui --port 0` → serves on loopback.
 - **Mobile (executed, 390×844, `mobile: true`):** no horizontal overflow on `/setup`,
   `/history` or `/report/<id>` (`scrollWidth - innerWidth = 0`); the three fields are
@@ -166,10 +166,31 @@ npm run verify
   plus a direct `verifyCodexConfig` comparison against the wizard on the same
   configuration).
 - `npx tsc --noEmit`: 0 errors. `npx eslint src tests scripts`: clean.
-- Full `npm run verify`: exit 0, **87 files / 991 tests**, coverage 88.7 / 77.34 / 95.63 / 88.7 (log kept outside the repository).
+- Full `npm run verify`: exit 0, **87 files / 992 tests**, coverage 88.73 / 77.44 / 95.64 / 88.73 (log kept outside the repository).
 - Real-service first access with a real credential: not executed in this round (no
   credential supplied); the equivalent controllable-upstream cases are green, and the
   affected rows are marked accordingly in the return note.
+
+## S12 revision (review fixes)
+
+- **Claims aligned with code** (S12): the README (both languages), `tests/README.md`,
+  `docs/gui-local.md`, `CHANGELOG.md` and this record no longer describe a CLI verification
+  subcommand that does not exist; the wizard runs `planCodexInit` (the planner the local
+  config-write page uses) and then `verifyCodexConfig`'s minimal `POST …/responses`. Test counts and
+  coverage were re-measured on this tree.
+- **OBS-1**: a verify record that reports `ok: true` without a check list is shown as `未知`
+  (`unknown`) in the state, on the result page (with `#verifyMissingNote`), in history
+  (`data-verdict="verify-unknown"`) and in the evidence export (`records[].resultWord` and the
+  markdown `结果` line); it is never read as `通过`.
+- **OBS-2**: an empty model list hides the list and says so in place; a typed model still verifies.
+  The other `state === 'empty'` consumers (`d01` and `v5` detect pages) already handled it.
+- **Atomic writes**: `run.json` (run and verify records), `setup/config.json` and the scratch
+  verification TOML are written to a sibling temp file and renamed over the target, so a page
+  polling `/api/setup` (800 ms) or a concurrent verification never reads a half-written file. The
+  concurrent-retry test in `tests/gui-setup-server.test.ts` exposed the race before this change.
+- Re-run on the fixed tree: `tests/gui-v5-setup.test.ts` (18) and `tests/gui-setup-server.test.ts`
+  (12) passed; full `npm run verify` exit 0, 87 files / 992 tests, coverage
+  88.73 / 77.44 / 95.64 / 88.73.
 
 ## Deviations and limits
 

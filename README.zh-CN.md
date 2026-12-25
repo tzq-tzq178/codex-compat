@@ -43,7 +43,7 @@ npx codex-compat-cli@0.7.1 gateway --upstream-url http://127.0.0.1:8080/v1 \
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
 （0.7.1：62 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
-我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页在「一问三件事」（地址、Key、模型）旁并排介绍三种协议：OpenAI Responses 由现有检测器跑完整检查，OpenAI Chat Completions 与 Anthropic Messages 在真实运行中各发一次最小文本探测；结果页为三种协议各列一行，带各自的结论、HTTP 状态、耗时与模型。模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.7.1** 起结果页还会给出四选一的接入结论——原生兼容、兼容层接入成功、有限兼容、失败或无法确认——把原生 Responses 接入与转换后的 Chat Completions / Messages 接入分行列出，实际走转换路线时标出来并写明它的定性代价，探测未落定时继续轮询。0.8 这一轮（尚未发布）起首屏还会引导进入接入向导（`/setup`），地址、Key 和模型在同一张表单里填写；保存后点「验证接入」，跑的是 `init --verify` 同一套配置规划和同一条最小 `POST …/responses`，结果页给出属于这份配置的结论——还没有结果时显示「待验证」、执行中显示「验证中」、结束后显示「通过」或「失败」、缺少证据的旧记录显示「未知」——Key 只留掩码和单向指纹，不写盘。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
+我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页在「一问三件事」（地址、Key、模型）旁并排介绍三种协议：OpenAI Responses 由现有检测器跑完整检查，OpenAI Chat Completions 与 Anthropic Messages 在真实运行中各发一次最小文本探测；结果页为三种协议各列一行，带各自的结论、HTTP 状态、耗时与模型。模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.7.1** 起结果页还会给出四选一的接入结论——原生兼容、兼容层接入成功、有限兼容、失败或无法确认——把原生 Responses 接入与转换后的 Chat Completions / Messages 接入分行列出，实际走转换路线时标出来并写明它的定性代价，探测未落定时继续轮询。0.8 这一轮（尚未发布）起首屏还会引导进入接入向导（`/setup`），地址、Key 和模型在同一张表单里填写；保存后点「验证接入」，先用与本地配置写入页相同的 `planCodexInit` 做配置规划，再调用 `verifyCodexConfig` 发同一条最小 `POST …/responses`，结果页给出属于这份配置的结论——还没有结果时显示「待验证」、执行中显示「验证中」、结束后显示「通过」或「失败」、缺少证据的旧记录显示「未知」——Key 只留掩码和单向指纹，不写盘。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
 
 **0.5.0** 起同一个二进制还能起一个本地协议网关（`gateway`）：一个回环服务同时接收 Anthropic Messages（`POST /v1/messages`）与
@@ -440,7 +440,7 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（85 个文件、962 个用例）
+├── tests/          vitest 全量测试（87 个文件、992 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本

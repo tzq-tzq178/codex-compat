@@ -9,7 +9,7 @@
 import { esc } from './strings.js';
 import { renderV5Shell } from './render.js';
 import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyRecord } from './setup.js';
-import { checksFromRecord, evidenceRecordView } from './setup.js';
+import { checksFromRecord, evidenceRecordView, recordHasChecks } from './setup.js';
 
 export interface V5SetupPageOptions {
   css: string;
@@ -252,7 +252,9 @@ const SETUP_SCRIPT = `
           list.hidden = false;
           setModelStatus('读到 ' + data.models.length + ' 个模型，可以在下面选，也可以继续手填。');
           if (model && model.value.trim() === '') { model.value = data.models[0]; }
-        } else if (data.state === 'ok') {
+        } else if (data.state === 'empty' || data.state === 'ok') {
+          // OBS-2: the server reports an empty list as state 'empty' (P0-4); the page treats it the
+          // same way as the other detect screens do — one empty-list message, typed model unblocked.
           list.hidden = true;
           setModelStatus('列表是空的：直接手填模型名，照样可以验证。');
         } else {
@@ -348,7 +350,7 @@ export interface VerifyRecordPageOptions {
 
 export function verifyRecordTone(record: VerifyRecord): string {
   if (record.state === 'running' || record.state === 'pending') return 'running';
-  if (record.state === 'completed' && record.ok === true) return 'ok';
+  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? 'ok' : 'unknown';
   if (record.state === 'completed' || record.ok === false) return 'bad';
   return 'unknown';
 }
@@ -356,7 +358,7 @@ export function verifyRecordTone(record: VerifyRecord): string {
 export function verifyRecordLabel(record: VerifyRecord): string {
   const view = evidenceRecordView(record);
   if (record.state === 'running' || record.state === 'pending') return '验证中';
-  if (record.state === 'completed' && record.ok === true) return '通过';
+  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? '通过' : '未知';
   if (record.state === 'completed' && record.ok === false) return '失败';
   const failed = view.checks.some((check) => check.status === 'failed');
   return failed ? '失败' : '未知';
@@ -372,6 +374,11 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
       ? ''
       : `<p class="plain" id="verifyFailureStage">失败阶段：<strong>${esc(record.failureStage)}</strong></p>`;
   const detail = record.detail === null ? '' : `<p class="plain">${esc(record.detail)}</p>`;
+  // OBS-1: ok:true with no checks is not a pass — say why the word is 未知 instead of 通过.
+  const missingNote =
+    record.state === 'completed' && record.ok === true && !recordHasChecks(record)
+      ? `<p class="plain" id="verifyMissingNote">这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。</p>`
+      : '';
   const source = evidenceRecordView(record).source;
   const sourceText =
     source === 'loopback-control'
@@ -384,6 +391,7 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
     `<h1 class="result-headline" id="verifyHeadline">${esc(record.headline ?? (label === '验证中' ? '正在验证当前配置' : '接入验证'))}</h1>` +
     `<section class="panel conclusion" data-verify-state="${esc(tone)}" data-verify-label="${esc(label)}">` +
     `<p class="verdict-word" id="verifyLabel">${esc(label)}</p>` +
+    missingNote +
     stage +
     detail +
     `<ul class="setup-checks" id="verifyChecks">${checkItemsHtml(checks)}</ul>` +

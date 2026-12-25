@@ -250,7 +250,7 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     expect(record.keyMask).toBe('sk-••••••••01');
     expect(JSON.stringify(record)).not.toContain(GOOD_KEY);
 
-    // The check the wizard ran is the same minimal call `init --verify` runs: same kind, same checks.
+    // The check the wizard ran is the same minimal call `verifyCodexConfig` sends: same kind, same checks.
     const outcome = await import('../src/codex-config/verify.js').then((module) =>
       module.verifyCodexConfig({
         configPath: join(REPO, 'examples', 'nonexistent-config.toml'),
@@ -564,19 +564,28 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     expect(history).toContain('data-run="vlegacy1"');
     expect(history).toContain('这份记录缺少：检查项');
     expect(history).toContain('未知');
+    // OBS-1: ok:true with no checks is 未知 on every surface, never 通过.
+    expect(history).toContain('data-run="vlegacy1" data-kind="verify" data-verdict="verify-unknown"');
+
+    const legacyPage = await (await fetch(`${base}/report/vlegacy1`)).text();
+    expect(legacyPage).toContain('data-verify-state="unknown"');
+    expect(legacyPage).toContain('data-verify-label="未知"');
+    expect(legacyPage).toContain('id="verifyMissingNote"');
+    expect(legacyPage).not.toContain('id="verifyLabel">通过<');
 
     expect(await getState()).toEqual(before);
 
     const exported = await fetch(`${base}/history/export.json`);
     const report = (await exported.json()) as {
       schema: string;
-      rows: Array<{ id: string; kind: string; missingFields: string[]; checks: unknown }>;
+      rows: Array<{ id: string; kind: string; status: string; missingFields: string[]; checks: unknown }>;
     };
     expect(report.schema).toBe('codex-compat-history-report/1');
     const legacyRow = report.rows.find((row) => row.id === 'legacy-old');
     expect(legacyRow?.missingFields).toContain('配置关联');
     const legacyVerify = report.rows.find((row) => row.id === 'vlegacy1');
     expect(legacyVerify?.kind).toBe('verify');
+    expect(legacyVerify?.status).toBe('未知');
     expect(legacyVerify?.missingFields).toContain('检查项');
     const legacyChecks = legacyVerify?.checks as Array<{ id: string; status: string }> | null;
     expect(Array.isArray(legacyChecks)).toBe(true);

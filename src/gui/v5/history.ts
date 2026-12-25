@@ -13,7 +13,7 @@
 import { compareToBaseline } from '../../report/baseline.js';
 import type { BaselineComparison, Level, ReportEnvelope, Status, VerdictLevel } from '../../types.js';
 import { buildV5Result, type V5ResultModel, type V5VerdictKind } from './result.js';
-import { checksFromRecord } from './setup.js';
+import { checksFromRecord, recordHasChecks } from './setup.js';
 import type { SetupCheck, VerifyRecord } from './setup.js';
 
 /** History rows include the wizard's verification records, whose kind is not a report verdict. */
@@ -183,7 +183,9 @@ function buildVerifyEntry(record: Record<string, unknown>, runId: string): Histo
   const ok = record.ok === true ? true : record.ok === false ? false : null;
   const failed = checks.some((check) => check.status === 'failed');
   const running = VERIFY_STATE_WORDS[state] !== undefined;
-  const statusWord = running ? '验证中' : ok === true ? '通过' : ok === false || failed ? '失败' : '未知';
+  // OBS-1: 通过 needs the per-check evidence; a record that only self-reports ok:true stays 未知.
+  const passed = ok === true && recordHasChecks(record as unknown as VerifyRecord);
+  const statusWord = running ? '验证中' : passed ? '通过' : ok === false || failed ? '失败' : '未知';
   const verdictKind: HistoryVerdictKind = running
     ? 'verify-running'
     : statusWord === '通过'

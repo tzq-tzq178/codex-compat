@@ -62,8 +62,9 @@ access conclusion — 原生兼容, 兼容层接入成功, 有限兼容, 失败�
 the converted Chat Completions / Messages access on separate rows, marks when the conversion route is actually
 used together with its qualitative cost, and keeps polling while a protocol probe is still running. Since
 the 0.8 work (not yet released) the first screen also leads into an access wizard (`/setup`) where the address, the key and the model
-are entered in one form; saving the form and pressing 验证接入 runs the same `init` planner and the same minimal
-`POST …/responses` that `init --verify` runs, and the result page states the conclusion for that configuration —
+are entered in one form; saving the form and pressing 验证接入 runs `planCodexInit` — the planner the local
+config-write page uses — and then `verifyCodexConfig`'s minimal `POST …/responses`, and the result page states
+the conclusion for that configuration —
 `待验证` until it has one, `验证中` while it runs, `通过` or `失败` after, `未知` for old records that lack the
 evidence — with the key stored only as a mask and a one-way fingerprint. Since
 **0.4.0** the result page can also preview and write
@@ -741,7 +742,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (85 files, 962 tests)
+├── tests/          the vitest suite (87 files, 992 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples
