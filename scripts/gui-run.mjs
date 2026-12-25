@@ -66,6 +66,7 @@ import {
   buildSetupConfig,
   buildSetupEvidence,
   checksAfterInterruption,
+  configFromVerifyRecord,
   checksFromVerify,
   checksWhileRunning,
   deriveSetupState,
@@ -2193,11 +2194,18 @@ const server = createServer(async (request, response) => {
       if (record === null) {
         return send(response, 404, 'text/plain; charset=utf-8', '没有这条接入验证记录。\n');
       }
-      const evidence = buildSetupEvidence({ config: setupConfig, records: [record], generatedAt: now() });
+      // The export is for this record, so it is built against the configuration the record was
+      // produced under (kept in the record itself), not the configuration saved right now.
+      const evidence = buildSetupEvidence({ config: configFromVerifyRecord(record), records: [record], generatedAt: now() });
       if (verifyExportMatch[2] === 'json') {
         return send(response, 200, 'application/json; charset=utf-8', `${JSON.stringify(evidence, null, 2)}\n`);
       }
-      return send(response, 200, 'text/markdown; charset=utf-8', renderSetupEvidenceMarkdown(evidence));
+      return send(
+        response,
+        200,
+        'text/markdown; charset=utf-8',
+        renderSetupEvidenceMarkdown(evidence, { configLabel: '所选配置', stateLabel: '状态' }),
+      );
     }
 
     const reportMatch = /^\/report\/([A-Za-z0-9_-]+)$/.exec(path);

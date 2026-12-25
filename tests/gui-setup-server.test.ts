@@ -25,7 +25,9 @@ let base = '';
 let upstream: Server;
 let upstreamUrl = '';
 let upstreamPort = 0;
-const delayByModel = new Map<string, number>();
+/** Models whose answer is held until the test releases it (no wall-clock race under coverage). */
+const heldModels = new Set<string>();
+const heldResponses = new Map<string, Array<() => void>>();
 const raceCount = new Map<string, number>();
 const upstreamRequests: Array<{ path: string; auth: string; body: string }> = [];
 
@@ -101,6 +103,23 @@ function verifyRecord(attemptId: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(ROOT, attemptId, 'run.json'), 'utf8')) as Record<string, unknown>;
 }
 
+/** Wait until the upstream holds `count` answers for `model` (their requests have arrived). */
+async function waitForHeld(model: string, count = 1): Promise<void> {
+  const started = Date.now();
+  while ((heldResponses.get(model)?.length ?? 0) < count) {
+    if (Date.now() - started > 30_000) throw new Error(`no held upstream answer for ${model}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** Release `count` held answers for `model`, in arrival order. */
+function releaseHeld(model: string, count = 1): void {
+  const held = heldResponses.get(model) ?? [];
+  const answers = held.splice(0, count);
+  heldResponses.set(model, held);
+  for (const answer of answers) answer();
+}
+
 beforeAll(async () => {
   upstream = createServer((request, response) => {
     let raw = '';
@@ -156,15 +175,23 @@ beforeAll(async () => {
           );
           return;
         }
-        const delay = delayByModel.get(model) ?? 0;
-        setTimeout(() => {
+        const answer = (): void => {
           send(200, {
             id: 'resp_test',
             status: 'completed',
             model,
             output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }],
           });
-        }, delay);
+        };
+        if (heldModels.has(model)) {
+          // Held until the test releases it: a fixed delay races the page's child process when
+          // the whole suite runs under coverage, so the test schedules the late answer itself.
+          const held = heldResponses.get(model) ?? [];
+          held.push(answer);
+          heldResponses.set(model, held);
+          return;
+        }
+        answer();
         return;
       }
       response.writeHead(404, { 'content-type': 'application/json' });
@@ -202,7 +229,8 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  delayByModel.clear();
+  heldModels.clear();
+  heldResponses.clear();
   raceCount.clear();
 });
 
@@ -429,7 +457,9 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
   });
 
   it('a late response only moves the configuration it was started for', async () => {
-    delayByModel.set('slow-model', 3000);
+    // `slow-model` answers only when the test releases it, so the "late" ordering does not
+    // depend on a wall-clock delay that a coverage run's child process can outrun.
+    heldModels.add('slow-model');
 
     // Order 1: the configuration is edited while its verification is still in flight.
     // Both model names are fresh here, so neither configuration has an earlier result to fall back on.
@@ -439,9 +469,11 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     await saveConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'fresh-model-a' });
     expect((await getState()).label).toBe('待验证');
 
-    // Wait until the slow record has finished on disk.
+    // Let the held request answer now; the old configuration's record still completes.
+    await waitForHeld('slow-model');
+    releaseHeld('slow-model');
     const startedAt = Date.now();
-    while (Date.now() - startedAt < 15_000 && verifyRecord(slowAttempt).state === 'running') {
+    while (Date.now() - startedAt < 30_000 && verifyRecord(slowAttempt).state === 'running') {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     expect(verifyRecord(slowAttempt).state).toBe('completed');
@@ -455,14 +487,16 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     await saveConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'slow-model' });
     await verifyConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'slow-model' });
     const secondSlow = String((await waitForState((state) => state.label === '验证中')).attemptId);
+    await waitForHeld('slow-model');
     await saveConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'fresh-model-a' });
     await verifyConfig({ baseUrl: upstreamUrl, apiKey: '', model: 'fresh-model-a' });
     const passed = await waitForState((state) => state.label === '通过');
     const passedAttempt = String(passed.attemptId);
     expect(passedAttempt).not.toBe(secondSlow);
 
+    releaseHeld('slow-model');
     const before = Date.now();
-    while (Date.now() - before < 15_000 && verifyRecord(secondSlow).state === 'running') {
+    while (Date.now() - before < 30_000 && verifyRecord(secondSlow).state === 'running') {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     expect(verifyRecord(secondSlow).state).toBe('completed');
@@ -595,6 +629,130 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     expect(markdown).toContain('| 记录标识 | 类型 | 入口 | 时间 | 状态 | 失败阶段 | 配置 | 检查项 | 缺失字段 | 结论 |');
     expect(markdown).toContain('| legacy-old | 报告运行 |');
     expect(markdown).toContain('本报告不含 API Key');
+  });
+
+  it('an export of a record from an older configuration keeps that record own configuration', async () => {
+    // A record belongs to the configuration it was produced under. Once the saved configuration
+    // moves on, that record's export must still carry its own configuration and the record itself.
+    const before = await getState();
+    await verifyConfig({ baseUrl: upstreamUrl, apiKey: GOOD_KEY, model: 'older-config-model' });
+    const older = await waitForState(
+      (state) => state.label === '通过' && state.attemptId !== null && state.attemptId !== before.attemptId,
+    );
+    const olderAttempt = String(older.attemptId);
+    const olderConfigId = String(verifyRecord(olderAttempt).configId);
+    expect(olderConfigId).not.toBe('');
+
+    await verifyConfig({ baseUrl: upstreamUrl, apiKey: GOOD_KEY, model: 'newer-config-model' });
+    const newer = await waitForState(
+      (state) => state.label === '通过' && state.attemptId !== null && state.attemptId !== olderAttempt,
+    );
+    const newerAttempt = String(newer.attemptId);
+    const newerConfigId = String(verifyRecord(newerAttempt).configId);
+    expect(newerConfigId).not.toBe(olderConfigId);
+
+    interface EvidenceJson {
+      config: { configId: string; baseUrl: string; model: string; keyMask: string } | null;
+      records: Array<{ id: string; configId: string | null; model: string | null; resultWord: string }>;
+      missing: string[];
+    }
+
+    const olderExport = await fetch(`${base}/report/${olderAttempt}/export.json`);
+    expect(olderExport.status).toBe(200);
+    const evidence = (await olderExport.json()) as EvidenceJson;
+    expect(evidence.config?.configId).toBe(olderConfigId);
+    expect(evidence.config?.model).toBe('older-config-model');
+    expect(evidence.config?.baseUrl).toBe(upstreamUrl);
+    expect(evidence.records.map((record) => record.id)).toEqual([olderAttempt]);
+    expect(evidence.records[0]?.configId).toBe(olderConfigId);
+    expect(evidence.records[0]?.model).toBe('older-config-model');
+    expect(evidence.records[0]?.resultWord).toBe('通过');
+    expect(evidence.missing).not.toContain('records');
+    expect(evidence.missing).not.toContain('config');
+
+    const olderMarkdown = await (await fetch(`${base}/report/${olderAttempt}/export.md`)).text();
+    expect(olderMarkdown).toContain(`- 所选配置：${olderConfigId}`);
+    expect(olderMarkdown).toContain('- 状态：通过');
+    expect(olderMarkdown).toContain(`## ${olderAttempt} · ${olderConfigId}`);
+    expect(olderMarkdown).toContain('- 结果：通过');
+    expect(olderMarkdown).not.toContain('还没有属于这份配置的验证记录');
+    // The export of a record never carries the saved (other) configuration's identity.
+    expect(olderMarkdown).not.toContain(newerConfigId);
+
+    // The current configuration keeps exporting on its own: its config block and its records only.
+    const currentExport = await fetch(`${base}/setup/export.json`);
+    expect(currentExport.status).toBe(200);
+    const current = (await currentExport.json()) as EvidenceJson;
+    expect(current.config?.configId).toBe(newerConfigId);
+    expect(current.records.length).toBeGreaterThan(0);
+    expect(current.records.every((record) => record.configId === newerConfigId)).toBe(true);
+    expect(current.records.map((record) => record.id)).toContain(newerAttempt);
+    expect(current.records.map((record) => record.id)).not.toContain(olderAttempt);
+
+    const newerExport = await fetch(`${base}/report/${newerAttempt}/export.json`);
+    expect(newerExport.status).toBe(200);
+    const newerEvidence = (await newerExport.json()) as EvidenceJson;
+    expect(newerEvidence.config?.configId).toBe(newerConfigId);
+    expect(newerEvidence.records[0]?.id).toBe(newerAttempt);
+  });
+
+  it('an export of a verify record without a configuration association still carries the record', async () => {
+    // Hand-written or older records may lack a configId. Before the fix the export kept only
+    // records matching the saved configuration's id, so such a record exported as records: [] too.
+    const orphanId = 'vorphan1';
+    mkdirSync(join(ROOT, orphanId), { recursive: true });
+    writeFileSync(
+      join(ROOT, orphanId, 'run.json'),
+      JSON.stringify(
+        {
+          runId: orphanId,
+          kind: 'verify',
+          entry: 'wizard',
+          state: 'completed',
+          ok: false,
+          startedAt: '2026-12-20T10:00:00.000Z',
+          endedAt: '2026-12-20T10:00:05.000Z',
+          failureStage: '认证',
+          headline: '认证失败',
+          detail: 'HTTP 401',
+          verifyKind: 'auth',
+          status: 401,
+          model: 'gpt-old',
+          keyMask: 'sk-••••••••01',
+          source: 'loopback-control',
+          checks: [
+            { id: 'config', status: 'passed', detail: 'ok' },
+            { id: 'connect', status: 'passed', detail: null },
+            { id: 'auth', status: 'failed', detail: 'HTTP 401' },
+            { id: 'model', status: 'unvalidated', detail: null },
+          ],
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    const exported = await fetch(`${base}/report/${orphanId}/export.json`);
+    expect(exported.status).toBe(200);
+    const evidence = (await exported.json()) as {
+      config: unknown;
+      records: Array<{ id: string; configId: string | null; model: string | null; resultWord: string }>;
+      missing: string[];
+    };
+    expect(evidence.config).toBeNull();
+    expect(evidence.records.map((record) => record.id)).toEqual([orphanId]);
+    expect(evidence.records[0]?.configId).toBeNull();
+    expect(evidence.records[0]?.model).toBe('gpt-old');
+    expect(evidence.records[0]?.resultWord).toBe('失败');
+    expect(evidence.missing).toContain('config');
+    expect(evidence.missing).not.toContain('records');
+
+    const markdown = await (await fetch(`${base}/report/${orphanId}/export.md`)).text();
+    expect(markdown).toContain('- 所选配置：（无）');
+    expect(markdown).toContain(`## ${orphanId} · （无配置）`);
+    expect(markdown).toContain('- 结果：失败');
+    expect(markdown).not.toContain('还没有属于这份配置的验证记录');
   });
 
   it('refuses a first save without a key, and keeps the typed values on the error page', async () => {

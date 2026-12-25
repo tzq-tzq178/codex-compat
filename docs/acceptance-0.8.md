@@ -192,6 +192,34 @@ npm run verify
   (12) passed; full `npm run verify` exit 0, 87 files / 992 tests, coverage
   88.73 / 77.44 / 95.64 / 88.73.
 
+## OBS-3 revision (a record's own export)
+
+- **Problem**: `/report/<id>/export.json|.md` built its evidence against the configuration saved
+  at download time, so exporting a record whose configuration was no longer the saved one
+  produced an empty export (and a header naming the current configuration instead of the
+  record's).
+- **Fix**: `configFromVerifyRecord` (`src/gui/v5/setup.ts`) rebuilds the configuration a record
+  was produced under from the record's own fields (`configId`, `baseUrl` / `config.baseUrl`,
+  `model`, `keyMask`, `keyFingerprint`); `scripts/gui-run.mjs` builds
+  `/report/<id>/export.json|.md` from it and labels the markdown with the record's configuration.
+  A record without a configuration association exports `config: null` and still lists the
+  record instead of falling back to the saved configuration. `/setup/export.*` and
+  `/history/export.*` are unchanged (they are about the current setup and the whole history).
+- **Tests**: `tests/gui-v5-setup.test.ts` (`rebuilds a record export against the record own
+  configuration, not the saved one`; `keeps an export of a record without a configuration
+  association, with config: null`) and `tests/gui-setup-server.test.ts` (`an export of a record
+  from an older configuration keeps that record own configuration`; `an export of a verify
+  record without a configuration association still carries the record`). The same file's
+  `slow-model` late-response test now holds the upstream answer until the test releases it
+  instead of a 3-second wall-clock delay: under a coverage run the GUI child process could
+  start slower than that delay assumes, which was the single failing case across two verify
+  runs.
+- **Red → green**: on baseline `b0e1ecc` the new export cases fail (`red.log`: `expected
+  'cfg-3241b70f' to be 'cfg-0da9e968'`, `expected { configId: 'cfg-3241b70f', … } to be null`,
+  3 failed / 30 passed across the two files); on the fixed tree the same two files pass 33
+  tests and full `npm run verify` exits 0 with **87 files / 995 tests**, coverage
+  88.73 / 77.52 / 95.65 / 88.73.
+
 ## Deviations and limits
 
 - The setup wizard stores only a mask and a one-way fingerprint of the key; the key

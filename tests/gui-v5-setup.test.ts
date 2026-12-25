@@ -13,6 +13,7 @@ import {
   checksFromRecord,
   checksFromVerify,
   checksWhileRunning,
+  configFromVerifyRecord,
   configIdOf,
   deriveSetupState,
   emptyChecks,
@@ -442,6 +443,68 @@ describe('setup model: evidence export', () => {
     const okWithChecks = buildSetupEvidence({ config: CONFIG, records: [verifyRecord({ checks: PASSED_CHECKS })], generatedAt: '2026-12-25T02:00:00.000Z' });
     expect(evidenceRecordView(verifyRecord({ checks: PASSED_CHECKS })).resultWord).toBe('通过');
     expect(renderSetupEvidenceMarkdown(okWithChecks)).toContain('- 结果：通过');
+  });
+
+  it('rebuilds a record export against the record own configuration, not the saved one', () => {
+    const record = verifyRecord({
+      runId: 'v-older',
+      configId: 'cfg-older',
+      baseUrl: 'http://127.0.0.1:4999/v1',
+      keyFingerprint: '0123456789abcdef',
+      checks: PASSED_CHECKS,
+    });
+    const rebuilt = configFromVerifyRecord(record);
+    expect(rebuilt).toMatchObject({
+      configId: 'cfg-older',
+      baseUrl: 'http://127.0.0.1:4999/v1',
+      model: 'gpt-5-codex',
+      keyMask: CONFIG.keyMask,
+      keyFingerprint: '0123456789abcdef',
+    });
+    const evidence = buildSetupEvidence({ config: rebuilt, records: [record], generatedAt: '2026-12-25T02:00:00.000Z' });
+    expect(evidence.config?.configId).toBe('cfg-older');
+    expect(evidence.records.map((item) => item.id)).toEqual(['v-older']);
+    expect(evidence.missing).toEqual([]);
+    expect(renderSetupEvidenceMarkdown(evidence, { configLabel: '所选配置', stateLabel: '状态' })).toContain(
+      '- 所选配置：cfg-older',
+    );
+
+    // A record written before the address and fingerprint were kept falls back to its `config`
+    // block and leaves the fields it never had empty rather than borrowing the saved config.
+    const legacy = verifyRecord({
+      configId: 'cfg-legacy',
+      model: undefined,
+      keyMask: undefined,
+      config: { baseUrl: 'https://masked.example/v1', model: 'gpt-legacy' },
+      checks: PASSED_CHECKS,
+    });
+    expect(configFromVerifyRecord(legacy)).toMatchObject({
+      configId: 'cfg-legacy',
+      baseUrl: 'https://masked.example/v1',
+      model: 'gpt-legacy',
+      keyMask: '',
+      keyFingerprint: '',
+    });
+    const legacyEvidence = buildSetupEvidence({
+      config: configFromVerifyRecord(legacy),
+      records: [legacy],
+      generatedAt: '2026-12-25T02:00:00.000Z',
+    });
+    expect(legacyEvidence.config?.configId).toBe('cfg-legacy');
+    expect(legacyEvidence.records.map((item) => item.id)).toEqual(['v0001']);
+    const legacyMarkdown = renderSetupEvidenceMarkdown(legacyEvidence, { configLabel: '所选配置', stateLabel: '状态' });
+    expect(legacyMarkdown).toContain('- 所选配置：cfg-legacy');
+    expect(legacyMarkdown).toContain('- 地址：https://masked.example/v1');
+    expect(legacyMarkdown).not.toContain('- Key：');
+
+    // A record with no configuration association keeps its own entry in an export of that record.
+    const orphan = verifyRecord({ configId: null, checks: PASSED_CHECKS });
+    expect(configFromVerifyRecord(orphan)).toBeNull();
+    const orphanEvidence = buildSetupEvidence({ config: null, records: [orphan], generatedAt: '2026-12-25T02:00:00.000Z' });
+    expect(orphanEvidence.config).toBeNull();
+    expect(orphanEvidence.records.map((item) => item.id)).toEqual(['v0001']);
+    expect(orphanEvidence.missing).toContain('config');
+    expect(orphanEvidence.missing).not.toContain('records');
   });
 });
 

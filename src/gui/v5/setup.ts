@@ -88,6 +88,10 @@ export interface VerifyRecord {
   status?: number | null;
   model?: string | null;
   keyMask?: string | null;
+  /** The configuration identity the record was written under; older records may lack these. */
+  baseUrl?: string | null;
+  keyFingerprint?: string | null;
+  config?: { baseUrl?: string | null; model?: string | null } | null;
   source?: string | null;
   error?: string | null;
   entry?: string | null;
@@ -572,7 +576,7 @@ export function evidenceRecordView(record: VerifyRecord): EvidenceRecordView {
   return {
     id: record.runId,
     entry: 'wizard',
-    configId: record.configId,
+    configId: typeof record.configId === 'string' ? record.configId : null,
     startedAt: record.startedAt,
     endedAt: record.endedAt,
     state: record.state,
@@ -605,6 +609,39 @@ export interface SetupEvidence {
   missing: string[];
 }
 
+/**
+ * The configuration a verify record was produced under, rebuilt from the record's own fields.
+ * A record persists its configuration identity (configId, address, model, mask, fingerprint) when
+ * it is written, so an export of a record whose configuration is no longer the saved one still
+ * shows the configuration that record belongs to — never the current setup in its place.
+ * Fields the record did not keep stay empty strings.
+ */
+export function configFromVerifyRecord(record: VerifyRecord): SetupConfig | null {
+  const configId = typeof record.configId === 'string' && record.configId.length > 0 ? record.configId : null;
+  if (configId === null) return null;
+  const baseUrl =
+    typeof record.baseUrl === 'string' && record.baseUrl.length > 0
+      ? record.baseUrl
+      : typeof record.config?.baseUrl === 'string'
+        ? record.config.baseUrl
+        : '';
+  const model =
+    typeof record.model === 'string' && record.model.length > 0
+      ? record.model
+      : typeof record.config?.model === 'string'
+        ? record.config.model
+        : '';
+  return {
+    configId,
+    baseUrl,
+    model,
+    keyMask: typeof record.keyMask === 'string' ? record.keyMask : '',
+    keyFingerprint: typeof record.keyFingerprint === 'string' ? record.keyFingerprint : '',
+    updatedAt: null,
+    lastAttemptId: null,
+  };
+}
+
 export function buildSetupEvidence(input: {
   config: SetupConfig | null;
   records: VerifyRecord[];
@@ -613,7 +650,11 @@ export function buildSetupEvidence(input: {
   const state = deriveSetupState(input.config, input.records);
   const order = CHECK_ORDER.join(',');
   const records = input.records
-    .filter((record) => input.config !== null && record.configId === input.config.configId)
+    .filter((record) =>
+      input.config !== null
+        ? record.configId === input.config.configId
+        : record.configId === null || record.configId === undefined,
+    )
     .slice()
     .sort((left, right) => (right.startedAt ?? '').localeCompare(left.startedAt ?? ''))
     .map((record) => evidenceRecordView(record));
@@ -647,18 +688,26 @@ export function buildSetupEvidence(input: {
   };
 }
 
-export function renderSetupEvidenceMarkdown(evidence: SetupEvidence): string {
+export function renderSetupEvidenceMarkdown(
+  evidence: SetupEvidence,
+  /**
+   * The record export builds its evidence against the configuration the selected record belongs
+   * to, which need not be the saved one; those labels stay out of the way of a reader comparing
+   * the export with a record page instead of with the setup page.
+   */
+  options: { configLabel?: string; stateLabel?: string } = {},
+): string {
   const lines: string[] = [];
   lines.push('# codex-compat 接入证据');
   lines.push('');
   lines.push(`- 生成时间：${evidence.generatedAt}`);
-  lines.push(`- 当前配置：${evidence.config === null ? '（无）' : evidence.config.configId}`);
+  lines.push(`- ${options.configLabel ?? '当前配置'}：${evidence.config === null ? '（无）' : evidence.config.configId}`);
   if (evidence.config !== null) {
-    lines.push(`- 地址：${evidence.config.baseUrl}`);
-    lines.push(`- 模型：${evidence.config.model}`);
-    lines.push(`- Key：${evidence.config.keyMask}（仅掩码，明文不入导出）`);
+    if (evidence.config.baseUrl !== '') lines.push(`- 地址：${evidence.config.baseUrl}`);
+    if (evidence.config.model !== '') lines.push(`- 模型：${evidence.config.model}`);
+    if (evidence.config.keyMask !== '') lines.push(`- Key：${evidence.config.keyMask}（仅掩码，明文不入导出）`);
   }
-  lines.push(`- 当前状态：${evidence.state.label}`);
+  lines.push(`- ${options.stateLabel ?? '当前状态'}：${evidence.state.label}`);
   lines.push('');
   if (evidence.records.length === 0) {
     lines.push('还没有属于这份配置的验证记录。');

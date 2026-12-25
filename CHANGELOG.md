@@ -31,8 +31,11 @@ released version with evidence in the repository.
   history — never as `通过`.
 - **Evidence exports**: `/history/export.json` / `.md` (`codex-compat-history-report/1`) and
   `/report/<id>/export.json` / `.md` plus `/setup/export.json` / `.md`
-  (`codex-compat-setup-evidence/1`); masks and fingerprints only.
-- Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (12 cases).
+  (`codex-compat-setup-evidence/1`); masks and fingerprints only. A record's own export is built
+  against the configuration the record carries, not the one saved at download time, so an older
+  configuration's record keeps its own address, model and mask; a record with no configuration
+  association exports `config: null` and still lists the record.
+- Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (14 cases).
 
 ## [0.7.1] — 2026-12-25
 
