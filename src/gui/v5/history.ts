@@ -13,7 +13,7 @@
 import { compareToBaseline } from '../../report/baseline.js';
 import type { BaselineComparison, Level, ReportEnvelope, Status, VerdictLevel } from '../../types.js';
 import { buildV5Result, type V5ResultModel, type V5VerdictKind } from './result.js';
-import { checksFromRecord, recordHasChecks } from './setup.js';
+import { assessVerifyRecord, configIdOfRecord, recordHasChecks } from './setup.js';
 import type { SetupCheck, VerifyRecord } from './setup.js';
 
 /** History rows include the wizard's verification records, whose kind is not a report verdict. */
@@ -132,7 +132,7 @@ function buildEntry(source: HistorySource): HistoryEntry | null {
     report === null && state === 'completed' ? '报告文件缺失或无法读取' : result.headline;
   const endpointDisplay = result.endpointDisplay ?? (rawBaseUrl !== '' ? rawBaseUrl : '—');
   const model = result.model ?? text(config?.model);
-  const configId = text(record.configId);
+  const configId = configIdOfRecord(record.configId);
   return {
     runId,
     state,
@@ -178,14 +178,14 @@ const VERIFY_STATE_WORDS: Record<string, string> = {
  */
 function buildVerifyEntry(record: Record<string, unknown>, runId: string): HistoryEntry {
   const state = text(record.state) ?? 'unknown';
-  const configId = text(record.configId);
-  const checks = checksFromRecord(record as unknown as VerifyRecord);
-  const ok = record.ok === true ? true : record.ok === false ? false : null;
-  const failed = checks.some((check) => check.status === 'failed');
+  const configId = configIdOfRecord(record.configId);
+  const stored = record as unknown as VerifyRecord;
+  const assessment = assessVerifyRecord(stored);
+  const checks = assessment.checks;
   const running = VERIFY_STATE_WORDS[state] !== undefined;
-  // OBS-1: 通过 needs the per-check evidence; a record that only self-reports ok:true stays 未知.
-  const passed = ok === true && recordHasChecks(record as unknown as VerifyRecord);
-  const statusWord = running ? '验证中' : passed ? '通过' : ok === false || failed ? '失败' : '未知';
+  // The same reading every other surface uses: 通过 needs the complete four-check evidence, an
+  // explicit failed row wins over a self-reported ok:true, everything else short of that is 未知.
+  const statusWord = running ? '验证中' : assessment.resultWord === '通过' ? '通过' : assessment.resultWord === '失败' ? '失败' : '未知';
   const verdictKind: HistoryVerdictKind = running
     ? 'verify-running'
     : statusWord === '通过'
@@ -195,7 +195,7 @@ function buildVerifyEntry(record: Record<string, unknown>, runId: string): Histo
         : 'verify-unknown';
   const missingFields: string[] = [];
   if (configId === null) missingFields.push('配置关联');
-  if (!Array.isArray(record.checks)) missingFields.push('检查项');
+  if (!recordHasChecks(stored)) missingFields.push('检查项');
   const model = text(record.model);
   const baseUrl = displayUrl(text(record.baseUrl));
   return {

@@ -132,7 +132,12 @@ describe('setup model: configuration identity', () => {
       value: 'https://example.com/v1',
       loopback: false,
     });
-    expect(normalizeBaseUrlInput('http://localhost:1/v1?x=1').ok).toBe(true);
+    expect(normalizeBaseUrlInput('http://localhost:1/v1?x=1').ok).toBe(false);
+    const queryCredential = normalizeBaseUrlInput('http://localhost:1/v1?api_key=sk-query-secret');
+    expect(queryCredential.ok).toBe(false);
+    if (queryCredential.ok) throw new Error('unreachable');
+    expect(queryCredential.error).not.toContain('sk-query-secret');
+    expect(normalizeBaseUrlInput('http://localhost:1/v1#frag').ok).toBe(false);
     expect(normalizeBaseUrlInput('http://[::1]:4123/v1')).toEqual({ ok: true, value: 'http://[::1]:4123/v1', loopback: true });
     expect(normalizeBaseUrlInput('http://127.5.5.5/v1').ok).toBe(true);
     expect(normalizeBaseUrlInput('http://0.0.0.0:1/v1').ok).toBe(true);
@@ -737,7 +742,12 @@ describe('history: verification records, missing fields and the report export', 
           configId: 'cfg-aaaaaaaa',
           model: 'gpt-5-codex',
           baseUrl: 'https://hidden.example/v1?key=1',
-          checks: [{ id: 'config', status: 'passed' }],
+          checks: [
+            { id: 'config', status: 'passed' },
+            { id: 'connect', status: 'passed' },
+            { id: 'auth', status: 'passed' },
+            { id: 'model', status: 'passed' },
+          ],
         },
         report: null,
       },

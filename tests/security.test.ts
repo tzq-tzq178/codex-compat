@@ -215,7 +215,7 @@ describe('URL policy', () => {
     expect(() => evaluateUrlPolicy('   ')).toThrow(/empty/);
   });
 
-  it('normalizes the base URL to a responses endpoint and drops query and fragment', () => {
+  it('normalizes the base URL to a responses endpoint and refuses query and fragment', () => {
     expect(normalizeBaseUrl('https://h.example/v1/responses')).toEqual({
       url: 'https://h.example/v1/responses',
       normalization: 'as-is',
@@ -227,9 +227,17 @@ describe('URL policy', () => {
     expect(normalizeBaseUrl('https://h.example').url).toBe('https://h.example/v1/responses');
     expect(normalizeBaseUrl('h.example').url).toBe('https://h.example/v1/responses');
 
-    const withQuery = normalizeBaseUrl('https://h.example/v1?api_key=leak');
-    expect(withQuery.url).not.toContain('api_key');
-    expect(withQuery.normalization).toBe('appended-responses');
+    // A query or fragment is refused rather than silently dropped: the operator must see that
+    // the address they wrote is not the address being sent to, and the refusal never echoes it.
+    expect(() => normalizeBaseUrl('https://h.example/v1?api_key=leak')).toThrow(/query string or fragment/);
+    expect(() => normalizeBaseUrl('https://h.example/v1#frag')).toThrow(/query string or fragment/);
+    let message = '';
+    try {
+      normalizeBaseUrl('https://h.example/v1?api_key=leak');
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toContain('leak');
 
     const decision = evaluateUrlPolicy('https://h.example');
     expect(decision.notes.join(' ')).toContain('path normalized');

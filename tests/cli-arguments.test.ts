@@ -138,13 +138,14 @@ describe('warnings make ignored inputs explicit', () => {
     expect(stderr).toContain('public endpoint');
   });
 
-  it('does not echo a query secret in the scheme warning', async () => {
+  it('does not echo a query secret in the URL refusal', async () => {
     const secret = 'sk-wkbd-query-canary-9876543210';
     process.env.CODEX_COMPAT_ARGUMENTS_KEY = 'sentinel-not-a-real-key';
-    const { stderr } = await run([
+    const { code, stderr } = await run([
       'check', '--base-url', `127.0.0.1:9/v1?api_key=${secret}`, '--api-key-env', 'CODEX_COMPAT_ARGUMENTS_KEY',
     ]);
+    expect(code).toBe(EXIT_UNUSABLE);
     expect(stderr).not.toContain(secret);
-    expect(stderr).toContain('no scheme in --base-url');
+    expect(stderr).toContain('must not carry a query string or fragment');
   });
 });

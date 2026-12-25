@@ -69,10 +69,12 @@ import {
   configFromVerifyRecord,
   checksFromVerify,
   checksWhileRunning,
+  configIdOfRecord,
   deriveSetupState,
   keyFingerprintOf,
   normalizeBaseUrlInput,
   renderSetupEvidenceMarkdown,
+  safeDisplayBaseUrl,
   validateSetupInput,
 } from '../src/gui/v5/setup.js';
 import { renderV5SetupPage, renderVerifyRecordPage } from '../src/gui/v5/render-setup.js';
@@ -1814,7 +1816,7 @@ function renderSetupPage(extra = {}) {
   const records = setupRecords();
   const state = deriveSetupState(setupConfig, records);
   const hasRecord =
-    setupConfig !== null && records.some((record) => record.configId === setupConfig.configId);
+    setupConfig !== null && records.some((record) => configIdOfRecord(record.configId) === setupConfig.configId);
   const page = renderV5SetupPage({
     css: CSS,
     config: setupConfig,
@@ -2010,11 +2012,12 @@ function setupEvidenceFor(config) {
 function renderVerifyPage(runId) {
   const record = readVerifyRecord(runId);
   if (record === null) return null;
-  const isCurrent = setupConfig !== null && record.configId === setupConfig.configId;
+  const configId = configIdOfRecord(record.configId);
+  const isCurrent = setupConfig !== null && configId !== null && configId === setupConfig.configId;
   return renderVerifyRecordPage({
     css: CSS,
     record,
-    configId: typeof record.configId === 'string' ? record.configId : null,
+    configId,
     configModel: isCurrent ? setupConfig.model : (typeof record.model === 'string' ? record.model : null),
     configKeyMask: isCurrent ? setupConfig.keyMask : (typeof record.keyMask === 'string' ? record.keyMask : null),
     isCurrent,
@@ -2369,7 +2372,9 @@ const server = createServer(async (request, response) => {
           'text/html; charset=utf-8',
           renderSetupPage({
             errors: saved.errors,
-            values: { baseUrl: textOr(body.get('baseUrl')) ?? '', model: textOr(body.get('model')) ?? '' },
+            // The address is echoed back so the operator can correct it, but never with the part
+            // that was just refused for being sensitive.
+            values: { baseUrl: safeDisplayBaseUrl(textOr(body.get('baseUrl')) ?? ''), model: textOr(body.get('model')) ?? '' },
           }).page,
         );
       }

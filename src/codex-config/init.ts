@@ -200,6 +200,12 @@ export function planCodexInit(
       error: '地址里带了用户名或密码：配置里的 base_url 会原样落盘，所以这份地址被拒绝。请把凭据从地址里去掉，改用环境变量。',
     };
   }
+  if (url.parsed.search !== '' || url.parsed.hash !== '' || /[?#]/.test(input.baseUrl)) {
+    return {
+      ok: false,
+      error: '地址里带了查询串（?…）或片段（#…）：配置里的 base_url 会原样落盘，所以这份地址被拒绝。请只写到接口的基础路径（例如 https://网关.example/v1）。',
+    };
+  }
   if (model.includes('\n') || model.includes('\r')) {
     return { ok: false, error: '模型名里含有换行，不能写进配置。' };
   }

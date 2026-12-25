@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { enforceHttpBoundary } from '../http-boundary.js';
+import { Redactor } from '../security/redact.js';
+import { SecretStreamScrubber } from '../security/stream-redact.js';
 import { detectAndValidate } from './detect.js';
+import { upstreamFailureOf } from './failure.js';
 import { anthropicErrorTypeForStatus, errorForEntryProtocol, responsesJsonToAnthropicMessage, type UpstreamError } from './translate-response.js';
 import { AnthropicStreamTranslator } from './translate-stream.js';
 import { anthropicToResponsesRequest, TranslationError } from './translate-request.js';
@@ -185,19 +188,35 @@ function resolveModel(body: JsonObject, options: GatewayOptions): ResolvedModel 
   return { requestedModel, route };
 }
 
-function upstreamHeaders(inbound: IncomingMessage, route: GatewayRoute, protocol: EntryProtocol, options: GatewayOptions): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+/** Every credential this request carries: the one sent upstream and any inbound copy. */
+function requestSecrets(inbound: IncomingMessage, route: GatewayRoute, upstreamKey: string | undefined): string[] {
+  const secrets: string[] = [];
+  const add = (value: string | undefined): void => {
+    if (value !== undefined && value.trim().length > 0 && !secrets.includes(value)) secrets.push(value);
+  };
+  if (typeof inbound.headers['x-api-key'] === 'string') add(inbound.headers['x-api-key']);
+  if (typeof inbound.headers['authorization'] === 'string') add(inbound.headers['authorization'].replace(/^Bearer\s+/i, ''));
+  if (route.keyEnv !== undefined) add(process.env[route.keyEnv]);
+  add(upstreamKey);
+  return secrets;
+}
+
+function resolveUpstreamKey(inbound: IncomingMessage, route: GatewayRoute): string | undefined {
   const inboundKey =
     typeof inbound.headers['x-api-key'] === 'string'
       ? inbound.headers['x-api-key']
       : typeof inbound.headers['authorization'] === 'string'
         ? inbound.headers['authorization'].replace(/^Bearer\s+/i, '')
         : undefined;
-  let key = inboundKey;
   if (route.keyEnv !== undefined) {
     const fromEnv = process.env[route.keyEnv];
-    key = fromEnv !== undefined && fromEnv.length > 0 ? fromEnv : undefined;
+    return fromEnv !== undefined && fromEnv.length > 0 ? fromEnv : undefined;
   }
+  return inboundKey;
+}
+
+function upstreamHeaders(inbound: IncomingMessage, protocol: EntryProtocol, options: GatewayOptions, key: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (protocol === ENTRY_MESSAGES) {
     const version = typeof inbound.headers['anthropic-version'] === 'string' ? inbound.headers['anthropic-version'] : options.anthropicVersion ?? '2023-06-01';
     headers['anthropic-version'] = version;
@@ -216,17 +235,39 @@ function entryErrorBody(protocol: EntryProtocol | null, type: string, message: s
   return { error: { message, type: 'invalid_request_error', param: null, code: type } };
 }
 
-async function writeChunk(res: ServerResponse, chunk: Uint8Array | string): Promise<void> {
+/**
+ * F04: a stalled drain wait must end when the request is cancelled.
+ *
+ * Waiting on `drain` alone is unbounded: an upstream timeout aborts the fetch but
+ * leaves the write waiting on a client that paused reading. The abort signal ends
+ * the wait, the stalled connection is closed (the headers are already gone, so
+ * there is no status left to set) and the request's resources are released.
+ */
+async function writeChunk(res: ServerResponse, chunk: Uint8Array | string, signal?: AbortSignal): Promise<void> {
   if (res.writableEnded || res.destroyed) return;
   if (!res.write(chunk)) {
     await new Promise<void>((resolve) => {
-      const done = (): void => {
+      const cleanup = (): void => {
         res.off('drain', done);
         res.off('close', done);
+        res.off('error', done);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const done = (): void => {
+        cleanup();
+        resolve();
+      };
+      const onAbort = (): void => {
+        cleanup();
+        if (!res.destroyed) res.destroy();
         resolve();
       };
       res.on('drain', done);
       res.on('close', done);
+      res.on('error', done);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      // The signal may have been aborted between the check above and the listener.
+      if (signal?.aborted) onAbort();
     });
   }
 }
@@ -234,6 +275,9 @@ async function writeChunk(res: ServerResponse, chunk: Uint8Array | string): Prom
 export async function createGateway(options: GatewayOptions): Promise<GatewayHandle> {
   const activeControllers = new Set<AbortController>();
   const server = createServer((req, res) => {
+    // A cancelled client or an abort-destroyed socket can emit 'error' late; without
+    // a listener that becomes an uncaught exception and takes the gateway down.
+    res.on('error', () => undefined);
     void handleRequest(req, res).catch((err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
       sendJson(res, 500, { error: { message: `internal gateway error: ${message}`, type: 'server_error', param: null, code: null } });
@@ -244,8 +288,10 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     const started = Date.now();
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const method = req.method ?? 'GET';
-    const logLine = (protocol: string, model: string, status: number, entry: string): void => {
-      options.log?.(`[gateway] ${method} ${url.pathname} entry=${entry} model=${model} upstream=${protocol} status=${status} ${Date.now() - started}ms`);
+    const logLine = (protocol: string, model: string, status: number, entry: string, detail?: string): void => {
+      options.log?.(
+        `[gateway] ${method} ${url.pathname} entry=${entry} model=${model} upstream=${protocol} status=${status} ${Date.now() - started}ms${detail === undefined ? '' : ` ${detail}`}`,
+      );
     };
 
     if (method !== 'POST') {
@@ -301,6 +347,11 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       return;
     }
 
+    const upstreamKey = resolveUpstreamKey(req, route);
+    const secrets = requestSecrets(req, route, upstreamKey);
+    const redactor = new Redactor({ literals: secrets });
+    const safeMessage = (text: string): string => redactor.text(text);
+
     let upstreamBody: JsonObject;
     try {
       if (entryProtocol === ENTRY_MESSAGES && route.protocol === ENTRY_MESSAGES) {
@@ -322,7 +373,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
         upstreamBody = bounded as JsonObject;
       }
     } catch (err) {
-      const message = err instanceof TranslationError ? err.message : err instanceof Error ? err.message : 'invalid request';
+      const raw = err instanceof TranslationError ? err.message : err instanceof Error ? err.message : 'invalid request';
+      const message = safeMessage(raw);
       const status = 400;
       sendJson(res, status, entryErrorBody(entryProtocol, 'invalid_request_error', message));
       logLine(route.protocol, requestedModel, status, entryLabel);
@@ -330,7 +382,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     }
 
     const endpoint = upstreamEndpoint(route.upstreamUrl, route.protocol);
-    const headers = upstreamHeaders(req, route, route.protocol, options);
+    const headers = upstreamHeaders(req, route.protocol, options, upstreamKey);
     if (stream) headers['Accept'] = 'text/event-stream';
 
     const controller = new AbortController();
@@ -363,9 +415,10 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     } catch (err) {
       cleanup();
       if (res.destroyed) return;
-      const message = timedOut ? `upstream timed out after ${timeoutMs}ms` : `upstream request failed: ${err instanceof Error ? err.message : String(err)}`;
+      const raw = timedOut ? `upstream timed out after ${timeoutMs}ms` : `upstream request failed: ${err instanceof Error ? err.message : String(err)}`;
+      const message = safeMessage(raw);
       const status = timedOut ? 504 : 502;
-      sendJson(res, status, entryErrorBody(entryProtocol, timedOut ? 'api_error' : 'api_error', message));
+      sendJson(res, status, entryErrorBody(entryProtocol, 'api_error', message));
       logLine(route.protocol, requestedModel, status, entryLabel);
       return;
     }
@@ -373,8 +426,9 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     if (!upstreamResponse.ok) {
       const text = await upstreamResponse.text().catch(() => '');
       cleanup();
+      if (res.destroyed) return;
       const status = statusForUpstream(upstreamResponse.status);
-      sendJson(res, status, errorForEntryProtocol(entryProtocol, status, text, `upstream returned HTTP ${upstreamResponse.status}`));
+      sendJson(res, status, errorForEntryProtocol(entryProtocol, status, safeMessage(text), `upstream returned HTTP ${upstreamResponse.status}`));
       logLine(route.protocol, requestedModel, status, entryLabel);
       return;
     }
@@ -383,17 +437,31 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
 
     try {
       if (stream) {
-        await forwardStream(res, upstreamResponse, entryProtocol, route.protocol, requestedModel, controller.signal);
-        logLine(route.protocol, requestedModel, 200, entryLabel);
+        const outcome = await forwardStream(
+          res,
+          upstreamResponse,
+          entryProtocol,
+          route.protocol as EntryProtocol,
+          requestedModel,
+          controller.signal,
+          redactor,
+          secrets,
+        );
+        const terminal = timedOut ? 'timeout' : controller.signal.aborted ? 'aborted' : outcome;
+        logLine(route.protocol, requestedModel, 200, entryLabel, `stream=${terminal}`);
       } else {
         const rawText = await upstreamResponse.text();
         if (res.destroyed) return;
         const jsonTranslator = jsonTranslatorFor(entryProtocol, route.protocol as EntryProtocol);
+        let parsed: unknown;
+        let parseOk = true;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          parseOk = false;
+        }
         if (jsonTranslator !== null) {
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(rawText);
-          } catch {
+          if (!parseOk) {
             sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', 'upstream returned a non-JSON response'));
             logLine(route.protocol, requestedModel, 502, entryLabel);
             return;
@@ -403,14 +471,22 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
             logLine(route.protocol, requestedModel, 502, entryLabel);
             return;
           }
+          const failure = upstreamFailureOf(route.protocol as EntryProtocol, parsed);
+          if (failure !== null) {
+            const status = 502;
+            sendJson(res, status, entryErrorBody(entryProtocol, 'api_error', safeMessage(failure.message)));
+            logLine(route.protocol, requestedModel, status, entryLabel, 'upstream-failure');
+            return;
+          }
           const message = jsonTranslator(parsed, requestedModel);
           sendJson(res, 200, message);
           logLine(route.protocol, requestedModel, 200, entryLabel);
         } else {
           const contentType = upstreamResponse.headers.get('content-type') ?? 'application/json; charset=utf-8';
           if (!res.headersSent) res.writeHead(200, { 'Content-Type': contentType });
-          res.end(rawText);
-          logLine(route.protocol, requestedModel, 200, entryLabel);
+          const failure = parseOk && isRecord(parsed) ? upstreamFailureOf(route.protocol as EntryProtocol, parsed) : null;
+          res.end(failure === null ? rawText : safeMessage(rawText));
+          logLine(route.protocol, requestedModel, 200, entryLabel, failure === null ? undefined : 'upstream-failure');
         }
       }
     } catch (err) {
@@ -418,7 +494,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
         if (res.headersSent) {
           res.end();
         } else {
-          const message = timedOut ? `upstream timed out after ${timeoutMs}ms` : `upstream response failed: ${err instanceof Error ? err.message : String(err)}`;
+          const raw = timedOut ? `upstream timed out after ${timeoutMs}ms` : `upstream response failed: ${err instanceof Error ? err.message : String(err)}`;
+          const message = safeMessage(raw);
           const status = timedOut ? 504 : 502;
           sendJson(res, status, entryErrorBody(entryProtocol, 'api_error', message));
           logLine(route.protocol, requestedModel, status, entryLabel);
@@ -430,6 +507,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     void upstreamIsStream;
   }
 
+  type StreamOutcome = 'ok' | 'error' | 'unconfirmed';
+
   async function forwardStream(
     res: ServerResponse,
     upstreamResponse: Response,
@@ -437,7 +516,9 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     upstreamProtocol: EntryProtocol,
     requestedModel: string,
     signal: AbortSignal,
-  ): Promise<void> {
+    redactor: Redactor,
+    secrets: readonly string[],
+  ): Promise<StreamOutcome> {
     if (!res.headersSent) {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -446,58 +527,87 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
         'X-Accel-Buffering': 'no',
       });
     }
+    // F06: every byte written downstream passes the per-request scrubber, including
+    // native pass-through frames, before it leaves the gateway.
+    const scrubber = new SecretStreamScrubber(secrets);
+    const write = async (chunk: Uint8Array | string): Promise<void> => {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+      const out = scrubber.push(bytes);
+      if (out.byteLength > 0) await writeChunk(res, out, signal);
+    };
+    const flushScrubber = async (): Promise<void> => {
+      const rest = scrubber.end();
+      if (rest.byteLength > 0 && !res.destroyed) await writeChunk(res, rest, signal);
+    };
+    let outcome: StreamOutcome = 'unconfirmed';
     const body = upstreamResponse.body;
     if (body === null) {
-      const translator = streamTranslatorFor(entryProtocol, upstreamProtocol as EntryProtocol, requestedModel);
-      if (translator !== null) {
-        const tail = translator.end();
-        if (tail.length > 0) await writeChunk(res, tail);
-        if (!translator.isFinished && !translator.isFailed) await writeChunk(res, translator.abort());
+      const translator = streamTranslatorFor(entryProtocol, upstreamProtocol, requestedModel);
+      try {
+        if (translator !== null) {
+          const tail = translator.end();
+          if (tail.length > 0) await write(tail);
+          if (!translator.isFinished && !translator.isFailed) await write(translator.abort());
+        }
+        await flushScrubber();
+      } finally {
+        if (!res.writableEnded) res.end();
       }
-      res.end();
-      return;
+      if (translator === null) return 'unconfirmed';
+      return translator.isFinished ? 'ok' : translator.isFailed ? 'error' : 'unconfirmed';
     }
     const reader = body.getReader();
-    const translator = streamTranslatorFor(entryProtocol, upstreamProtocol as EntryProtocol, requestedModel);
+    const translator = streamTranslatorFor(entryProtocol, upstreamProtocol, requestedModel);
     let aborted = false;
-    signal.addEventListener('abort', () => {
+    const onAbort = (): void => {
       aborted = true;
       void reader.cancel().catch(() => undefined);
-    });
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
     try {
       for (;;) {
+        if (aborted || res.destroyed) break;
         const { done, value } = await reader.read();
         if (done) break;
         if (res.destroyed || aborted) break;
         if (translator !== null) {
           const out = translator.push(value);
-          if (out.length > 0) await writeChunk(res, out);
+          if (out.length > 0) await write(out);
           if (translator.isFinished || translator.isFailed) break;
         } else {
-          await writeChunk(res, value);
+          await write(value);
         }
       }
       if (translator !== null && !res.destroyed) {
         const tail = translator.end();
-        if (tail.length > 0) await writeChunk(res, tail);
+        if (tail.length > 0) await write(tail);
         if (!translator.isFinished && !translator.isFailed) {
           const errorTail = translator.abort();
-          if (errorTail.length > 0) await writeChunk(res, errorTail);
+          if (errorTail.length > 0) await write(errorTail);
         }
       }
     } catch (err) {
+      outcome = 'error';
       if (translator !== null && !res.destroyed) {
-        const tail = translator.isFinished || translator.isFailed ? '' : translator.abort(`upstream stream failed: ${err instanceof Error ? err.message : String(err)}`);
-        if (tail.length > 0) await writeChunk(res, tail);
+        const reason = redactor.text(`upstream stream failed: ${err instanceof Error ? err.message : String(err)}`);
+        const tail = translator.isFinished || translator.isFailed ? '' : translator.abort(reason);
+        if (tail.length > 0) await write(tail);
       }
     } finally {
+      signal.removeEventListener('abort', onAbort);
       try {
         await reader.cancel();
       } catch {
         // reader already closed
       }
+      await flushScrubber().catch(() => undefined);
       if (!res.writableEnded) res.end();
     }
+    if (translator !== null) {
+      return translator.isFailed ? 'error' : translator.isFinished ? 'ok' : outcome;
+    }
+    return aborted ? 'unconfirmed' : outcome;
   }
 
   await new Promise<void>((resolve, reject) => {

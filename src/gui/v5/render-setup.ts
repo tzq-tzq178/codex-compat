@@ -8,8 +8,8 @@
  */
 import { esc } from './strings.js';
 import { renderV5Shell } from './render.js';
-import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyRecord } from './setup.js';
-import { checksFromRecord, evidenceRecordView, recordHasChecks } from './setup.js';
+import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyAssessment, VerifyRecord } from './setup.js';
+import { assessVerifyRecord, evidenceRecordView } from './setup.js';
 
 export interface V5SetupPageOptions {
   css: string;
@@ -350,34 +350,42 @@ export interface VerifyRecordPageOptions {
 
 export function verifyRecordTone(record: VerifyRecord): string {
   if (record.state === 'running' || record.state === 'pending') return 'running';
-  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? 'ok' : 'unknown';
-  if (record.state === 'completed' || record.ok === false) return 'bad';
-  return 'unknown';
+  const label = verifyRecordLabel(record);
+  return label === '通过' ? 'ok' : label === '失败' ? 'bad' : 'unknown';
+}
+
+export function evidenceNote(assessment: VerifyAssessment): string {
+  const missingChecks = assessment.issues.some((issue) => issue.includes('缺少'));
+  return missingChecks
+    ? '这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。'
+    : '这份记录的证据对不上：结论按「未知」处理，不按记录自报的字段补判。';
 }
 
 export function verifyRecordLabel(record: VerifyRecord): string {
-  const view = evidenceRecordView(record);
   if (record.state === 'running' || record.state === 'pending') return '验证中';
-  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? '通过' : '未知';
-  if (record.state === 'completed' && record.ok === false) return '失败';
-  const failed = view.checks.some((check) => check.status === 'failed');
-  return failed ? '失败' : '未知';
+  const assessment = assessVerifyRecord(record);
+  if (assessment.resultWord === '通过' || assessment.resultWord === '失败') return assessment.resultWord;
+  if (assessment.resultWord === '未知') return '未知';
+  // An interrupted record has no conclusion of its own; a stored failed check is still a failure.
+  return assessment.checks.some((check) => check.status === 'failed') ? '失败' : '未知';
 }
 
 export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string {
   const { record } = options;
   const label = verifyRecordLabel(record);
   const tone = verifyRecordTone(record);
-  const checks = checksFromRecord(record);
+  const assessment = assessVerifyRecord(record);
+  const checks = assessment.checks;
   const stage =
     record.failureStage === null
       ? ''
       : `<p class="plain" id="verifyFailureStage">失败阶段：<strong>${esc(record.failureStage)}</strong></p>`;
   const detail = record.detail === null ? '' : `<p class="plain">${esc(record.detail)}</p>`;
-  // OBS-1: ok:true with no checks is not a pass — say why the word is 未知 instead of 通过.
+  // A completed record whose stored evidence cannot support a conclusion says why it reads 未知
+  // instead of trusting the record's own ok field.
   const missingNote =
-    record.state === 'completed' && record.ok === true && !recordHasChecks(record)
-      ? `<p class="plain" id="verifyMissingNote">这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。</p>`
+    record.state === 'completed' && assessment.resultWord === '未知'
+      ? `<p class="plain" id="verifyMissingNote">${esc(evidenceNote(assessment))}</p>`
       : '';
   const source = evidenceRecordView(record).source;
   const sourceText =
