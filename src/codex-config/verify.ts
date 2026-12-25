@@ -9,6 +9,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { parseToml, tomlString, type TomlDocument } from '../doctor/toml.js';
+import { secretForms } from '../security/secret-forms.js';
 
 export type CodexVerifyKind =
   | 'ok'
@@ -85,10 +86,23 @@ function clip(text: string, limit: number): string {
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
 
-/** Remove the key literal and any bearer-looking token from a string that will be displayed. */
+/**
+ * Remove the key — literal, JSON-escaped, `\uXXXX`, URL-encoded, base64 — and
+ * any bearer-looking token from a string that will be displayed.
+ *
+ * The verification summary shares the gateway's credential forms instead of
+ * keeping an independent, looser threshold. Short credentials are replaced
+ * here too: the output is a diagnostic string, not a protocol body.
+ */
 function redact(text: string, key: string): string {
+  const trimmed = key.trim();
   let out = text;
-  if (key.length >= 4) out = out.split(key).join('[已脱敏]');
+  if (trimmed.length > 0) {
+    for (const form of secretForms(trimmed)) {
+      if (form.length === 0 || !out.includes(form)) continue;
+      out = out.split(form).join('[已脱敏]');
+    }
+  }
   out = out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [已脱敏]');
   return out;
 }

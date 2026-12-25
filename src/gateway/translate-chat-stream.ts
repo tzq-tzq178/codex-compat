@@ -69,6 +69,53 @@ function finishReasonOf(choice: JsonObject): string | null {
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
 }
 
+const CHAT_FINISH_REASONS = new Set(['stop', 'length', 'tool_calls', 'content_filter', 'function_call']);
+
+/**
+ * F-081-02: a chunk's choices must be readable as stream chunks. A non-object
+ * element, a non-object delta or an unvouched finish_reason is malformed, not
+ * something to skip silently.
+ */
+function chatChunkProblem(payload: JsonObject): string | null {
+  const choices = payload['choices'];
+  if (choices === undefined) return null;
+  if (!Array.isArray(choices)) return 'upstream returned a malformed choice';
+  for (const raw of choices) {
+    if (!isRecord(raw)) return 'upstream returned a malformed choice';
+    const delta = raw['delta'];
+    if (delta !== undefined && !isRecord(delta)) return 'upstream returned a malformed choice';
+    const finish = raw['finish_reason'];
+    if (finish !== undefined && finish !== null && typeof finish !== 'string') {
+      return 'upstream returned a malformed finish_reason';
+    }
+    if (typeof finish === 'string' && finish.length > 0 && !CHAT_FINISH_REASONS.has(finish)) {
+      return `upstream returned unknown finish_reason "${finish}"`;
+    }
+  }
+  return null;
+}
+
+/**
+ * F-081-01: terminal Responses events must agree with their event name and
+ * carry a recognised partial reason when they claim to be incomplete.
+ */
+export function responsesStreamTerminalProblem(type: string, response: JsonObject): string | null {
+  const expected = type === 'response.incomplete' ? 'incomplete' : 'completed';
+  const status = response['status'];
+  if (status !== undefined && status !== expected) return `upstream reported status ${String(status)}`;
+  if (type === 'response.incomplete') {
+    const details = response['incomplete_details'];
+    const reason = isRecord(details) ? details['reason'] : undefined;
+    if (reason !== 'max_output_tokens' && reason !== 'max_tokens' && reason !== 'content_filter') {
+      return 'upstream reported an incomplete response without a recognised reason';
+    }
+  }
+  if (response['output'] !== undefined && !Array.isArray(response['output'])) {
+    return 'upstream returned a malformed response';
+  }
+  return null;
+}
+
 function parseChunk(data: string): { payload: JsonObject } | { error: string } {
   let parsed: unknown;
   try {
@@ -301,6 +348,8 @@ export class AnthropicFromChatStreamTranslator {
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
+    const problem = chatChunkProblem(payload);
+    if (problem !== null) return this.fail(problem);
 
     const id = stringValue(payload['id']);
     if (id !== undefined && id.length > 0 && !this.started && !this.messageIdLocked) {
@@ -472,6 +521,9 @@ export class AnthropicFromChatStreamTranslator {
       out += sseEvent('content_block_stop', { type: 'content_block_stop', index: block.index });
     }
     const finishReason = this.finishReason;
+    if ((finishReason === 'tool_calls' || finishReason === 'function_call') && this.toolBlocks.size === 0) {
+      return this.fail('upstream finished with tool_calls but sent no tool calls');
+    }
     let stopReason: string;
     if (finishReason === 'tool_calls' || finishReason === 'function_call') stopReason = 'tool_use';
     else if (finishReason === 'length') stopReason = 'max_tokens';
@@ -591,6 +643,8 @@ export class ResponsesFromChatStreamTranslator {
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
+    const problem = chatChunkProblem(payload);
+    if (problem !== null) return this.fail(problem);
 
     const id = stringValue(payload['id']);
     if (id !== undefined && id.length > 0 && this.responseId === undefined) this.responseId = messageIdFor(id);
@@ -827,6 +881,9 @@ export class ResponsesFromChatStreamTranslator {
 
     finals.sort((a, b) => a.outputIndex - b.outputIndex);
     const finishReason = this.finishReason;
+    if ((finishReason === 'tool_calls' || finishReason === 'function_call') && this.toolItems.size === 0) {
+      return this.fail('upstream finished with tool_calls but sent no tool calls');
+    }
     let status = 'completed';
     let incompleteDetails: JsonObject | undefined;
     if (finishReason === 'length') {
@@ -1171,9 +1228,13 @@ export class ChatFromResponsesStreamTranslator {
 
     if (type === 'response.completed' || type === 'response.incomplete') {
       const response = payload['response'];
-      if (isRecord(response)) {
-        out += this.finish(String(response['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), response);
-      }
+      if (!isRecord(response)) return this.fail('upstream returned a malformed terminal response');
+      const problem = responsesStreamTerminalProblem(type, response);
+      if (problem !== null) return this.fail(problem);
+      out += this.finish(
+        String(response['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')),
+        response,
+      );
       return out;
     }
 

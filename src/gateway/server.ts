@@ -1,9 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { enforceHttpBoundary } from '../http-boundary.js';
-import { Redactor } from '../security/redact.js';
+import { MIN_SCRUBBABLE_SECRET, Redactor, containsAnySecretForm } from '../security/redact.js';
 import { SecretStreamScrubber } from '../security/stream-redact.js';
 import { detectAndValidate } from './detect.js';
 import { upstreamFailureOf } from './failure.js';
+import { responseFactOf } from './response-fact.js';
 import { anthropicErrorTypeForStatus, errorForEntryProtocol, responsesJsonToAnthropicMessage, type UpstreamError } from './translate-response.js';
 import { AnthropicStreamTranslator } from './translate-stream.js';
 import { anthropicToResponsesRequest, TranslationError } from './translate-request.js';
@@ -26,11 +27,13 @@ import {
   ENTRY_MESSAGES,
   ENTRY_RESPONSES,
   protocolErrorBody,
+  type AnthropicErrorEnvelope,
   type EntryProtocol,
   type GatewayHandle,
   type GatewayOptions,
   type GatewayRoute,
   type JsonObject,
+  type ResponsesErrorEnvelope,
 } from './types.js';
 
 /**
@@ -236,6 +239,52 @@ function entryErrorBody(protocol: EntryProtocol | null, type: string, message: s
 }
 
 /**
+ * Diagnostic used whenever upstream text cannot be relayed safely (a credential
+ * that is too short to scrub, or a message that still carries a known form).
+ */
+const UNRELAYABLE_UPSTREAM_TEXT = 'the upstream response contained content that could not be safely relayed';
+
+/** Mask a credential that is too short to scrub without damaging protocol text. */
+const SHORT_CREDENTIAL_STREAM = 'the upstream stream contained a credential that could not be safely relayed';
+
+/** A chunk held a short credential; relaying must stop at once. */
+class ShortCredentialSeen extends Error {}
+
+/** Scrub every registered credential (all common encoded forms) out of an error envelope. */
+function scrubEnvelope(
+  envelope: AnthropicErrorEnvelope | ResponsesErrorEnvelope,
+  redactor: Redactor,
+): AnthropicErrorEnvelope | ResponsesErrorEnvelope {
+  envelope.error.message = redactor.text(envelope.error.message);
+  return envelope;
+}
+
+/** Scrub registered credentials out of the string leaves of a JSON value, no generic patterns. */
+function scrubSecretValues(value: unknown, redactor: Redactor): unknown {
+  if (typeof value === 'string') return redactor.literalText(value);
+  if (Array.isArray(value)) return value.map((item) => scrubSecretValues(item, redactor));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = scrubSecretValues(item, redactor);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** The last frame of a native (non-translating) SSE stream when relaying is stopped. */
+function nativeStreamErrorFrame(protocol: EntryProtocol, message: string): string {
+  if (protocol === ENTRY_MESSAGES) {
+    return `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message } })}\n\n`;
+  }
+  if (protocol === ENTRY_RESPONSES) {
+    return `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'server_error', message, param: null })}\n\n`;
+  }
+  return `data: ${JSON.stringify({ error: { message, type: 'api_error', param: null, code: null } })}\n\ndata: [DONE]\n\n`;
+}
+
+/**
  * F04: a stalled drain wait must end when the request is cancelled.
  *
  * Waiting on `drain` alone is unbounded: an upstream timeout aborts the fetch but
@@ -350,7 +399,20 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     const upstreamKey = resolveUpstreamKey(req, route);
     const secrets = requestSecrets(req, route, upstreamKey);
     const redactor = new Redactor({ literals: secrets });
-    const safeMessage = (text: string): string => redactor.text(text);
+    // R2-B: a credential shorter than MIN_SCRUBBABLE_SECRET cannot be replaced
+    // inside protocol text without shredding normal content. Such a credential
+    // is accepted (no global length rule) but its upstream echo is never
+    // relayed: upstream text is withheld, or the stream is stopped.
+    const shortSecrets = secrets.filter((value) => {
+      const trimmed = value.trim();
+      return trimmed.length > 0 && trimmed.length < MIN_SCRUBBABLE_SECRET;
+    });
+    const unsafeShortSecretIn = (text: string): boolean =>
+      shortSecrets.length > 0 && containsAnySecretForm(text, shortSecrets);
+    const safeMessage = (text: string): string => {
+      if (unsafeShortSecretIn(text)) return UNRELAYABLE_UPSTREAM_TEXT;
+      return redactor.text(text);
+    };
 
     let upstreamBody: JsonObject;
     try {
@@ -428,7 +490,18 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       cleanup();
       if (res.destroyed) return;
       const status = statusForUpstream(upstreamResponse.status);
-      sendJson(res, status, errorForEntryProtocol(entryProtocol, status, safeMessage(text), `upstream returned HTTP ${upstreamResponse.status}`));
+      // R2-B / F-081-03/04: a long credential is scrubbed in every common
+      // encoded form *before* the message is extracted, and the extracted
+      // message is scrubbed again after JSON decoding (decoding turns an escaped
+      // form back into plain text). A short credential is never quoted at all.
+      const upstreamText = unsafeShortSecretIn(text) ? '' : redactor.text(text);
+      const envelope = errorForEntryProtocol(
+        entryProtocol,
+        status,
+        upstreamText,
+        `upstream returned HTTP ${upstreamResponse.status}`,
+      );
+      sendJson(res, status, scrubEnvelope(envelope, redactor));
       logLine(route.protocol, requestedModel, status, entryLabel);
       return;
     }
@@ -471,21 +544,45 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
             logLine(route.protocol, requestedModel, 502, entryLabel);
             return;
           }
-          const failure = upstreamFailureOf(route.protocol as EntryProtocol, parsed);
-          if (failure !== null) {
+          const fact = responseFactOf(route.protocol as EntryProtocol, parsed);
+          if (fact.kind === 'failure' || fact.kind === 'unfinished' || fact.kind === 'malformed') {
             const status = 502;
-            sendJson(res, status, entryErrorBody(entryProtocol, 'api_error', safeMessage(failure.message)));
+            sendJson(res, status, entryErrorBody(entryProtocol, 'api_error', safeMessage(fact.message)));
             logLine(route.protocol, requestedModel, status, entryLabel, 'upstream-failure');
             return;
           }
           const message = jsonTranslator(parsed, requestedModel);
-          sendJson(res, 200, message);
+          // R2-B: the converted body must not carry a short credential either.
+          if (unsafeShortSecretIn(JSON.stringify(message))) {
+            sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', UNRELAYABLE_UPSTREAM_TEXT));
+            logLine(route.protocol, requestedModel, 502, entryLabel, 'short-credential');
+            return;
+          }
+          sendJson(res, 200, scrubSecretValues(message, redactor));
           logLine(route.protocol, requestedModel, 200, entryLabel);
         } else {
+          // F-081-01/F-081-02: a native Chat body still has to be a readable
+          // chat completion. Structural invalid or unfinished bodies are not
+          // forwarded as success; Responses keeps its own pass-through contract.
+          if (route.protocol === ENTRY_CHAT && parseOk && isRecord(parsed)) {
+            const fact = responseFactOf(ENTRY_CHAT, parsed);
+            if (fact.kind === 'unfinished' || fact.kind === 'malformed') {
+              sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', safeMessage(fact.message)));
+              logLine(route.protocol, requestedModel, 502, entryLabel, 'upstream-failure');
+              return;
+            }
+          }
+          if (unsafeShortSecretIn(rawText)) {
+            sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', UNRELAYABLE_UPSTREAM_TEXT));
+            logLine(route.protocol, requestedModel, 502, entryLabel, 'short-credential');
+            return;
+          }
           const contentType = upstreamResponse.headers.get('content-type') ?? 'application/json; charset=utf-8';
           if (!res.headersSent) res.writeHead(200, { 'Content-Type': contentType });
           const failure = parseOk && isRecord(parsed) ? upstreamFailureOf(route.protocol as EntryProtocol, parsed) : null;
-          res.end(failure === null ? rawText : safeMessage(rawText));
+          // R2-B: byte pass-through stays byte-identical unless the upstream
+          // echoed a registered credential (in any common encoded form).
+          res.end(failure === null ? redactor.literalText(rawText) : safeMessage(rawText));
           logLine(route.protocol, requestedModel, 200, entryLabel, failure === null ? undefined : 'upstream-failure');
         }
       }
@@ -534,6 +631,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
       const out = scrubber.push(bytes);
       if (out.byteLength > 0) await writeChunk(res, out, signal);
+      if (scrubber.isBlocked) throw new ShortCredentialSeen();
     };
     const flushScrubber = async (): Promise<void> => {
       const rest = scrubber.end();
@@ -589,10 +687,23 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       }
     } catch (err) {
       outcome = 'error';
-      if (translator !== null && !res.destroyed) {
-        const reason = redactor.text(`upstream stream failed: ${err instanceof Error ? err.message : String(err)}`);
-        const tail = translator.isFinished || translator.isFailed ? '' : translator.abort(reason);
-        if (tail.length > 0) await write(tail);
+      if (!res.destroyed) {
+        if (scrubber.isBlocked || err instanceof ShortCredentialSeen) {
+          // R2-B: a short credential was seen. Stop relaying; close with a
+          // protocol-shaped error frame that quotes nothing from the upstream,
+          // written directly because the scrubber now discards every byte.
+          const tail =
+            translator !== null
+              ? translator.isFinished || translator.isFailed
+                ? ''
+                : translator.abort(SHORT_CREDENTIAL_STREAM)
+              : nativeStreamErrorFrame(entryProtocol, SHORT_CREDENTIAL_STREAM);
+          if (tail.length > 0) await writeChunk(res, Buffer.from(tail, 'utf8'), signal);
+        } else if (translator !== null && !(translator.isFinished || translator.isFailed)) {
+          const reason = redactor.text(`upstream stream failed: ${err instanceof Error ? err.message : String(err)}`);
+          const tail = translator.abort(reason);
+          if (tail.length > 0) await write(tail);
+        }
       }
     } finally {
       signal.removeEventListener('abort', onAbort);

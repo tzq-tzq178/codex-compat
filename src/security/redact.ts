@@ -11,6 +11,14 @@
  */
 
 import { createHash } from 'node:crypto';
+import { secretForms } from './secret-forms.js';
+
+export {
+  MIN_SCRUBBABLE_SECRET,
+  containsAnySecretForm,
+  containsSecretForm,
+  secretForms,
+} from './secret-forms.js';
 
 export const PLACEHOLDER = '[REDACTED]';
 
@@ -93,6 +101,17 @@ export class Redactor {
   private readonly literals: string[] = [];
   private readonly hosts: string[] = [];
   private readonly masks = new Map<string, number>();
+  private readonly forms = new Map<string, string[]>();
+
+  /** Literal plus its common encoded/escaped shapes, longest first (cached). */
+  private formsFor(literal: string): string[] {
+    let forms = this.forms.get(literal);
+    if (forms === undefined) {
+      forms = secretForms(literal);
+      this.forms.set(literal, forms);
+    }
+    return forms;
+  }
 
   constructor(options: RedactorOptions = {}) {
     for (const literal of options.literals ?? []) this.addLiteral(literal);
@@ -121,25 +140,43 @@ export class Redactor {
     return this.masks.get(key) ?? 0;
   }
 
-  /** True when the text still contains a known literal secret. */
+  /** True when the text still contains a known literal secret (any common encoded form too). */
   leaks(text: string): boolean {
     const lowered = text.toLowerCase();
-    return this.literals.some((literal) => text.includes(literal) || lowered.includes(literal.toLowerCase()));
+    return this.literals.some((literal) => {
+      if (text.includes(literal) || lowered.includes(literal.toLowerCase())) return true;
+      return this.formsFor(literal).some((form) => text.includes(form) || lowered.includes(form.toLowerCase()));
+    });
   }
 
   private bump(key: string): void {
     this.masks.set(key, (this.masks.get(key) ?? 0) + 1);
   }
 
-  text(input: string | undefined | null): string {
+  /**
+   * Replace only registered literal secrets (and their common encoded/escaped
+   * forms); no pattern pass. Use this on protocol payloads, where a generic
+   * pattern could alter a legitimate field.
+   */
+  literalText(input: string | undefined | null): string {
     if (!input) return '';
     let out = input;
     for (const literal of this.literals) {
-      if (out.includes(literal)) {
-        out = out.split(literal).join(PLACEHOLDER);
-        this.bump('literal');
+      let hit = false;
+      for (const form of this.formsFor(literal)) {
+        if (out.includes(form)) {
+          out = out.split(form).join(PLACEHOLDER);
+          hit = true;
+        }
       }
+      if (hit) this.bump('literal');
     }
+    return out;
+  }
+
+  text(input: string | undefined | null): string {
+    if (!input) return '';
+    let out = this.literalText(input);
     for (const pattern of SECRET_PATTERNS) {
       out = out.replace(pattern.re, (_match, ...rest: unknown[]) => {
         this.bump(pattern.name);

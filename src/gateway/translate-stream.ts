@@ -1,5 +1,6 @@
 import { SseParser } from '../sse.js';
 import { anthropicError, anthropicUsage, messageIdFor, stopReasonOf } from './translate-response.js';
+import { responsesStreamTerminalProblem } from './translate-chat-stream.js';
 import type { JsonObject } from './types.js';
 
 /**
@@ -419,11 +420,14 @@ export class AnthropicStreamTranslator {
 
     if (type === 'response.completed' || type === 'response.incomplete') {
       const response = payload['response'];
-      if (response !== null && typeof response === 'object' && !Array.isArray(response)) {
-        const r = response as JsonObject;
-        this.noteUsage(r['usage']);
-        out += this.finish(String(r['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), r);
+      if (response === null || typeof response !== 'object' || Array.isArray(response)) {
+        return this.fail('upstream returned a malformed terminal response');
       }
+      const r = response as JsonObject;
+      const problem = responsesStreamTerminalProblem(type, r);
+      if (problem !== null) return this.fail(problem);
+      this.noteUsage(r['usage']);
+      out += this.finish(String(r['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), r);
       return out;
     }
 

@@ -1781,7 +1781,7 @@ function setupEntryFor() {
           : state.word === 'passed'
             ? '这份配置已通过验证；改 URL、Key 或模型都会回到待验证。'
             : state.word === 'unknown'
-              ? '这份配置的记录缺少检查项：结论按「未知」处理，点进去可以重新验证。'
+              ? '这份配置的记录不足以支持可信结论：按「未知」处理，点进去可以重新验证。'
               : '这份配置的验证没有通过；点进去会带入当前配置重试。';
   return { word: state.word, label: state.label, hint };
 }

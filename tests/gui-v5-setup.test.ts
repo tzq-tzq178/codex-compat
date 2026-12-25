@@ -340,7 +340,8 @@ describe('setup model: state derivation from the current configuration only', ()
       verifyRecord({ ok: false, failureStage: '认证', headline: '认证失败', detail: 'HTTP 401' }),
     ]);
     expect(failed).toMatchObject({ word: 'failed', label: '失败', primary: 'retry', failureStage: '认证' });
-    expect(failed.headline).toBe('认证失败');
+    // OBS-5 (R2-C): a failed record's self-reported success title is not the current conclusion.
+    expect(failed.headline).toBe('接入验证：失败');
     expect(failed.detail).toBe('HTTP 401');
 
     const interrupted = deriveSetupState(CONFIG, [

@@ -517,6 +517,13 @@ function evidenceIssues(record: VerifyRecord, checks: SetupCheck[]): string[] {
     issues.push('自报通过，但四项检查没有全部通过');
   }
   if (record.ok === false && allPassed) issues.push('自报失败，但四项检查都通过');
+  if (typeof record.ok !== 'boolean') {
+    issues.push(
+      record.ok === undefined || record.ok === null
+        ? '记录缺少总体结果（ok）'
+        : '记录的总体结果不是布尔值（ok 必须严格为 true 或 false）',
+    );
+  }
   return issues;
 }
 
@@ -541,7 +548,8 @@ export function assessVerifyRecord(record: VerifyRecord | null): VerifyAssessmen
   let resultWord: VerifyResultWord;
   if (anyFailed) resultWord = '失败';
   else if (record.ok === false) resultWord = allPassed ? '未知' : '失败';
-  else resultWord = allPassed ? '通过' : '未知';
+  else if (record.ok === true && allPassed) resultWord = '通过';
+  else resultWord = '未知';
   return { resultWord, trustedPass: resultWord === '通过', checks, issues };
 }
 
@@ -631,7 +639,7 @@ export function deriveSetupState(config: SetupConfig | null, records: VerifyReco
       checks: assessment.checks,
       word: 'passed',
       label: '通过',
-      headline: latest.headline ?? '接入通过：最小调用成功',
+      headline: verifyHeadline(latest, assessment),
       detail: latest.detail,
       failureStage: null,
       progress: null,
@@ -640,16 +648,23 @@ export function deriveSetupState(config: SetupConfig | null, records: VerifyReco
     };
   }
   if (assessment.resultWord === '未知') {
-    const missingChecks = assessment.issues.some((issue) => issue.includes('缺少'));
+    const missingChecks = assessment.issues.some((issue) => issue.startsWith('记录缺少检查项'));
+    const missingResult = assessment.issues.some((issue) => issue.startsWith('记录缺少总体结果'));
     return {
       ...base,
       checks: assessment.checks,
       word: 'unknown',
       label: '未知',
-      headline: missingChecks ? '记录缺少检查项：结论按「未知」处理' : '记录的证据对不上：结论按「未知」处理',
+      headline: missingChecks
+        ? '记录缺少检查项：结论按「未知」处理'
+        : missingResult
+          ? '记录缺少总体结果：结论按「未知」处理'
+          : '记录的证据对不上：结论按「未知」处理',
       detail: missingChecks
         ? '这份记录自报通过，但没有留下逐项检查的结果，所以不按「通过」展示。可以重新验证一次。'
-        : '这份记录自报的结果和存下的检查项对不上，所以不按「通过」展示。可以重新验证一次。',
+        : missingResult
+          ? '这份记录没有留下可信的总体结果，所以不按「通过」展示。可以重新验证一次。'
+          : '这份记录自报的结果和存下的检查项对不上，所以不按「通过」展示。可以重新验证一次。',
       failureStage: null,
       progress: null,
       primary: 'result',
@@ -657,12 +672,15 @@ export function deriveSetupState(config: SetupConfig | null, records: VerifyReco
     };
   }
   const interrupted = latest.state !== 'completed';
+  const rawDetail = latest.detail ?? (interrupted ? (latest.error ?? null) : null);
   return {
     ...base,
     word: 'failed',
     label: '失败',
-    headline: latest.headline ?? (interrupted ? '验证中断：没有拿到结果' : '接入失败'),
-    detail: latest.detail ?? (interrupted ? (latest.error ?? null) : null),
+    headline: verifyHeadline(latest, assessment),
+    // OBS-5: a record that did not report failure itself may still carry self-reported success
+    // text; mark it as the record's own wording so it cannot read as the current conclusion.
+    detail: rawDetail === null || latest.ok === false || interrupted ? rawDetail : `记录原文：${rawDetail}`,
     failureStage: latest.failureStage ?? (interrupted ? '执行' : '服务'),
     progress: null,
     primary: 'retry',
@@ -701,6 +719,22 @@ export function verifyResultWord(record: VerifyRecord): VerifyResultWord {
 }
 
 /**
+ * The heading every surface (setup state, record page, history row, evidence view) shows for a
+ * record. A record's own self-reported headline is only shown when the reading is a trusted 通过;
+ * for 失败 or 未知 the raw headline could say "最小调用成功" and mislead, so it is replaced by a
+ * neutral conclusion line.
+ */
+export function verifyHeadline(record: VerifyRecord, assessment: VerifyAssessment = assessVerifyRecord(record)): string {
+  if (record.state === 'running' || record.state === 'pending') return '正在验证当前配置';
+  if (record.state === 'completed') {
+    if (assessment.resultWord === '通过') return record.headline ?? '接入通过：最小调用成功';
+    if (assessment.resultWord === '失败') return '接入验证：失败';
+    return '接入验证：未知';
+  }
+  return assessment.checks.some((check) => check.status === 'failed') ? '接入验证：失败' : '验证中断：没有拿到结果';
+}
+
+/**
  * A configuration identity a record can actually be tied to. Missing, blank, whitespace-padded,
  * numeric or object values carry no trusted association, so they read as null here instead of
  * being compared loosely against the saved configuration.
@@ -724,7 +758,7 @@ export function evidenceRecordView(record: VerifyRecord): EvidenceRecordView {
     state: record.state,
     ok: record.ok === true ? true : record.ok === false ? false : null,
     failureStage: record.failureStage,
-    headline: record.headline,
+    headline: verifyHeadline(record),
     checks: checksFromRecord(record),
     source,
     model: record.model ?? null,
@@ -866,6 +900,9 @@ export function renderSetupEvidenceMarkdown(
       lines.push(`- 时间：${record.startedAt ?? '未知'} → ${record.endedAt ?? '未知'}`);
       lines.push(`- 入口：接入向导（复用 init 的最小调用）`);
       lines.push(`- 结果：${record.resultWord}`);
+      if (record.headline !== null && record.headline !== '') {
+        lines.push(`- 结论：${record.headline.replace(/\s+/g, ' ')}`);
+      }
       if (record.failureStage !== null) lines.push(`- 失败阶段：${record.failureStage}`);
       lines.push(`- 结果来源：${record.source}`);
       lines.push(`- 模型：${record.model ?? '未知'} · Key：${record.keyMask ?? '未知'} · HTTP：${record.httpStatus ?? '—'}`);

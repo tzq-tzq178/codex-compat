@@ -9,7 +9,7 @@
 import { esc } from './strings.js';
 import { renderV5Shell } from './render.js';
 import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyAssessment, VerifyRecord } from './setup.js';
-import { assessVerifyRecord, evidenceRecordView } from './setup.js';
+import { assessVerifyRecord, evidenceRecordView, verifyHeadline } from './setup.js';
 
 export interface V5SetupPageOptions {
   css: string;
@@ -380,7 +380,12 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
     record.failureStage === null
       ? ''
       : `<p class="plain" id="verifyFailureStage">失败阶段：<strong>${esc(record.failureStage)}</strong></p>`;
-  const detail = record.detail === null ? '' : `<p class="plain">${esc(record.detail)}</p>`;
+  // OBS-5: only a trusted pass may show the record's own wording as the conclusion; for every
+  // other outcome the stored detail is labelled as the record's original text.
+  const detail =
+    record.detail === null
+      ? ''
+      : `<p class="plain" id="verifyDetail">${assessment.resultWord === '通过' ? '' : '记录原文：'}${esc(record.detail)}</p>`;
   // A completed record whose stored evidence cannot support a conclusion says why it reads 未知
   // instead of trusting the record's own ok field.
   const missingNote =
@@ -396,7 +401,7 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
         : '未知';
   const html =
     `<p class="eyebrow">接入验证记录</p>` +
-    `<h1 class="result-headline" id="verifyHeadline">${esc(label === '未知' ? '接入验证：未知' : (record.headline ?? (label === '验证中' ? '正在验证当前配置' : '接入验证')))}</h1>` +
+    `<h1 class="result-headline" id="verifyHeadline">${esc(verifyHeadline(record, assessment))}</h1>` +
     `<section class="panel conclusion" data-verify-state="${esc(tone)}" data-verify-label="${esc(label)}">` +
     `<p class="verdict-word" id="verifyLabel">${esc(label)}</p>` +
     missingNote +

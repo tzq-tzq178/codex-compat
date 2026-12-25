@@ -380,3 +380,87 @@ describe('C22: the earlier acceptance cases stay protected', () => {
     expect(entry?.statusWord).toBe('未知');
   });
 });
+
+describe('R2-C: strict boolean results and neutral conclusions (OBS-5)', () => {
+  it('never trusts ok:null, missing, "true" or 1 as a pass', () => {
+    const variants: Array<[string, Partial<VerifyRecord>]> = [
+      ['null', { ok: null }],
+      ['missing', { ok: undefined }],
+      ['string', { ok: 'true' as unknown as boolean }],
+      ['number', { ok: 1 as unknown as boolean }],
+    ];
+    for (const [name, overrides] of variants) {
+      const record = makeRecord({ runId: `r-${name}`, ...overrides });
+      const assessment = assessVerifyRecord(record);
+      expect(assessment.resultWord, name).toBe('未知');
+      expect(assessment.trustedPass, name).toBe(false);
+      expect(assessment.issues.join(' '), name).toContain('总体结果');
+      expect(verifyResultWord(record), name).toBe('未知');
+      expect(evidenceRecordView(record).resultWord, name).toBe('未知');
+
+      const state = deriveSetupState(makeConfig(), [record]);
+      expect(state.word, name).toBe('unknown');
+      expect(state.label, name).toBe('未知');
+      expect(state.headline, name).not.toBe('最小调用成功（HTTP 200）');
+
+      const page = renderVerifyRecordPage({
+        css: '',
+        record,
+        configId: CID,
+        configModel: MODEL,
+        configKeyMask: null,
+        isCurrent: true,
+      });
+      expect(page, name).toContain('接入验证：未知');
+      const evidence = buildSetupEvidence({ config: makeConfig(), records: [record], generatedAt: NOW });
+      const md = renderSetupEvidenceMarkdown(evidence);
+      expect(md, name).toContain('- 当前状态：未知');
+      expect(md, name).toContain('- 结果：未知');
+    }
+  });
+
+  it('reads ok:false with all four checks passed as a conflict, not a pass', () => {
+    const conflict = makeRecord({ runId: 'r-conflict', ok: false });
+    expect(assessVerifyRecord(conflict).resultWord).toBe('未知');
+    expect(assessVerifyRecord(conflict).trustedPass).toBe(false);
+    expect(assessVerifyRecord(conflict).issues.join(' ')).toContain('自报失败');
+  });
+
+  it('shows a failure or unknown conclusion instead of the record self-reported success title', () => {
+    const contradiction = makeRecord({
+      runId: 'r-ok-true-authfailed',
+      ok: true,
+      checks: checks({ auth: 'failed' }),
+      headline: '最小调用成功（HTTP 200）',
+      detail: '最小调用成功（HTTP 200）',
+    });
+    expect(assessVerifyRecord(contradiction).resultWord).toBe('失败');
+    const state = deriveSetupState(makeConfig(), [contradiction]);
+    expect(state.word).toBe('failed');
+    expect(state.headline).toBe('接入验证：失败');
+    expect(state.detail).toContain('记录原文');
+
+    const page = renderVerifyRecordPage({
+      css: '',
+      record: contradiction,
+      configId: CID,
+      configModel: MODEL,
+      configKeyMask: null,
+      isCurrent: true,
+    });
+    const h1 = page.match(/<h1 class="result-headline" id="verifyHeadline">([\s\S]*?)<\/h1>/)?.[1] ?? '';
+    expect(h1).toBe('接入验证：失败');
+    expect(page).toContain('记录原文：最小调用成功');
+
+    const [entry] = buildHistoryEntries([
+      { record: { ...contradiction, kind: 'verify' } as unknown as Record<string, unknown>, report: null },
+    ]);
+    expect(entry?.statusWord).toBe('失败');
+    expect(entry?.headline).not.toContain('最小调用成功');
+
+    const evidence = buildSetupEvidence({ config: makeConfig(), records: [contradiction], generatedAt: NOW });
+    const md = renderSetupEvidenceMarkdown(evidence);
+    expect(md).toContain('- 当前状态：失败');
+    expect(md).toContain('- 结论：接入验证：失败');
+  });
+});
