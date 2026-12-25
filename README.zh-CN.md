@@ -30,10 +30,10 @@ CODEX_COMPAT_API_KEY=your-key npx codex-compat-cli check \
 npm ci && npm run build && node dist/cli.js check --mock pass
 
 # 同样的检测，做成一个本地页面，不想敲参数的人可以直接点：
-npx codex-compat-cli@0.7.1 gui
+npx codex-compat-cli@0.8.0 gui
 
 # 给 Anthropic Messages、OpenAI Responses 与 OpenAI Chat Completions 客户端用的本地协议网关（只绑定回环）：
-npx codex-compat-cli@0.7.1 gateway --upstream-url http://127.0.0.1:8080/v1 \
+npx codex-compat-cli@0.8.0 gateway --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses --model gpt-5-codex
 ```
 
@@ -42,8 +42,8 @@ npx codex-compat-cli@0.7.1 gateway --upstream-url http://127.0.0.1:8080/v1 \
 `dist/gui/` 里那份，那条路径只依赖 Node。更早的发布 `0.1.8` 早于这个页面：它的包体 36 个条目、没有 `dist/gui/`、也没有 `gui` 子命令，
 `npx codex-compat-cli@0.1.8 gui` 会以 `2` 退出并报 `error: no target given`（在已发布包上实测；它的 `--help`
 命令表只到 `check`、`codex-smoke`、`doctor`、`fixes`、`mock`）。页面从 **0.2.0** 起随包提供
-（0.7.1：62 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
-我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页在「一问三件事」（地址、Key、模型）旁并排介绍三种协议：OpenAI Responses 由现有检测器跑完整检查，OpenAI Chat Completions 与 Anthropic Messages 在真实运行中各发一次最小文本探测；结果页为三种协议各列一行，带各自的结论、HTTP 状态、耗时与模型。模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.7.1** 起结果页还会给出四选一的接入结论——原生兼容、兼容层接入成功、有限兼容、失败或无法确认——把原生 Responses 接入与转换后的 Chat Completions / Messages 接入分行列出，实际走转换路线时标出来并写明它的定性代价，探测未落定时继续轮询。0.8 这一轮（尚未发布）起首屏还会引导进入接入向导（`/setup`），地址、Key 和模型在同一张表单里填写；保存后点「验证接入」，先用与本地配置写入页相同的 `planCodexInit` 做配置规划，再调用 `verifyCodexConfig` 发同一条最小 `POST …/responses`，结果页给出属于这份配置的结论——还没有结果时显示「待验证」、执行中显示「验证中」、结束后显示「通过」或「失败」、缺少证据的旧记录显示「未知」——Key 只留掩码和单向指纹，不写盘。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
+（0.8.0：63 个条目，其中 22 个在 `dist/gui/` 下）。**0.3.0** 起页面是三个入口的 v5 界面——检测、我的 API、消息；
+我的 API 与消息按设计就是空的（没有保存的 API 列表和消息历史）。检测页在「一问三件事」（地址、Key、模型）旁并排介绍三种协议：OpenAI Responses 由现有检测器跑完整检查，OpenAI Chat Completions 与 Anthropic Messages 在真实运行中各发一次最小文本探测；结果页为三种协议各列一行，带各自的结论、HTTP 状态、耗时与模型。模型可从地址获取后点选、也可直接手填；结果页给一句人话结论、把证据折起来，并能生成中英双语的脱敏诊断报告供复制。**0.7.1** 起结果页还会给出四选一的接入结论——原生兼容、兼容层接入成功、有限兼容、失败或无法确认——把原生 Responses 接入与转换后的 Chat Completions / Messages 接入分行列出，实际走转换路线时标出来并写明它的定性代价，探测未落定时继续轮询。**0.8.0** 起首屏还会引导进入接入向导（`/setup`），地址、Key 和模型在同一张表单里填写；保存后点「验证接入」，先用与本地配置写入页相同的 `planCodexInit` 做配置规划，再调用 `verifyCodexConfig` 发同一条最小 `POST …/responses`，结果页给出属于这份配置的结论——还没有结果时显示「待验证」、执行中显示「验证中」、结束后显示「通过」或「失败」、缺少证据的旧记录显示「未知」——Key 只留掩码和单向指纹，不写盘。**0.4.0** 起结果页还能预览并写入 Codex 配置（`~/.codex/config.toml` 或 `$CODEX_HOME/config.toml`）——写入前先备份，确认绑定到被确认的那份预览，过期的预览会被拒绝而不是覆盖；写入后可以发一条经你同意的最小 `POST …/responses` 请求（非流式，`store: false`）验证配置；`/history` 列出本机已完成的运行，与上一次相同（脱敏后的）地址与模型的运行对比，并提供重跑。`--port` 换端口（默认 4517），`--open` 顺手打开浏览器。端口被占时会自动换一个空闲端口并在同一段输出里说明，
 而不是抛 `EADDRINUSE` 退出；`Ctrl+C` 结束。
 
 **0.5.0** 起同一个二进制还能起一个本地协议网关（`gateway`）：一个回环服务同时接收 Anthropic Messages（`POST /v1/messages`）与
@@ -92,7 +92,7 @@ codex-compat: RESPONSES-COMPATIBLE (9/10 assertions, 1/8 requests) · PARTIAL
 > **第三方工具，与 OpenAI 无关联。** 它按公开协议文档的形状重新实现了一套测试报文，不含 OpenAI 代码，也不内嵌任何厂商的
 > 错误文案目录。它不是认证：一次通过只说明报文格式成立，不说明回答怎么样。
 
-> **本检出是 `0.7.1`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
+> **本检出是 `0.8.0`。** Mock 证据不代表网关证据；[已测端点](#已测端点)表是唯一
 > 声称的真实运行证据，靠脱敏报告填充而非承诺。版本历史与缺陷修复见 [CHANGELOG](CHANGELOG.md)。
 > 一份能通过（或失败得不一样）的真实网关脱敏报告，是你能给的最有用的东西。
 > 本页为简版，完整参数/CI/报告格式见[英文版](README.md)。
@@ -186,8 +186,8 @@ npm 真正会打包上传的那份产物：该在的在、不该在的不在、`
 签进了 [`examples/verdicts/`](examples/verdicts/)（一个健康运行 + `fail-no-tools`），失败断言与建议修复见
 [examples/README.md](examples/README.md)；另外四个跑同一条命令即可，退出码由 CI 断言。
 
-这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.7.1` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
-一共 62 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物；网关编译进 `dist/cli.js`）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
+这两份归档只存在于仓库里，**不在 npm 包里**。`codex-compat-cli@0.8.0` 只装 `dist/`、`fixtures/`、`docs/*.md` 和几个根文档，
+一共 63 个条目，其中 22 个在 `dist/gui/` 下（页面的构建产物；网关编译进 `dist/cli.js`）；此前的 `0.1.8` 是 36 个条目、没有 `dist/gui/`
 （两个数字都由 `npm pack --dry-run --json` 打印）。精确字节这里故意不写：任一发布页面一改它就变，
 写了这一页下次改动就成了错值；当前数字由 `npm run check:pack` 对着你手上这棵树打印。
 所以 `--baseline examples/verdicts/pass/report.json` 这种写法需要一份仓库检出；参数本身见
@@ -304,13 +304,13 @@ Responses → Messages 与 Chat Completions → Messages 以 `400` 与 `unsuppor
 
 ```bash
 # 单个共享上游（flag 模式）；回环上游不需要 allow 开关
-npx codex-compat-cli@0.7.1 gateway --port 4570 \
+npx codex-compat-cli@0.8.0 gateway --port 4570 \
   --upstream-url http://127.0.0.1:8080/v1 \
   --upstream-protocol openai-responses \
   --model claude-gateway
 
 # 或者用路由文件：[{model, upstreamUrl, protocol, upstreamModel, keyEnv?}]
-npx codex-compat-cli@0.7.1 gateway --routes ./gateway-routes.json
+npx codex-compat-cli@0.8.0 gateway --routes ./gateway-routes.json
 ```
 
 它只绑 `127.0.0.1`（默认端口 4570；`--port 0` 自动选空闲端口），启动后打印两个入口地址。公网上游需要 `--allow-remote`，

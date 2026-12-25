@@ -5,12 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] — 2026-12-25
 
-Pending. Any item below may not be claimed as shipped until it appears in a
-released version with evidence in the repository.
+Release round: the workbench gets one setup path — a wizard (`/setup`) for address, key and
+model, results that belong to the configuration they were started for, history that marks
+what a record lacks as `未知`, and evidence exports. `0.8` is a milestone name in this
+file; the release is `0.8.0`.
 
-### The workbench speaks one setup path: wizard, configuration-bound results, honest history (0.8, pending release)
+### The workbench speaks one setup path: wizard, configuration-bound results, honest history
 
 - **One setup entry** (`/setup`): address, API key and model name in one form, reachable from the
   first screen (`#setupEntry`) and the result page (`#setupLink`); the model is always typeable and
@@ -36,6 +38,22 @@ released version with evidence in the repository.
   configuration's record keeps its own address, model and mask; a record with no configuration
   association exports `config: null` and still lists the record.
 - Acceptance record: `docs/acceptance-0.8.md`. Tests: `tests/gui-setup-server.test.ts` (14 cases).
+
+### Known limitations in `0.8.0`
+
+- **A real service was not verified in this round.** The first-access path against a live endpoint
+  with a real credential was not executed here (no credential supplied); the equivalent cases run
+  against a controllable upstream and are green, so the real-endpoint row stays unverified.
+- **One verification is one request.** Pressing 验证接入 sends one minimal non-streaming
+  `POST …/responses` (`store: false`, 16 output tokens); it writes no configuration — writing
+  `~/.codex/config.toml` stays on the 0.4 result panel.
+- **The key lives in memory only.** `setup/config.json` keeps a mask and a one-way fingerprint;
+  after a restart of the page the key has to be typed again and the first state is `待验证`.
+- **Exports carry masks and fingerprints only.** No key and no response body appear in
+  `/history/export.*`, `/report/<id>/export.*` or `/setup/export.*`; the history is built from
+  `run.json` files in the GUI report root, so records under another root are not merged.
+- **Records without evidence stay unknown.** A record that lacks `checks` is shown as all-four
+  `未知` and is never mapped onto the current configuration.
 
 ## [0.7.1] — 2026-12-25
 
