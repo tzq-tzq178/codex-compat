@@ -76,6 +76,41 @@ Response headers are surfaced only from an allow-list — `content-type`, `conte
 `openai-version`, `cache-control` (`src/runner.ts:45-58`). Any other header the endpoint sends is not
 kept.
 
+## Request credentials at the protocol gateway
+
+`codex-compat gateway` (`src/gateway/server.ts`) applies a stricter boundary to the credentials known to
+one request — the inbound key, an upstream key from the environment and a route `keyEnv` — because that
+boundary is what clients rely on when the upstream is somebody else's service. Since **0.8.1**:
+
+- **Non-streaming.** Before anything is relayed, the response is checked as raw bytes, as JSON-decoded
+  string values (including escaped non-ASCII and Unicode escapes) and as the converted output. A known
+  credential is replaced with `[REDACTED]` in JSON string values, in converted fields and in error text;
+  where replacement could damage the protocol (a native response or an unrepeatable structure) the
+  gateway replies with a safe `502` instead. An untrusted response is never forwarded byte-unmodified
+  just because only its decoded form matched. This covers the limited forms above — not arbitrary
+  encryption, steganography or credentials never presented to the gateway; the gateway makes no claim
+  to be a general DLP.
+- **Short credentials.** Values shorter than six characters cannot be replaced without colliding with
+  ordinary prose. The gateway keeps the existing admission rule (no new global minimum) and, for a
+  request whose credential is that short, logs a warning and withholds any payload that contains it
+  rather than silently relaying or silently redacting everywhere. `verify` and the GUI show the same
+  warning where the diagnostic path differs from the data path.
+- **Streaming.** A byte scrubber can see a credential only in contiguous bytes, not one assembled from
+  separate SSE deltas in a client. The gateway therefore parses the outbound SSE frames, checks the
+  logical text and tool-argument channels against the registered secret forms (plain and, where the
+  protocol has a structured event, decoded deltas), and holds back only the tail of each channel that
+  could still complete a known credential. Everything else is released in order without waiting for the
+  stream to end. The guard has a per-frame size cap, a pending-channel cap and a maximum pending
+  character budget; exceeding a cap or finding a credential terminates the stream with the protocol's
+  own error frame (`[REDACTED]`-free, quoting nothing from upstream) and logs `stream=error`. A legal
+  body still appears before the terminal event; normal native bytes are forwarded unchanged. The client
+  cannot be assumed not to reassemble events, so a match across events is treated as a leak and never as
+  "already delivered".
+- **Success at the commit point.** `stream=ok` is logged only when the converter finished, the guard and
+  the scrubber allowed the output, and the downstream write completed; a security hold, a failed write,
+  an abort, a timeout or an unfinished converter is logged as `error`/`timeout`/`aborted`/`unconfirmed`,
+  never as success. A Chat error followed by `[DONE]` is not accepted as a normal end.
+
 ## URL policy
 
 `normalizeBaseUrl` (`src/security/url-policy.ts:60-94`) turns a base URL into the final request URL:

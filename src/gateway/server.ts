@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { enforceHttpBoundary } from '../http-boundary.js';
 import { MIN_SCRUBBABLE_SECRET, Redactor, containsAnySecretForm } from '../security/redact.js';
 import { SecretStreamScrubber } from '../security/stream-redact.js';
+import { StreamContentGuard } from '../security/stream-content-guard.js';
 import { detectAndValidate } from './detect.js';
 import { upstreamFailureOf } from './failure.js';
 import { responseFactOf } from './response-fact.js';
@@ -259,20 +260,6 @@ function scrubEnvelope(
   return envelope;
 }
 
-/** Scrub registered credentials out of the string leaves of a JSON value, no generic patterns. */
-function scrubSecretValues(value: unknown, redactor: Redactor): unknown {
-  if (typeof value === 'string') return redactor.literalText(value);
-  if (Array.isArray(value)) return value.map((item) => scrubSecretValues(item, redactor));
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = scrubSecretValues(item, redactor);
-    }
-    return out;
-  }
-  return value;
-}
-
 /** The last frame of a native (non-translating) SSE stream when relaying is stopped. */
 function nativeStreamErrorFrame(protocol: EntryProtocol, message: string): string {
   if (protocol === ENTRY_MESSAGES) {
@@ -282,6 +269,60 @@ function nativeStreamErrorFrame(protocol: EntryProtocol, message: string): strin
     return `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'server_error', message, param: null })}\n\n`;
   }
   return `data: ${JSON.stringify({ error: { message, type: 'api_error', param: null, code: null } })}\n\ndata: [DONE]\n\n`;
+}
+
+/** Scrub registered credentials out of JSON keys and values, recursively. */
+function scrubJsonValue(value: unknown, redactor: Redactor): unknown {
+  if (typeof value === 'string') return redactor.literalText(value);
+  if (Array.isArray(value)) return value.map((item) => scrubJsonValue(item, redactor));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[redactor.literalText(key)] = scrubJsonValue(item, redactor);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Every string literal in raw text, decoded when it is a valid JSON string.
+ * Keys and values are included, duplicates included, and a malformed literal
+ * yields its raw inner text so a truncated escaped secret is still inspected.
+ */
+function decodedJsonStrings(raw: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const open = raw.indexOf('"', i);
+    if (open === -1) break;
+    let j = open + 1;
+    let escaped = false;
+    let close = -1;
+    while (j < raw.length) {
+      const ch = raw[j];
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') {
+        close = j;
+        break;
+      }
+      j += 1;
+    }
+    if (close === -1) {
+      out.push(raw.slice(open + 1));
+      break;
+    }
+    const inner = raw.slice(open + 1, close);
+    try {
+      const value: unknown = JSON.parse(raw.slice(open, close + 1));
+      out.push(typeof value === 'string' ? value : inner);
+    } catch {
+      out.push(inner);
+    }
+    i = close + 1;
+  }
+  return out;
 }
 
 /**
@@ -407,8 +448,24 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       const trimmed = value.trim();
       return trimmed.length > 0 && trimmed.length < MIN_SCRUBBABLE_SECRET;
     });
+    if (shortSecrets.length > 0) {
+      // R3-B4: short credentials are accepted (no global minimum length), but a
+      // response that echoes one cannot be relayed safely. Tell the operator
+      // once per request; the value itself is never logged.
+      options.log?.(
+        `[gateway] warning: a request credential is shorter than ${MIN_SCRUBBABLE_SECRET} characters; any response containing it will be withheld`,
+      );
+    }
     const unsafeShortSecretIn = (text: string): boolean =>
       shortSecrets.length > 0 && containsAnySecretForm(text, shortSecrets);
+    /** Short credential in raw text or in any decoded JSON string (keys included). */
+    const decodedShortSecretIn = (text: string): boolean =>
+      shortSecrets.length > 0 &&
+      (containsAnySecretForm(text, shortSecrets) ||
+        decodedJsonStrings(text).some((value) => containsAnySecretForm(value, shortSecrets)));
+    /** A registered long credential survives decoding (escaped/encoded forms included). */
+    const decodedLongSecretIn = (text: string): boolean =>
+      decodedJsonStrings(text).some((value) => redactor.literalText(value) !== value);
     const safeMessage = (text: string): string => {
       if (unsafeShortSecretIn(text)) return UNRELAYABLE_UPSTREAM_TEXT;
       return redactor.text(text);
@@ -490,11 +547,11 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       cleanup();
       if (res.destroyed) return;
       const status = statusForUpstream(upstreamResponse.status);
-      // R2-B / F-081-03/04: a long credential is scrubbed in every common
-      // encoded form *before* the message is extracted, and the extracted
-      // message is scrubbed again after JSON decoding (decoding turns an escaped
-      // form back into plain text). A short credential is never quoted at all.
-      const upstreamText = unsafeShortSecretIn(text) ? '' : redactor.text(text);
+      // R3-B1: a credential that can be decoded from the error body (plain JSON
+      // escapes, including per-character \uXXXX forms) must be judged on the
+      // decoded value, not only on raw bytes. The envelope message is scrubbed
+      // again by scrubEnvelope() after extractErrorMessage() decodes it.
+      const upstreamText = decodedShortSecretIn(text) ? '' : redactor.text(text);
       const envelope = errorForEntryProtocol(
         entryProtocol,
         status,
@@ -552,13 +609,14 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
             return;
           }
           const message = jsonTranslator(parsed, requestedModel);
-          // R2-B: the converted body must not carry a short credential either.
-          if (unsafeShortSecretIn(JSON.stringify(message))) {
+          // R3-B1: the converted body (keys and values, decoded JSON escapes) must
+          // not carry a short credential. A decoded long credential is scrubbed.
+          if (decodedShortSecretIn(JSON.stringify(message))) {
             sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', UNRELAYABLE_UPSTREAM_TEXT));
             logLine(route.protocol, requestedModel, 502, entryLabel, 'short-credential');
             return;
           }
-          sendJson(res, 200, scrubSecretValues(message, redactor));
+          sendJson(res, 200, scrubJsonValue(message, redactor));
           logLine(route.protocol, requestedModel, 200, entryLabel);
         } else {
           // F-081-01/F-081-02: a native Chat body still has to be a readable
@@ -572,14 +630,27 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
               return;
             }
           }
-          if (unsafeShortSecretIn(rawText)) {
+          if (decodedShortSecretIn(rawText)) {
             sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', UNRELAYABLE_UPSTREAM_TEXT));
             logLine(route.protocol, requestedModel, 502, entryLabel, 'short-credential');
             return;
           }
           const contentType = upstreamResponse.headers.get('content-type') ?? 'application/json; charset=utf-8';
-          if (!res.headersSent) res.writeHead(200, { 'Content-Type': contentType });
           const failure = parseOk && isRecord(parsed) ? upstreamFailureOf(route.protocol as EntryProtocol, parsed) : null;
+          if (decodedLongSecretIn(rawText)) {
+            // R3-B1: the raw bytes carry a credential the decoded view proves is
+            // there. Re-encode the scrubbed decoded value so no untrusted raw
+            // bytes (including duplicate keys the parser dropped) are forwarded.
+            if (parseOk && isRecord(parsed)) {
+              sendJson(res, 200, scrubJsonValue(parsed, redactor));
+              logLine(route.protocol, requestedModel, 200, entryLabel, 'scrubbed');
+            } else {
+              sendJson(res, 502, entryErrorBody(entryProtocol, 'api_error', UNRELAYABLE_UPSTREAM_TEXT));
+              logLine(route.protocol, requestedModel, 502, entryLabel, 'encoded-credential');
+            }
+            return;
+          }
+          if (!res.headersSent) res.writeHead(200, { 'Content-Type': contentType });
           // R2-B: byte pass-through stays byte-identical unless the upstream
           // echoed a registered credential (in any common encoded form).
           res.end(failure === null ? redactor.literalText(rawText) : safeMessage(rawText));
@@ -627,15 +698,62 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
     // F06: every byte written downstream passes the per-request scrubber, including
     // native pass-through frames, before it leaves the gateway.
     const scrubber = new SecretStreamScrubber(secrets);
-    const write = async (chunk: Uint8Array | string): Promise<void> => {
-      const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
-      const out = scrubber.push(bytes);
-      if (out.byteLength > 0) await writeChunk(res, out, signal);
-      if (scrubber.isBlocked) throw new ShortCredentialSeen();
+    // R3-B2: the byte scrubber cannot see a credential assembled from separate
+    // SSE deltas. The content guard holds back only frames that could still
+    // complete a registered credential and releases everything else in order.
+    const guard = new StreamContentGuard(entryProtocol, secrets);
+    let securityBlocked = false;
+    let downstreamFailed = false;
+    const writeDownstream = async (bytes: Buffer): Promise<void> => {
+      if (res.destroyed || res.writableEnded) {
+        downstreamFailed = true;
+        return;
+      }
+      await writeChunk(res, bytes, signal);
+      if (res.destroyed || res.writableEnded) downstreamFailed = true;
     };
-    const flushScrubber = async (): Promise<void> => {
+    const emit = async (chunk: Uint8Array | string): Promise<void> => {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+      const scrubbed = scrubber.push(bytes);
+      if (scrubber.isBlocked) {
+        securityBlocked = true;
+        throw new ShortCredentialSeen();
+      }
+      const guarded = guard.push(Buffer.from(scrubbed));
+      if (guard.isBlocked) {
+        securityBlocked = true;
+        throw new ShortCredentialSeen();
+      }
+      if (guarded.byteLength > 0) await writeDownstream(guarded);
+    };
+    const flushSecurity = async (): Promise<void> => {
       const rest = scrubber.end();
-      if (rest.byteLength > 0 && !res.destroyed) await writeChunk(res, rest, signal);
+      if (scrubber.isBlocked || guard.isBlocked) {
+        securityBlocked = true;
+        return;
+      }
+      const guarded = guard.push(Buffer.from(rest));
+      if (guard.isBlocked) {
+        securityBlocked = true;
+        return;
+      }
+      const released = guard.end();
+      if (guard.isBlocked) {
+        securityBlocked = true;
+        return;
+      }
+      const tail = Buffer.concat([Buffer.from(guarded), Buffer.from(released)]);
+      if (tail.byteLength > 0) await writeDownstream(tail);
+    };
+    // R3-B3: a security stop always closes with a protocol-shaped error frame
+    // that quotes nothing from the upstream. It is written directly because the
+    // scrubber and the guard now discard every byte. translator.abort() is not
+    // used here because it flushes buffered parser content, which may be the
+    // very bytes that were held back.
+    const writeSecurityError = async (): Promise<void> => {
+      if (res.destroyed || res.writableEnded) return;
+      const frame = nativeStreamErrorFrame(entryProtocol, SHORT_CREDENTIAL_STREAM);
+      await writeChunk(res, Buffer.from(frame, 'utf8'), signal);
     };
     let outcome: StreamOutcome = 'unconfirmed';
     const body = upstreamResponse.body;
@@ -644,13 +762,20 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       try {
         if (translator !== null) {
           const tail = translator.end();
-          if (tail.length > 0) await write(tail);
-          if (!translator.isFinished && !translator.isFailed) await write(translator.abort());
+          if (tail.length > 0) await emit(tail);
+          if (!translator.isFinished && !translator.isFailed) await emit(translator.abort());
         }
-        await flushScrubber();
+        await flushSecurity();
+      } catch (err) {
+        outcome = 'error';
+        if (securityBlocked || scrubber.isBlocked || guard.isBlocked || err instanceof ShortCredentialSeen) {
+          securityBlocked = true;
+          await writeSecurityError();
+        }
       } finally {
         if (!res.writableEnded) res.end();
       }
+      if (securityBlocked) return 'error';
       if (translator === null) return 'unconfirmed';
       return translator.isFinished ? 'ok' : translator.isFailed ? 'error' : 'unconfirmed';
     }
@@ -671,38 +796,31 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
         if (res.destroyed || aborted) break;
         if (translator !== null) {
           const out = translator.push(value);
-          if (out.length > 0) await write(out);
+          if (out.length > 0) await emit(out);
           if (translator.isFinished || translator.isFailed) break;
         } else {
-          await write(value);
+          await emit(value);
         }
       }
       if (translator !== null && !res.destroyed) {
         const tail = translator.end();
-        if (tail.length > 0) await write(tail);
+        if (tail.length > 0) await emit(tail);
         if (!translator.isFinished && !translator.isFailed) {
           const errorTail = translator.abort();
-          if (errorTail.length > 0) await write(errorTail);
+          if (errorTail.length > 0) await emit(errorTail);
         }
       }
+      await flushSecurity();
     } catch (err) {
       outcome = 'error';
-      if (!res.destroyed) {
-        if (scrubber.isBlocked || err instanceof ShortCredentialSeen) {
-          // R2-B: a short credential was seen. Stop relaying; close with a
-          // protocol-shaped error frame that quotes nothing from the upstream,
-          // written directly because the scrubber now discards every byte.
-          const tail =
-            translator !== null
-              ? translator.isFinished || translator.isFailed
-                ? ''
-                : translator.abort(SHORT_CREDENTIAL_STREAM)
-              : nativeStreamErrorFrame(entryProtocol, SHORT_CREDENTIAL_STREAM);
-          if (tail.length > 0) await writeChunk(res, Buffer.from(tail, 'utf8'), signal);
-        } else if (translator !== null && !(translator.isFinished || translator.isFailed)) {
+      if (securityBlocked || scrubber.isBlocked || guard.isBlocked || err instanceof ShortCredentialSeen) {
+        securityBlocked = true;
+        await writeSecurityError();
+      } else if (!res.destroyed) {
+        if (translator !== null && !(translator.isFinished || translator.isFailed)) {
           const reason = redactor.text(`upstream stream failed: ${err instanceof Error ? err.message : String(err)}`);
           const tail = translator.abort(reason);
-          if (tail.length > 0) await write(tail);
+          if (tail.length > 0) await emit(tail);
         }
       }
     } finally {
@@ -712,8 +830,12 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayHan
       } catch {
         // reader already closed
       }
-      await flushScrubber().catch(() => undefined);
+      await flushSecurity().catch(() => undefined);
       if (!res.writableEnded) res.end();
+    }
+    if (securityBlocked || scrubber.isBlocked || guard.isBlocked) return 'error';
+    if (downstreamFailed) {
+      return translator !== null && translator.isFailed ? 'error' : 'unconfirmed';
     }
     if (translator !== null) {
       return translator.isFailed ? 'error' : translator.isFinished ? 'ok' : outcome;

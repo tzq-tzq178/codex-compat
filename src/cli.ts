@@ -33,7 +33,7 @@ import { BaselineError, compareToBaseline, readBaseline, redactEnvelope, renderR
 import { Runner } from './runner.js';
 import { BUDGET_STOP_PREFIX, runScenario, scenarioDefinition, selectLiveTraces, type ScenarioContext } from './scenarios.js';
 import { RequestBudget } from './security/limits.js';
-import { Redactor } from './security/redact.js';
+import { MIN_SCRUBBABLE_SECRET, Redactor } from './security/redact.js';
 import { UrlPolicyError, endpointTypeLabel, evaluateUrlPolicy, makeRedirectGuard } from './security/url-policy.js';
 import { probeCodexCli, runCodexSmoke } from './codex-smoke/index.js';
 import { buildDoctorReport, doctorExitCode, formatDoctorReport, resolveDoctorConfigPath } from './doctor/index.js';
@@ -1426,6 +1426,20 @@ async function commandGateway(options: GatewayCliOptions): Promise<number> {
   for (const route of routesResult) {
     process.stdout.write(`  route ${route.model} -> ${route.protocol} (upstream model ${route.upstreamModel})\n`);
   }
+  // R3-B4: a short credential cannot be replaced without colliding with ordinary
+  // prose, so responses containing it are withheld. Say so at startup, once per
+  // variable, instead of letting the first such response look like a broken upstream.
+  const warned = new Set<string>();
+  for (const route of routesResult) {
+    if (route.keyEnv === undefined || warned.has(route.keyEnv)) continue;
+    warned.add(route.keyEnv);
+    const value = process.env[route.keyEnv]?.trim() ?? '';
+    if (value.length > 0 && value.length < MIN_SCRUBBABLE_SECRET) {
+      process.stdout.write(
+        `  warning: ${route.keyEnv} is shorter than ${MIN_SCRUBBABLE_SECRET} characters; any response that contains it is withheld instead of redacted\n`,
+      );
+    }
+  }
   process.stdout.write('  loopback only; Ctrl+C to stop.\n');
 
   await new Promise<void>((settle) => {
@@ -1572,7 +1586,10 @@ Examples:
     .option('--model <model>', 'inbound model to accept, comma-separated or repeated (flag mode)', collectOption, [])
     .option('--upstream-model <name>', 'model name sent upstream (flag mode; default: the inbound model)')
     .option('--alias <alias=model>', 'map an inbound alias to a configured route model', collectOption, [])
-    .option('--key-env <name>', 'environment variable holding the upstream key (flag mode; default: forward the inbound key)')
+    .option(
+      '--key-env <name>',
+      `environment variable holding the upstream key (flag mode; default: forward the inbound key). A key shorter than ${MIN_SCRUBBABLE_SECRET} characters cannot be redacted without touching ordinary text: it is withheld with a warning instead`,
+    )
     .option('--default-model <model>', 'model used when a request omits one (default: first route)')
     .option('--anthropic-version <version>', 'anthropic-version sent upstream when the inbound request has none')
     .option('--timeout-ms <ms>', 'upstream timeout in milliseconds')

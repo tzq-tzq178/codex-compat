@@ -1,5 +1,6 @@
 import { anthropicUsage, messageIdFor, parseArgumentsToInput, type AnthropicStopReason } from './translate-response.js';
 import { TranslationError } from './translate-request.js';
+import { selectChatChoice } from './response-fact.js';
 import type { JsonObject } from './types.js';
 
 /**
@@ -398,12 +399,19 @@ export function responsesJsonToChatCompletion(payload: JsonObject, requestedMode
   const output = Array.isArray(payload['output']) ? payload['output'] : [];
   let content = '';
   const toolCalls: JsonObject[] = [];
+  let hasMessageText = false;
+  // Partial (incomplete) responses keep their text but never advertise a
+  // truncated tool call as executable.
+  const partial = payload['status'] === 'incomplete';
   for (const rawItem of output) {
     if (!isRecord(rawItem)) continue;
     const itemType = rawItem['type'];
     if (itemType === 'message') {
-      content += responsesItemText(rawItem);
+      const text = responsesItemText(rawItem);
+      if (text.length > 0) hasMessageText = true;
+      content += text;
     } else if (itemType === 'function_call') {
+      if (partial) continue;
       const fn = isRecord(rawItem['function']) ? rawItem['function'] : undefined;
       const name = stringValue(rawItem['name']) ?? (fn !== undefined ? stringValue(fn['name']) : undefined) ?? '';
       const callId = stringValue(rawItem['call_id']) ?? stringValue(rawItem['id']) ?? `call_${toolCalls.length}`;
@@ -413,6 +421,11 @@ export function responsesJsonToChatCompletion(payload: JsonObject, requestedMode
         function: { name, arguments: argsString(rawItem['arguments']) },
       });
     }
+  }
+  // Simplified Responses payloads (X5/X6): the text lives in top-level
+  // `output_text` / a string message content; never drop it after a 200.
+  if (!hasMessageText && typeof payload['output_text'] === 'string' && payload['output_text'].length > 0) {
+    content = payload['output_text'];
   }
   const incompleteDetails = isRecord(payload['incomplete_details']) ? payload['incomplete_details'] : {};
   const mapped = finishReasonToResponses(payload['status'], incompleteDetails['reason'], toolCalls.length > 0);
@@ -436,11 +449,12 @@ export function responsesJsonToChatCompletion(payload: JsonObject, requestedMode
 
 /** Chat Completions response object -> Responses response object. */
 export function chatJsonToResponses(payload: JsonObject, requestedModel: string): JsonObject {
-  const choices = Array.isArray(payload['choices']) ? payload['choices'] : [];
-  const first = choices.find(isRecord);
-  const message = first !== undefined && isRecord(first['message']) ? first['message'] : {};
+  const first = selectChatChoice(payload);
+  const message = first !== null && isRecord(first['message']) ? first['message'] : {};
   const text = chatTextOfContent(message['content']);
   const toolCalls = Array.isArray(message['tool_calls']) ? message['tool_calls'] : [];
+  const finishReason = first !== null ? stringValue(first['finish_reason']) : undefined;
+  const partial = finishReason === 'length' || finishReason === 'content_filter';
   const output: JsonObject[] = [];
   if (text.length > 0) {
     output.push({
@@ -453,6 +467,7 @@ export function chatJsonToResponses(payload: JsonObject, requestedModel: string)
   }
   let index = 0;
   for (const rawCall of toolCalls) {
+    if (partial) break;
     if (!isRecord(rawCall)) continue;
     const fn = isRecord(rawCall['function']) ? rawCall['function'] : {};
     const callId = stringValue(rawCall['id']) ?? `call_${index}`;
@@ -466,7 +481,6 @@ export function chatJsonToResponses(payload: JsonObject, requestedModel: string)
     });
     index += 1;
   }
-  const finishReason = first !== undefined ? stringValue(first['finish_reason']) : undefined;
   let status = 'completed';
   let incompleteDetails: JsonObject | undefined;
   if (finishReason === 'length') {
@@ -492,14 +506,16 @@ export function chatJsonToResponses(payload: JsonObject, requestedModel: string)
 
 /** Chat Completions response object -> Anthropic Messages response object. */
 export function chatJsonToAnthropicMessage(payload: JsonObject, requestedModel: string): JsonObject {
-  const choices = Array.isArray(payload['choices']) ? payload['choices'] : [];
-  const first = choices.find(isRecord);
-  const message = first !== undefined && isRecord(first['message']) ? first['message'] : {};
+  const first = selectChatChoice(payload);
+  const message = first !== null && isRecord(first['message']) ? first['message'] : {};
   const text = chatTextOfContent(message['content']);
+  const finishReason = first !== null ? stringValue(first['finish_reason']) : undefined;
+  const partial = finishReason === 'length' || finishReason === 'content_filter';
   const content: JsonObject[] = [];
   if (text.length > 0) content.push({ type: 'text', text });
   const toolCalls = Array.isArray(message['tool_calls']) ? message['tool_calls'] : [];
   for (const rawCall of toolCalls) {
+    if (partial) break;
     if (!isRecord(rawCall)) continue;
     const fn = isRecord(rawCall['function']) ? rawCall['function'] : {};
     content.push({
@@ -509,11 +525,9 @@ export function chatJsonToAnthropicMessage(payload: JsonObject, requestedModel: 
       input: parseArgumentsToInput(fn['arguments']),
     });
   }
-  const finishReason = first !== undefined ? stringValue(first['finish_reason']) : undefined;
   let stopReason: AnthropicStopReason;
-  if (finishReason === 'tool_calls' || content.some((block) => block['type'] === 'tool_use')) stopReason = 'tool_use';
-  else if (finishReason === 'length') stopReason = 'max_tokens';
-  else if (finishReason === 'content_filter') stopReason = 'refusal';
+  if (partial) stopReason = finishReason === 'length' ? 'max_tokens' : 'refusal';
+  else if (finishReason === 'tool_calls' || content.some((block) => block['type'] === 'tool_use')) stopReason = 'tool_use';
   else stopReason = 'end_turn';
   const rawUsage = isRecord(payload['usage'])
     ? {

@@ -481,6 +481,21 @@ arguments. On the Chat Completions entry the client keeps the tool loop: the nex
 forwarded per `index` in arrival order so the client can concatenate the arguments. Both `--upstream-protocol`
 and a routes file's `protocol` accept `openai-chat-completions`.
 
+Since **0.8.1** a converted response is only presented as a normal completion when its own evidence
+supports that: a terminal status that contradicts an inner item, a `tool_calls` finish without tool
+evidence, or tool arguments that are not valid JSON are refused with the entry protocol's own error
+(HTTP 502 or its error event) instead of being turned into an empty `{}` input or an `end_turn`.
+A legal empty completion, a partial `incomplete` with `max_output_tokens`/`max_tokens`/`content_filter`,
+a legal tool call and a plain one-choice response are kept. On a stream the terminal event is checked
+against the tool calls and text actually observed. The request's known credentials — the inbound key,
+an upstream key from the environment and a route key — are withheld wherever they would be echoed:
+as raw bytes, JSON-escaped values (including Unicode escapes), URL-encoded or base64 forms, in error
+bodies, native pass-through, converted output, logs and verify records. A credential shorter than six
+characters cannot be replaced without damaging ordinary prose, so the gateway logs a warning and withholds
+any response or stream that contains it instead; the stream boundary also holds back a short prefix of
+each logical text and tool-argument channel so a credential assembled from separate SSE deltas cannot
+cross it. These are guards for the known credentials of one request, not a general DLP claim.
+
 ```bash
 # one shared upstream (flag mode); a loopback upstream needs no allow flag
 npx codex-compat-cli@0.8.0 gateway --port 4570 \
@@ -504,8 +519,9 @@ Claude Code 2.1.357 end-to-end runs with their archived transcripts; and
 tool-loop evidence, the route matrix, and the delivery contract (the client keeps the tool loop). What it is
 not: a credential vault, or a claim about any hosted vendor — the end-to-end runs went through a local loopback
 upstream. Known limits: `stop_sequences`, `metadata` and `thinking` are dropped when translating Messages →
-Responses; a Responses `function_call` whose arguments are not valid JSON becomes an empty input object on the
-Messages side; WebSocket continuation is still not implemented, and both `Responses → Messages` and
+Responses; since 0.8.1 a Responses `function_call` whose arguments are not valid JSON is refused with a
+502 error on the Messages side instead of becoming an empty input object; WebSocket continuation is still
+not implemented, and both `Responses → Messages` and
 `Chat Completions → Messages` are refused rather than translated; the Chat Completions tool loop runs in the
 client — the gateway forwards the assistant `tool_calls` message, each `role: "tool"` result and the streamed
 argument fragments, and executes no tool itself.
@@ -741,7 +757,7 @@ codex-compat/
 │   ├── report/         terminal, JSON, Markdown and HTML renderers
 │   ├── security/       request limits, redaction, URL policy
 │   └── validators/     assertion registry, assertion collector, event state machine
-├── tests/          the vitest suite (93 files, 1114 tests)
+├── tests/          the vitest suite (94 files, 1127 tests)
 ├── fixtures/       the hand-crafted wire transcripts each scenario replays
 ├── examples/       two archived runs, committed as offline evidence
 ├── scripts/        the Node scripts behind npm run inventory / check:* / examples

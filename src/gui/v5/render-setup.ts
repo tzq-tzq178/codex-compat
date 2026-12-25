@@ -168,7 +168,7 @@ function wizardFormHtml(options: V5SetupPageOptions): string {
     `<div class="field">` +
     `<label for="setupApiKey">API Key</label>` +
     `<input type="password" id="setupApiKey" name="apiKey" value="" placeholder="${esc(keyPlaceholder)}" autocomplete="off" spellcheck="false"${invalid(errors.apiKey)} aria-describedby="setupApiKeyHint${errors.apiKey === undefined ? '' : ' setupApiKeyError'}" />` +
-    `<p class="hint" id="setupApiKeyHint">Key 不回显、不写盘：界面只显示掩码；留空表示保留已保存的 Key，填新值表示替换。它只作为环境变量交给验证所用的子进程，不写进命令行、日志或报告。</p>` +
+    `<p class="hint" id="setupApiKeyHint">Key 不回显、不写盘：界面只显示掩码；留空表示保留已保存的 Key，填新值表示替换。它只作为环境变量交给验证所用的子进程，不写进命令行、日志或报告。短于 6 个字符的常见 Key 无法在误伤正常文字的风险下替换：诊断会记下警告，数据路径遇到包含它的回答会整段扣留，而不是假装正常。</p>` +
     keyError +
     `</div>` +
     `<div class="field">` +
@@ -355,10 +355,16 @@ export function verifyRecordTone(record: VerifyRecord): string {
 }
 
 export function evidenceNote(assessment: VerifyAssessment): string {
-  const missingChecks = assessment.issues.some((issue) => issue.includes('缺少'));
-  return missingChecks
-    ? '这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。'
-    : '这份记录的证据对不上：结论按「未知」处理，不按记录自报的字段补判。';
+  // R3-C (OBS-11): distinguish the two missing-evidence cases by issue prefix.
+  // A substring test on "缺少" also matched "记录缺少总体结果（ok）", which then
+  // told the reader that checks were missing when only the overall result was.
+  if (assessment.issues.some((issue) => issue.startsWith('记录缺少检查项'))) {
+    return '这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。';
+  }
+  if (assessment.issues.some((issue) => issue.startsWith('记录缺少总体结果'))) {
+    return '这份记录缺少总体结果：结论按「未知」处理，不按记录自报的字段补判。';
+  }
+  return '这份记录的证据对不上：结论按「未知」处理，不按记录自报的字段补判。';
 }
 
 export function verifyRecordLabel(record: VerifyRecord): string {

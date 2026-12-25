@@ -47,7 +47,8 @@ describe('R2-A: Chat completion facts', () => {
   it.each([
     ['normal stop', text(), 'ok'],
     ['empty text with stop', text({ message: { role: 'assistant', content: '' } }), 'ok'],
-    ['tool call result', { choices: [{ index: 0, message: { role: 'assistant', content: null }, finish_reason: 'tool_calls' }] }, 'ok'],
+    ['tool_calls without tool evidence', { choices: [{ index: 0, message: { role: 'assistant', content: null }, finish_reason: 'tool_calls' }] }, 'malformed'],
+    ['tool_calls with evidence', { choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'fn', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }, 'ok'],
     ['length', text({ finish_reason: 'length' }), 'partial'],
     ['content_filter', text({ finish_reason: 'content_filter' }), 'partial'],
     ['finish_reason null', text({ finish_reason: null }), 'unfinished'],
