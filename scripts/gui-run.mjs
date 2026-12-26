@@ -69,10 +69,13 @@ import {
   configFromVerifyRecord,
   checksFromVerify,
   checksWhileRunning,
+  configIdOfRecord,
   deriveSetupState,
   keyFingerprintOf,
   normalizeBaseUrlInput,
   renderSetupEvidenceMarkdown,
+  sameSetupTarget,
+  safeDisplayBaseUrl,
   validateSetupInput,
 } from '../src/gui/v5/setup.js';
 import { renderV5SetupPage, renderVerifyRecordPage } from '../src/gui/v5/render-setup.js';
@@ -1241,7 +1244,9 @@ function stopRun(run) {
 }
 
 function readBody(request) {
-  return new Promise((resolvePromise, reject) => {
+  const cached = requestBodyPromises.get(request);
+  if (cached !== undefined) return cached;
+  const promise = new Promise((resolvePromise, reject) => {
     let body = '';
     request.on('data', (chunk) => {
       body += chunk;
@@ -1250,6 +1255,8 @@ function readBody(request) {
     request.on('end', () => resolvePromise(body));
     request.on('error', reject);
   });
+  requestBodyPromises.set(request, promise);
+  return promise;
 }
 
 /**
@@ -1280,9 +1287,279 @@ function readProjectsSnapshot() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// A2: the local management surface only answers to its own pages
+//
+// Three checks run for every request, before the dispatcher:
+//   1. Host must be a loopback name this server answers to, at the port it is actually on.
+//   2. An Origin header, when present, must be the same loopback origin; missing Origin is
+//      fine for non-browser callers, which still have to pass checks 1 and 3.
+//   3. Every state-changing method must carry this process's random CSRF token, as a header
+//      or (form / JSON) as the `_csrf` field. The token never leaves memory except into the
+//      HTML we serve; it is never put in a URL or a log.
+// ---------------------------------------------------------------------------
+
+/** Per-process, unpredictable; a restart gets a new one, so old pages simply reload. */
+const ADMIN_CSRF_TOKEN = randomBytes(32).toString('base64url');
+const TRUSTED_LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+/** Set in `started()` to the port actually bound, so a fallback port is what Host is checked against. */
+let activePort = null;
+/** JSON endpoints must say application/json — a text/plain body from a cross-site page is refused. */
+const JSON_POST_PATHS = new Set(['/api/setup/models']);
+
+/** Count the raw header fields, before Node's headers object may merge or keep only the first value. */
+function rawHeaderCount(request, name) {
+  const raw = request.rawHeaders;
+  if (!Array.isArray(raw)) return 0;
+  let count = 0;
+  for (let index = 0; index + 1 < raw.length; index += 2) {
+    if (String(raw[index]).toLowerCase() === name) count += 1;
+  }
+  return count;
+}
+
+/**
+ * One raw field, or null when it is duplicated or Node could not represent it as a string. The
+ * boolean keeps "absent" distinct from "present but invalid", which matters for Origin.
+ */
+function oneHeader(request, name) {
+  const count = rawHeaderCount(request, name);
+  if (count === 0) return { present: false, value: null };
+  if (count !== 1) return { present: true, value: null };
+  const value = request.headers[name];
+  return { present: true, value: typeof value === 'string' ? value : null };
+}
+
+/** Exact Content-Type media type recognition, shared by token extraction and the JSON route gate. */
+function isJsonMediaType(value) {
+  if (typeof value !== 'string') return false;
+  const parts = value.split(';');
+  if (parts[0]?.trim().toLowerCase() !== 'application/json') return false;
+  let seenCharset = false;
+  for (let index = 1; index < parts.length; index += 1) {
+    const parameter = parts[index].trim();
+    if (parameter === '') return false;
+    const equal = parameter.indexOf('=');
+    if (equal <= 0) return false;
+    const name = parameter.slice(0, equal).trim().toLowerCase();
+    if (name !== 'charset' || seenCharset) return false;
+    let parameterValue = parameter.slice(equal + 1).trim();
+    if (parameterValue.length >= 2 && parameterValue.startsWith('"') && parameterValue.endsWith('"')) {
+      parameterValue = parameterValue.slice(1, -1);
+    }
+    const charset = parameterValue.toLowerCase();
+    if (charset !== 'utf-8' && charset !== 'utf8') return false;
+    seenCharset = true;
+  }
+  return true;
+}
+
+function requestHasJsonMediaType(request) {
+  if (rawHeaderCount(request, 'content-type') !== 1) return false;
+  return isJsonMediaType(request.headers['content-type']);
+}
+
+/** A request body can only be consumed once; the guard reads it first and routes reuse the promise. */
+const requestBodyPromises = new WeakMap();
+
+/** Parse a Host header against the loopback names, honouring IPv6 brackets and default-port rules. */
+function trustedHostOf(rawHost) {
+  if (typeof rawHost !== 'string') return null;
+  const value = rawHost.trim();
+  if (value === '' || value.includes(',') || /\s/.test(value)) return null;
+  let hostname = '';
+  let portText = '';
+  if (value.startsWith('[')) {
+    const close = value.indexOf(']');
+    if (close <= 0) return null;
+    hostname = value.slice(0, close + 1).toLowerCase();
+    const rest = value.slice(close + 1);
+    if (rest === '') portText = '';
+    else if (rest.startsWith(':')) portText = rest.slice(1);
+    else return null;
+  } else {
+    const colon = value.indexOf(':');
+    if (colon !== value.lastIndexOf(':')) return null;
+    if (colon < 0) {
+      hostname = value.toLowerCase();
+      portText = '';
+    } else {
+      hostname = value.slice(0, colon).toLowerCase();
+      portText = value.slice(colon + 1);
+    }
+  }
+  if (!TRUSTED_LOOPBACK_HOSTNAMES.has(hostname)) return null;
+  let port;
+  if (portText === '') {
+    // Browsers and HTTP clients omit the port only for the default port 80.
+    if (activePort !== 80) return null;
+    port = 80;
+  } else {
+    if (!/^[0-9]{1,5}$/.test(portText)) return null;
+    port = Number(portText);
+    if (port < 1 || port > 65535) return null;
+  }
+  if (activePort === null || port !== activePort) return null;
+  return { hostname, port };
+}
+
+/**
+ * Same-origin under URL semantics: the Origin's scheme, host and effective port must equal the
+ * validated Host header's http origin. Loopback aliases are different origins, and a path, query,
+ * fragment or embedded credentials makes an Origin value malformed rather than merely unequal.
+ *
+ * The host is compared from the raw authority instead of a normalised URL: WHATWG URL parsing
+ * silently turns `127.0.0.1.` into `127.0.0.1`, which would erase a trailing-dot spelling that this
+ * contract keeps distinct. Host/scheme case and the default HTTP port remain equivalent, as in a
+ * browser's origin comparison.
+ */
+function originMatchesAdmin(rawOrigin, rawHost) {
+  const trusted = trustedHostOf(rawHost);
+  if (trusted === null || typeof rawOrigin !== 'string') return false;
+  if (rawOrigin === '' || rawOrigin === 'null') return false;
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(rawOrigin);
+  if (scheme === null || scheme[1]?.toLowerCase() !== 'http') return false;
+  let authority = rawOrigin.slice(scheme[0].length);
+  const suffixAt = authority.search(/[/?#]/);
+  if (suffixAt >= 0) {
+    if (authority.slice(suffixAt) !== '/') return false;
+    authority = authority.slice(0, suffixAt);
+  }
+  if (authority === '' || authority.includes('@')) return false;
+
+  let hostname;
+  let portText;
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']');
+    if (close <= 0) return false;
+    hostname = authority.slice(0, close + 1).toLowerCase();
+    const rest = authority.slice(close + 1);
+    if (rest === '') portText = '';
+    else if (rest.startsWith(':')) portText = rest.slice(1);
+    else return false;
+  } else {
+    const colon = authority.indexOf(':');
+    if (colon !== authority.lastIndexOf(':')) return false;
+    hostname = (colon >= 0 ? authority.slice(0, colon) : authority).toLowerCase();
+    portText = colon >= 0 ? authority.slice(colon + 1) : '';
+  }
+  if (hostname === '' || hostname.endsWith('.') || hostname.includes('%')) return false;
+  if (hostname !== trusted.hostname) return false;
+
+  let port;
+  if (portText === '') {
+    if (trusted.port !== 80) return false;
+    port = 80;
+  } else {
+    if (!/^[0-9]{1,5}$/.test(portText)) return false;
+    port = Number(portText);
+    if (port < 1 || port > 65535) return false;
+  }
+  return port === trusted.port;
+}
+
+function adminTextReject(response, status, message) {
+  response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+  response.end(message);
+}
+
+function csrfTokenMatches(raw) {
+  if (typeof raw !== 'string' || raw === '') return false;
+  const given = Buffer.from(raw);
+  const expected = Buffer.from(ADMIN_CSRF_TOKEN);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function tokenFromRequest(request, rawBody) {
+  if (rawHeaderCount(request, 'x-csrf-token') > 1) return null;
+  const header = request.headers['x-csrf-token'];
+  const headerToken = Array.isArray(header) ? header[0] : header;
+  if (typeof headerToken === 'string' && headerToken !== '') return headerToken;
+  const contentTypeHeader = oneHeader(request, 'content-type');
+  if (contentTypeHeader.present && contentTypeHeader.value === null) return null;
+  const contentType = contentTypeHeader.value ?? '';
+  if (contentTypeHeader.present && isJsonMediaType(contentType)) {
+    try {
+      const parsed = rawBody === '' ? null : JSON.parse(rawBody);
+      if (parsed !== null && typeof parsed === 'object' && typeof parsed._csrf === 'string') return parsed._csrf;
+    } catch {
+      // Malformed JSON is the route's own business; the token simply is not there.
+    }
+    return null;
+  }
+  if (!contentTypeHeader.present || contentType === '' || contentType.toLowerCase().startsWith('application/x-www-form-urlencoded')) {
+    try {
+      return new URLSearchParams(rawBody).get('_csrf');
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * The uniform guard. Returns null when the request may proceed; otherwise it has already
+ * answered and the caller must return without touching state or the network.
+ */
+async function adminGuard(request, response, path) {
+  const host = oneHeader(request, 'host');
+  if (!host.present || host.value === null || trustedHostOf(host.value) === null) {
+    adminTextReject(response, 403, '仅接受本机受信地址的请求。\n');
+    return false;
+  }
+  const origin = oneHeader(request, 'origin');
+  if (origin.present && (origin.value === null || !originMatchesAdmin(origin.value, host.value))) {
+    adminTextReject(response, 403, '仅接受同源管理页面发出的请求。\n');
+    return false;
+  }
+  const method = String(request.method ?? 'GET').toUpperCase();
+  const writes = method !== 'GET' && method !== 'HEAD';
+  if (!writes) return true;
+  let rawBody;
+  try {
+    rawBody = await readBody(request);
+  } catch {
+    adminTextReject(response, 413, '请求体过大。\n');
+    return false;
+  }
+  if (!csrfTokenMatches(tokenFromRequest(request, rawBody))) {
+    adminTextReject(response, 403, '禁止访问：缺少或无效的会话令牌。\n');
+    return false;
+  }
+  if (JSON_POST_PATHS.has(path) && !requestHasJsonMediaType(request)) {
+    adminTextReject(response, 415, '此接口只接受 application/json。\n');
+    return false;
+  }
+  return true;
+}
+
+/** Put the token into HTML we serve: a meta tag, a fetch wrapper, and a hidden form field. */
+function injectAdminPage(html) {
+  if (typeof html !== 'string' || !html.includes('</head>')) return html;
+  const meta = `<meta name="csrf-token" content="${ADMIN_CSRF_TOKEN}">`;
+  const script =
+    '<script data-gui-admin="1">(function(){var m=document.querySelector(\'meta[name="csrf-token"]\');if(!m)return;var t=m.getAttribute("content");' +
+    'var f=window.fetch;if(typeof f==="function"){window.fetch=function(input,init){try{' +
+    'var raw=(typeof input==="string")?input:((input&&input.url)||"");var u=new URL(raw,location.href);' +
+    'var method=String((init&&init.method)||(input&&input.method)||"GET").toUpperCase();' +
+    'if(u.origin===location.origin&&method!=="GET"&&method!=="HEAD"){var opts=init?Object.assign({},init):{};' +
+    'var h=new Headers(opts.headers||(input&&input.headers)||{});h.set("x-csrf-token",t);opts.headers=h;' +
+    'return f.call(this,input,opts);}}catch(e){}return f.call(this,input,init);};}' +
+    'document.addEventListener("DOMContentLoaded",function(){var fs=document.querySelectorAll(\'form[method="post"],form[method="POST"]\');' +
+    'for(var i=0;i<fs.length;i++){if(fs[i].querySelector(\'input[name="_csrf"]\'))continue;var x=document.createElement("input");' +
+    'x.type="hidden";x.name="_csrf";x.value=t;fs[i].appendChild(x);}});})();</script>';
+  let out = html.replace('</head>', `${meta}\n${script}\n</head>`);
+  out = out.replace(
+    /<form\b[^>]*\bmethod\s*=\s*["']?post["']?[^>]*>/gi,
+    (tag) => `${tag}<input type="hidden" name="_csrf" value="${ADMIN_CSRF_TOKEN}">`,
+  );
+  return out;
+}
+
 function send(response, status, type, body) {
+  const payload = typeof type === 'string' && type.startsWith('text/html') ? injectAdminPage(body) : body;
   response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  response.end(body);
+  response.end(payload);
 }
 
 function redirect(response, location) {
@@ -1348,6 +1625,12 @@ function mergeMainFields(stored, parsed, body) {
     merged.apiKeyEnv = parsed.apiKeyEnv;
     merged.keySource = parsed.keySource;
     merged.keyValue = parsed.keyValue;
+  } else if (!sameSetupTarget(merged.baseUrl ?? null, stored.baseUrl ?? null)) {
+    // A1: the address now names a different target while no key field was submitted — the
+    // stored round's key must not travel to it.
+    merged.apiKeyEnv = null;
+    merged.keySource = null;
+    merged.keyValue = null;
   }
   return merged;
 }
@@ -1762,6 +2045,15 @@ function hasUsableSavedKey() {
   return setupConfig !== null && setupKey !== null && setupConfig.keyFingerprint === keyFingerprintOf(setupKey);
 }
 
+/**
+ * A1: the key saved for setupConfig is only reusable for the very same normalized target.
+ * A different host name, port, scheme or base path is a different target and needs its own key.
+ */
+function savedKeyForTarget(baseUrl) {
+  if (!hasUsableSavedKey()) return null;
+  return sameSetupTarget(setupConfig.baseUrl, baseUrl) ? setupKey : null;
+}
+
 function setupRecords() {
   return listRuns().runs.filter((record) => record.kind === 'verify');
 }
@@ -1779,7 +2071,7 @@ function setupEntryFor() {
           : state.word === 'passed'
             ? '这份配置已通过验证；改 URL、Key 或模型都会回到待验证。'
             : state.word === 'unknown'
-              ? '这份配置的记录缺少检查项：结论按「未知」处理，点进去可以重新验证。'
+              ? '这份配置的记录不足以支持可信结论：按「未知」处理，点进去可以重新验证。'
               : '这份配置的验证没有通过；点进去会带入当前配置重试。';
   return { word: state.word, label: state.label, hint };
 }
@@ -1814,7 +2106,7 @@ function renderSetupPage(extra = {}) {
   const records = setupRecords();
   const state = deriveSetupState(setupConfig, records);
   const hasRecord =
-    setupConfig !== null && records.some((record) => record.configId === setupConfig.configId);
+    setupConfig !== null && records.some((record) => configIdOfRecord(record.configId) === setupConfig.configId);
   const page = renderV5SetupPage({
     css: CSS,
     config: setupConfig,
@@ -1838,18 +2130,38 @@ function renderSetupPage(extra = {}) {
  * configuration starts at 待验证.
  */
 function saveSetupFromBody(body) {
+  const baseUrlInput = textOr(body.get('baseUrl'));
+  const typedKeyInput = textOr(body.get('apiKey'));
+  // A1: an empty key field with a different (but valid) address is a target change, not a
+  // missing-key mistake; the message has to say which of the two it is.
+  const targetChanged =
+    (typedKeyInput ?? '') === '' &&
+    setupConfig !== null &&
+    hasUsableSavedKey() &&
+    baseUrlInput !== null &&
+    normalizeBaseUrlInput(baseUrlInput).ok &&
+    !sameSetupTarget(baseUrlInput, setupConfig.baseUrl);
   const validated = validateSetupInput({
-    baseUrl: textOr(body.get('baseUrl')),
+    baseUrl: baseUrlInput,
     model: textOr(body.get('model')),
-    apiKey: textOr(body.get('apiKey')),
-    hasSavedKey: hasUsableSavedKey(),
+    apiKey: typedKeyInput,
+    // A1: an empty key field keeps the saved key only when the normalized target is the same one.
+    hasSavedKey: savedKeyForTarget(baseUrlInput) !== null,
   });
-  if (!validated.ok) return { ok: false, errors: validated.errors };
-  const key = validated.key ?? setupKey;
+  if (!validated.ok) {
+    if (targetChanged && validated.errors.apiKey !== undefined) {
+      return {
+        ok: false,
+        errors: { ...validated.errors, apiKey: '已保存的 Key 只属于原来的目标地址：换地址要重新填一次 Key 才能继续。' },
+      };
+    }
+    return { ok: false, errors: validated.errors };
+  }
+  const key = validated.key ?? savedKeyForTarget(validated.baseUrl);
   if (key === null) {
     return {
       ok: false,
-      errors: { apiKey: '已保存的 Key 不在内存里了（服务重启过）：重新填一次 Key 才能继续。' },
+      errors: { apiKey: '已保存的 Key 只属于原来的目标地址：换地址要重新填一次 Key 才能继续。' },
     };
   }
   const built = buildSetupConfig({
@@ -1871,6 +2183,19 @@ function saveSetupFromBody(body) {
  * check; verifyCodexConfig then runs its minimal POST /responses.
  */
 function startSetupVerify(config, key) {
+  // A1: the key must be the one this configuration was saved with, and the address must be canonical.
+  const target = config === null ? null : normalizeBaseUrlInput(config.baseUrl);
+  if (
+    config === null ||
+    typeof key !== 'string' ||
+    key === '' ||
+    config.keyFingerprint !== keyFingerprintOf(key) ||
+    target === null ||
+    !target.ok ||
+    target.value !== config.baseUrl
+  ) {
+    return null;
+  }
   const attemptId = `v${randomUUID().replace(/-/g, '').slice(0, 7)}`;
   const record = {
     runId: attemptId,
@@ -2010,11 +2335,12 @@ function setupEvidenceFor(config) {
 function renderVerifyPage(runId) {
   const record = readVerifyRecord(runId);
   if (record === null) return null;
-  const isCurrent = setupConfig !== null && record.configId === setupConfig.configId;
+  const configId = configIdOfRecord(record.configId);
+  const isCurrent = setupConfig !== null && configId !== null && configId === setupConfig.configId;
   return renderVerifyRecordPage({
     css: CSS,
     record,
-    configId: typeof record.configId === 'string' ? record.configId : null,
+    configId,
     configModel: isCurrent ? setupConfig.model : (typeof record.model === 'string' ? record.model : null),
     configKeyMask: isCurrent ? setupConfig.keyMask : (typeof record.keyMask === 'string' ? record.keyMask : null),
     isCurrent,
@@ -2026,6 +2352,7 @@ const server = createServer(async (request, response) => {
   const path = url.pathname;
 
   try {
+    if (!(await adminGuard(request, response, path))) return;
     if (request.method === 'GET' && path === '/') {
       // A prefill in the query string is parsed exactly like a submitted form, so the
       // page is addressable: a reviewer can open the same prechecked state in a browser,
@@ -2319,7 +2646,8 @@ const server = createServer(async (request, response) => {
         );
       }
       const typedKey = textOr(payload?.apiKey);
-      const key = typedKey ?? (hasUsableSavedKey() ? setupKey : null);
+      // A1: never borrow the saved key for a target other than the one it was saved for.
+      const key = typedKey ?? savedKeyForTarget(normalized.value);
       const flags = allowFlagsFor(normalized.value, true);
       const lookup = await lookupModels({
         baseUrl: normalized.value,
@@ -2358,7 +2686,30 @@ const server = createServer(async (request, response) => {
             renderSetupPage({ notice: '这份配置的 Key 不在内存里了（服务重启过）：重新填写 Key 后再验证。' }).page,
           );
         }
-        startSetupVerify(setupConfig, setupKey);
+        // A1: `useSaved` must not be mixed with fields that name a different target or key.
+        const conflicting = ['baseUrl', 'model', 'apiKey'].some((field) => {
+          const value = textOr(body.get(field));
+          if (value === null) return false;
+          if (field === 'apiKey') return keyFingerprintOf(value) !== setupConfig.keyFingerprint;
+          if (field === 'model') return value !== setupConfig.model;
+          return !sameSetupTarget(setupConfig.baseUrl, value);
+        });
+        if (conflicting) {
+          return send(
+            response,
+            409,
+            'text/html; charset=utf-8',
+            renderSetupPage({ notice: '这次重试带了与已保存配置不同的地址、模型或 Key：要么只点重试，要么完整填写新配置。' }).page,
+          );
+        }
+        if (startSetupVerify(setupConfig, setupKey) === null) {
+          return send(
+            response,
+            400,
+            'text/html; charset=utf-8',
+            renderSetupPage({ notice: '已保存的 Key 与配置不匹配，不能用于这次验证：请重新填写 Key。' }).page,
+          );
+        }
         return redirect(response, '/setup');
       }
       const saved = saveSetupFromBody(body);
@@ -2369,11 +2720,20 @@ const server = createServer(async (request, response) => {
           'text/html; charset=utf-8',
           renderSetupPage({
             errors: saved.errors,
-            values: { baseUrl: textOr(body.get('baseUrl')) ?? '', model: textOr(body.get('model')) ?? '' },
+            // The address is echoed back so the operator can correct it, but never with the part
+            // that was just refused for being sensitive.
+            values: { baseUrl: safeDisplayBaseUrl(textOr(body.get('baseUrl')) ?? ''), model: textOr(body.get('model')) ?? '' },
           }).page,
         );
       }
-      if (wantsVerify) startSetupVerify(saved.config, saved.key);
+      if (wantsVerify && startSetupVerify(saved.config, saved.key) === null) {
+        return send(
+          response,
+          400,
+          'text/html; charset=utf-8',
+          renderSetupPage({ notice: '配置与 Key 不匹配，不能开始验证：请重新检查后再试。' }).page,
+        );
+      }
       return redirect(response, '/setup');
     }
 
@@ -2798,6 +3158,7 @@ let moveExplained = false;
 function started(movedFrom) {
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : requestedPort;
+  activePort = port;
   if (!announced) {
     announced = true;
     process.stdout.write(`GUI_PORT=${port}\n`);

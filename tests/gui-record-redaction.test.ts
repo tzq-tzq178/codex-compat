@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm } from './support/gui-admin.js';
 
 import { Redactor, readableHost } from '../src/security/redact.js';
 import { buildD03View } from '../src/gui/d03-view.js';
@@ -49,7 +50,7 @@ async function post(path: string, form: Record<string, string>): Promise<Respons
   return fetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(form).toString(),
+    body: await adminForm(base, form),
     redirect: 'manual',
   });
 }

@@ -1,7 +1,7 @@
 import { AssertionCollector } from './validators/assert.js';
 import { ALL_CHECK_IDS, checkDefinition, transportFailureId, type CheckId } from './validators/registry.js';
 import { analyzeStream, classifyTerminal, extractMessageText, extractOutputText, type StreamFacts, type ToolCallAccumulator } from './validators/state.js';
-import { KNOWN_ITEM_TYPES, parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope } from './validators/schemas.js';
+import { KNOWN_ITEM_TYPES, parseErrorEnvelope, parseFunctionCallItem, parseMessageItem, parseResponseEnvelope, ValidationScope } from './validators/schemas.js';
 import { SCENARIOS, type ScenarioId } from './constants.js';
 import type { ExecutionFailureKind, HttpCapture, ScenarioModeResult, ScenarioResult, SseParseIssue } from './types.js';
 import { Runner, RunnerError } from './runner.js';
@@ -514,7 +514,9 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
     return;
   }
 
-  const envelope = parseResponseEnvelope(capture.jsonBody);
+  const root = capture.jsonBody;
+  const scope = new ValidationScope(root);
+  const envelope = parseResponseEnvelope(root, scope);
   if (!envelope.ok) {
     collector.fail('A-JSON-ENVELOPE', 'the body is not a Responses envelope', `${envelope.error}; ${summariseBody(capture)}`);
     for (const id of ['A-OUTPUT-ITEM-TYPE', 'A-TEXT-CONTENT-TYPE', 'A-EMPTY-OUTPUT', 'A-USAGE-PRESENT', 'A-USAGE-OBJECT-SHAPE', 'A-ITEM-ID-STABLE', 'A-REFUSAL-OUTPUT'] as const) {
@@ -553,24 +555,32 @@ function collectA(collector: AssertionCollector, trace: FixtureScenario, capture
     const known = type !== null && KNOWN_ITEM_TYPES.has(type);
     collector.expect('A-OUTPUT-ITEM-TYPE', known, `output[0].type="${String(type)}"`, `output[0].type="${String(type)}" is not a recognised Responses item type`, `items=${output.length}`);
 
-    const refusals = output
-      .map((item) => parseMessageItem(item))
-      .filter((result) => result.ok)
-      .flatMap((result) => (result.ok ? result.value.content : []))
-      .filter((part) => part.type === 'refusal');
-    if (refusals.length > 0) collector.warn('A-REFUSAL-OUTPUT', `${refusals.length} refusal content part(s) surfaced`, 'a refusal is a valid answer and is reported as such');
+    let refusalCount = 0;
+    let textContent: Array<{ type: string; text?: string }> | null = null;
+    let hasFunctionCall = false;
+    for (const item of output) {
+      const declaredType = (item as Record<string, unknown> | undefined)?.type;
+      if (declaredType === 'message') {
+        const parsed = parseMessageItem(item, scope);
+        if (!parsed.ok) continue;
+        for (const part of parsed.value.content) {
+          if (part.type === 'refusal') refusalCount += 1;
+        }
+        if (textContent === null && parsed.value.content.some((part) => part.type === 'output_text')) {
+          textContent = parsed.value.content;
+        }
+      } else if (declaredType === 'function_call') {
+        if (parseFunctionCallItem(item, scope).ok) hasFunctionCall = true;
+      }
+    }
+    if (refusalCount > 0) collector.warn('A-REFUSAL-OUTPUT', `${refusalCount} refusal content part(s) surfaced`, 'a refusal is a valid answer and is reported as such');
     else collector.skip('A-REFUSAL-OUTPUT', `no refusal content in ${label}`);
 
-    const textPart = output
-      .map((item) => parseMessageItem(item))
-      .find((result) => result.ok && result.value.content.some((part) => part.type === 'output_text'));
-    const functionCall = output.map((item) => parseFunctionCallItem(item)).find((result) => result.ok);
-    if (textPart && textPart.ok) {
-      const parts = textPart.value.content;
-      const firstText = parts.find((part) => part.type === 'output_text');
+    if (textContent !== null) {
+      const firstText = textContent.find((part) => part.type === 'output_text');
       if (firstText && typeof firstText.text === 'string') collector.pass('A-TEXT-CONTENT-TYPE', 'content[0].type="output_text" with a string text');
       else collector.fail('A-TEXT-CONTENT-TYPE', 'a message item exists but its output_text part carries no string', summariseBody(capture));
-    } else if (functionCall && functionCall.ok) {
+    } else if (hasFunctionCall) {
       // A function_call is a valid Responses item, but scenario a asks for text:
       // for this request the message-content contract was not met, and a
       // critical check that observed that must not file itself as a warning.

@@ -165,10 +165,14 @@ async function main() {
     check(!/D0[0-9]（|（D0[0-9]）|verdict\.level/.test(first.body), 'no internal page code in the first screen');
 
     const demoId = `clean-demo-${Date.now()}`;
+    // The admin session token is printed into the page; a browser form carries it as _csrf.
+    const csrfMatch = /<meta name="csrf-token" content="([^"]+)">/.exec(first.body);
+    const csrfToken = csrfMatch === null ? '' : csrfMatch[1];
+    check(csrfToken !== '', 'the first page carries the admin session token');
     const posted = await fetchText(`${url}run`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-csrf-token': csrfToken },
       body: new URLSearchParams({ runId: demoId, mode: 'mock', mockScenario: 'pass', demoRun: '1' }).toString(),
     });
     check(posted.status === 303 || posted.status === 302, 'the DEMO form starts a run', `${posted.status} -> ${posted.location ?? ''}`);

@@ -468,6 +468,15 @@ async function snapshot(session, name, url, viewport, expand = null) {
   };
 }
 
+/** The admin session token is printed into the page this probe drives; read it the way a browser does. */
+async function adminToken(base) {
+  const page = await fetch(`${base}/`);
+  const html = await page.text();
+  const match = /<meta name="csrf-token" content="([^"]+)">/.exec(html);
+  if (match === null) throw new Error('the served page did not carry a csrf token');
+  return match[1];
+}
+
 /** Start an offline mock run through the shipped server's own POST /run and wait for its report. */
 async function startMockRun(base, runId, scenario) {
   const body = new URLSearchParams({
@@ -480,7 +489,8 @@ async function startMockRun(base, runId, scenario) {
     idleTimeoutMs: '20000',
     minLevel: 'NOT-READY',
   });
-  const response = await fetch(`${base}/run`, { method: 'POST', body, redirect: 'manual' });
+  const token = await adminToken(base);
+  const response = await fetch(`${base}/run`, { method: 'POST', body, redirect: 'manual', headers: { 'x-csrf-token': token } });
   if (response.status !== 303 && response.status !== 302) {
     throw new Error(`starting mock run ${runId} (${scenario}) returned HTTP ${String(response.status)}: ${(await response.text()).slice(0, 200)}`);
   }

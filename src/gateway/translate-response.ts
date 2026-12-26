@@ -39,7 +39,7 @@ export type AnthropicStopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'refu
 
 export function stopReasonOf(status: unknown, incompleteReason: unknown, hasToolUse: boolean): AnthropicStopReason {
   if (status === 'incomplete') {
-    if (incompleteReason === 'max_output_tokens') return 'max_tokens';
+    if (incompleteReason === 'max_output_tokens' || incompleteReason === 'max_tokens') return 'max_tokens';
     if (incompleteReason === 'content_filter') return 'refusal';
     return 'end_turn';
   }
@@ -68,28 +68,40 @@ export function messageIdFor(upstreamId: unknown): string {
  * Content blocks of a Responses response object, in order. Shared with the
  * streaming translator so both surfaces agree on what counts as tool_use.
  */
+function textBlocksOf(parts: unknown, content: JsonObject[]): void {
+  if (typeof parts === 'string') {
+    content.push({ type: 'text', text: parts });
+    return;
+  }
+  if (!Array.isArray(parts)) return;
+  for (const part of parts) {
+    if (!isRecord(part)) continue;
+    const partType = part['type'];
+    if (partType === 'output_text' || partType === 'text' || partType === 'input_text') {
+      content.push({ type: 'text', text: typeof part['text'] === 'string' ? part['text'] : '' });
+    } else if (partType === 'refusal') {
+      content.push({ type: 'text', text: typeof part['refusal'] === 'string' ? part['refusal'] : '' });
+    }
+  }
+}
+
 export function contentBlocksOf(payload: JsonObject): { content: JsonObject[]; hasToolUse: boolean } {
   const output = Array.isArray(payload['output']) ? payload['output'] : [];
   const content: JsonObject[] = [];
   let hasToolUse = false;
+  // An incomplete response must not turn a truncated tool call into an
+  // executable tool_use block; the partial text stays, the tool evidence goes.
+  const partial = payload['status'] === 'incomplete';
 
   for (const rawItem of output) {
     if (!isRecord(rawItem)) continue;
     const itemType = rawItem['type'];
     if (itemType === 'message') {
-      const parts = Array.isArray(rawItem['content']) ? rawItem['content'] : [];
-      for (const part of parts) {
-        if (!isRecord(part)) continue;
-        const partType = part['type'];
-        if (partType === 'output_text' || partType === 'text') {
-          content.push({ type: 'text', text: typeof part['text'] === 'string' ? part['text'] : '' });
-        } else if (partType === 'refusal') {
-          content.push({ type: 'text', text: typeof part['refusal'] === 'string' ? part['refusal'] : '' });
-        }
-      }
+      textBlocksOf(rawItem['content'], content);
       continue;
     }
     if (itemType === 'function_call') {
+      if (partial) continue;
       const callId = typeof rawItem['call_id'] === 'string' && rawItem['call_id'].length > 0 ? rawItem['call_id'] : rawItem['id'];
       const name = typeof rawItem['name'] === 'string' ? rawItem['name'] : '';
       content.push({
@@ -100,6 +112,13 @@ export function contentBlocksOf(payload: JsonObject): { content: JsonObject[]; h
       });
       hasToolUse = true;
     }
+  }
+
+  // Simplified Responses shapes put the text at the top level. Without this
+  // branch a legal `output_text` payload came back as a 200 with no content.
+  const simplified = payload['output_text'];
+  if (typeof simplified === 'string' && simplified.length > 0 && !content.some((block) => block['type'] === 'text')) {
+    content.push({ type: 'text', text: simplified });
   }
   return { content, hasToolUse };
 }

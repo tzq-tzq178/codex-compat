@@ -2,6 +2,7 @@ import { SseParser } from '../sse.js';
 import { anthropicError, messageIdFor } from './translate-response.js';
 import { chatCompletionIdFor } from './translate-chat.js';
 import { sseEvent } from './translate-stream.js';
+import { argumentsAreJsonObject, responsesStreamTerminalProblem, selectChatChoice } from './response-fact.js';
 import type { SseFrame } from '../types.js';
 import type { JsonObject } from './types.js';
 
@@ -52,21 +53,71 @@ function errorMessageFrom(payload: JsonObject, fallback: string): string {
   return direct !== undefined && direct.length > 0 ? direct : fallback;
 }
 
-function pickChoice(payload: JsonObject): JsonObject | undefined {
-  const choices = payload['choices'];
-  if (!Array.isArray(choices)) return undefined;
-  let first: JsonObject | undefined;
-  for (const raw of choices) {
-    if (!isRecord(raw)) continue;
-    if (raw['index'] === 0) return raw;
-    if (first === undefined) first = raw;
-  }
-  return first;
-}
-
 function finishReasonOf(choice: JsonObject): string | null {
   const raw = choice['finish_reason'];
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+const CHAT_FINISH_REASONS = new Set(['stop', 'length', 'tool_calls', 'content_filter', 'function_call']);
+
+/**
+ * F-081-02: a chunk's choices must be readable as stream chunks. A non-object
+ * element, a non-object delta or an unvouched finish_reason is malformed, not
+ * something to skip silently.
+ */
+function chatChunkProblem(payload: JsonObject): string | null {
+  const choices = payload['choices'];
+  if (choices === undefined) return null;
+  if (!Array.isArray(choices)) return 'upstream returned a malformed choice';
+  const seen = new Set<string>();
+  for (const raw of choices) {
+    if (!isRecord(raw)) return 'upstream returned a malformed choice';
+    const index = raw['index'];
+    if (index !== undefined && index !== null) {
+      if (typeof index !== 'number' && typeof index !== 'string') {
+        return 'upstream returned a malformed choice index';
+      }
+      const key = `${typeof index}:${String(index)}`;
+      if (seen.has(key)) return 'upstream returned duplicate choice indexes';
+      seen.add(key);
+    }
+    const delta = raw['delta'];
+    if (delta !== undefined && !isRecord(delta)) return 'upstream returned a malformed choice';
+    const finish = raw['finish_reason'];
+    if (finish !== undefined && finish !== null && typeof finish !== 'string') {
+      return 'upstream returned a malformed finish_reason';
+    }
+    if (typeof finish === 'string' && finish.length > 0 && !CHAT_FINISH_REASONS.has(finish)) {
+      return `upstream returned unknown finish_reason "${finish}"`;
+    }
+    if (isRecord(delta)) {
+      if (delta['function_call'] !== undefined && delta['function_call'] !== null) {
+        return 'upstream streamed a legacy function_call, which is not supported';
+      }
+      const toolCalls = delta['tool_calls'];
+      if (toolCalls !== undefined && toolCalls !== null) {
+        if (!Array.isArray(toolCalls)) return 'upstream returned malformed tool_calls';
+        for (const call of toolCalls) {
+          if (!isRecord(call)) return 'upstream returned a malformed tool call';
+          const callIndex = call['index'];
+          if (callIndex !== undefined && callIndex !== null && typeof callIndex !== 'number') {
+            return 'upstream returned a malformed tool call index';
+          }
+          const fn = call['function'];
+          if (fn !== undefined && fn !== null) {
+            if (!isRecord(fn)) return 'upstream returned a malformed tool call';
+            for (const field of ['name', 'arguments'] as const) {
+              const value = fn[field];
+              if (value !== undefined && value !== null && typeof value !== 'string') {
+                return 'upstream returned a malformed tool call';
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function parseChunk(data: string): { payload: JsonObject } | { error: string } {
@@ -301,6 +352,8 @@ export class AnthropicFromChatStreamTranslator {
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
+    const problem = chatChunkProblem(payload);
+    if (problem !== null) return this.fail(problem);
 
     const id = stringValue(payload['id']);
     if (id !== undefined && id.length > 0 && !this.started && !this.messageIdLocked) {
@@ -313,8 +366,8 @@ export class AnthropicFromChatStreamTranslator {
       if (usage.cachedTokens !== undefined) this.cachedInputTokens = usage.cachedTokens;
     }
 
-    const choice = pickChoice(payload);
-    if (choice === undefined) return '';
+    const choice = selectChatChoice(payload);
+    if (choice === null) return '';
     let out = this.emitStart();
     const delta = isRecord(choice['delta']) ? choice['delta'] : {};
 
@@ -333,12 +386,13 @@ export class AnthropicFromChatStreamTranslator {
 
     const finishReason = finishReasonOf(choice);
     if (finishReason !== null) this.finishReason = finishReason;
+    const partialFinish = finishReason === 'length' || finishReason === 'content_filter';
     // The announcement is bound to the name-complete signal: a frame that
     // carries no name fragment (or the finish). A frame that still carries
     // name fragments keeps every tool block buffered, so a same-frame
     // interleaving of name prefix / arguments / rest of name cannot announce a
-    // truncated name.
-    if (!nameFragmentSeen) out += this.flushToolBlocks();
+    // truncated name. A partial finish never announces a fresh tool block.
+    if (!nameFragmentSeen && !partialFinish) out += this.flushToolBlocks();
     return out;
   }
 
@@ -429,26 +483,33 @@ export class AnthropicFromChatStreamTranslator {
    * and at finish; this is what keeps content_block_start bound to the complete
    * name while preserving the upstream fragment interleaving.
    */
-  private flushToolBlocks(): string {
+  private flushToolBlocks(allowStart = true): string {
     let out = '';
-    for (const block of this.toolBlocks.values()) {
-      const hasContent = block.name.length > 0 || block.arguments.length > 0;
-      if (block.index < 0 && !hasContent) continue;
-      out += this.startToolBlock(block);
+    if (allowStart) {
+      for (const block of this.toolBlocks.values()) {
+        if (block.index < 0 && block.name.trim().length === 0) continue;
+        out += this.startToolBlock(block);
+      }
     }
+    const remaining: { block: AnthropicToolBlock; fragment: string }[] = [];
     for (const entry of this.pendingToolArguments) {
+      if (entry.block.index < 0) {
+        remaining.push(entry);
+        continue;
+      }
       out += sseEvent('content_block_delta', {
         type: 'content_block_delta',
         index: entry.block.index,
         delta: { type: 'input_json_delta', partial_json: entry.fragment },
       });
     }
-    this.pendingToolArguments = [];
+    this.pendingToolArguments = remaining;
     return out;
   }
 
   private startToolBlock(block: AnthropicToolBlock): string {
     if (block.index >= 0) return '';
+    if (block.name.trim().length === 0) return '';
     // Content blocks must stream sequentially; close an open text block first.
     let out = this.closeTextBlock();
     block.index = this.nextBlockIndex++;
@@ -460,22 +521,44 @@ export class AnthropicFromChatStreamTranslator {
     return out;
   }
 
+  /** Tool calls streamed so far must be callable before a normal ending. */
+  private toolEvidenceProblem(): string | null {
+    for (const block of this.toolBlocks.values()) {
+      if (block.name.trim().length === 0) return 'upstream streamed a function call without a name';
+      if (block.callId.trim().length === 0) return 'upstream streamed a function call without an id';
+      if (!argumentsAreJsonObject(block.arguments)) {
+        return 'upstream streamed function call arguments that are not a JSON object';
+      }
+    }
+    return null;
+  }
+
   private finish(): string {
     if (this.finished || this.failed) return '';
+    const finishReason = this.finishReason;
+    if (finishReason === 'function_call') {
+      return this.fail('upstream finished with legacy function_call, which is not supported');
+    }
+    const partial = finishReason === 'length' || finishReason === 'content_filter';
+    if (!partial && finishReason === 'tool_calls' && this.toolBlocks.size === 0) {
+      return this.fail('upstream finished with tool_calls but sent no tool calls');
+    }
+    if (!partial) {
+      const problem = this.toolEvidenceProblem();
+      if (problem !== null) return this.fail(problem);
+    }
     let out = this.emitStart();
-    out += this.flushToolBlocks();
+    out += this.flushToolBlocks(!partial);
     out += this.closeTextBlock();
     for (const block of this.toolBlocks.values()) {
-      out += this.startToolBlock(block);
-      if (!block.open) continue;
+      if (block.index < 0 || !block.open) continue;
       block.open = false;
       out += sseEvent('content_block_stop', { type: 'content_block_stop', index: block.index });
     }
-    const finishReason = this.finishReason;
     let stopReason: string;
-    if (finishReason === 'tool_calls' || finishReason === 'function_call') stopReason = 'tool_use';
-    else if (finishReason === 'length') stopReason = 'max_tokens';
-    else if (finishReason === 'content_filter') stopReason = 'refusal';
+    if (partial) {
+      stopReason = finishReason === 'length' ? 'max_tokens' : 'refusal';
+    } else if (finishReason === 'tool_calls') stopReason = 'tool_use';
     else stopReason = 'end_turn';
     const usage: JsonObject = { input_tokens: this.inputTokens, output_tokens: this.outputTokens };
     if (this.cachedInputTokens !== undefined && this.cachedInputTokens > 0) {
@@ -591,6 +674,8 @@ export class ResponsesFromChatStreamTranslator {
     const parsed = parseChunk(data);
     if ('error' in parsed) return this.fail(parsed.error);
     const payload = parsed.payload;
+    const problem = chatChunkProblem(payload);
+    if (problem !== null) return this.fail(problem);
 
     const id = stringValue(payload['id']);
     if (id !== undefined && id.length > 0 && this.responseId === undefined) this.responseId = messageIdFor(id);
@@ -607,8 +692,8 @@ export class ResponsesFromChatStreamTranslator {
       this.usage = mapped;
     }
 
-    const choice = pickChoice(payload);
-    if (choice === undefined) return '';
+    const choice = selectChatChoice(payload);
+    if (choice === null) return '';
     let out = this.ensureStarted();
     const delta = isRecord(choice['delta']) ? choice['delta'] : {};
 
@@ -627,9 +712,11 @@ export class ResponsesFromChatStreamTranslator {
 
     const finishReason = finishReasonOf(choice);
     if (finishReason !== null) this.finishReason = finishReason;
+    const partialFinish = finishReason === 'length' || finishReason === 'content_filter';
     // Same name-complete signal as the Messages surface: announce buffered
     // function_call items only on a frame with no name fragment, or at finish.
-    if (!nameFragmentSeen) out += this.flushToolItems();
+    // A partial finish never announces a fresh tool item.
+    if (!nameFragmentSeen) out += this.flushToolItems(!partialFinish);
     return out;
   }
 
@@ -727,14 +814,20 @@ export class ResponsesFromChatStreamTranslator {
    * replay its argument fragments, in chronological arrival order across all
    * calls, right after the output_item.added events.
    */
-  private flushToolItems(): string {
+  private flushToolItems(allowStart = true): string {
     let out = '';
-    for (const item of this.toolItems.values()) {
-      const hasContent = item.name.length > 0 || item.args.length > 0;
-      if (!item.started && !hasContent) continue;
-      out += this.startToolItem(item);
+    if (allowStart) {
+      for (const item of this.toolItems.values()) {
+        if (!item.started && item.name.trim().length === 0) continue;
+        out += this.startToolItem(item);
+      }
     }
+    const remaining: { item: ResponsesToolItem; fragment: string }[] = [];
     for (const entry of this.pendingToolArgs) {
+      if (!entry.item.started) {
+        remaining.push(entry);
+        continue;
+      }
       out += sseEvent('response.function_call_arguments.delta', {
         type: 'response.function_call_arguments.delta',
         item_id: entry.item.id,
@@ -742,12 +835,13 @@ export class ResponsesFromChatStreamTranslator {
         delta: entry.fragment,
       });
     }
-    this.pendingToolArgs = [];
+    this.pendingToolArgs = remaining;
     return out;
   }
 
   private startToolItem(item: ResponsesToolItem): string {
     if (item.started) return '';
+    if (item.name.trim().length === 0) return '';
     item.started = true;
     item.outputIndex = this.nextOutputIndex++;
     return sseEvent('response.output_item.added', {
@@ -764,10 +858,34 @@ export class ResponsesFromChatStreamTranslator {
     });
   }
 
+  /** Tool calls streamed so far must be callable before a normal ending. */
+  private toolEvidenceProblem(): string | null {
+    for (const item of this.toolItems.values()) {
+      if (item.name.trim().length === 0) return 'upstream streamed a function call without a name';
+      if (item.callId.trim().length === 0) return 'upstream streamed a function call without an id';
+      if (!argumentsAreJsonObject(item.args)) {
+        return 'upstream streamed function call arguments that are not a JSON object';
+      }
+    }
+    return null;
+  }
+
   private finish(): string {
     if (this.finished || this.failed) return '';
+    const finishReason = this.finishReason;
+    if (finishReason === 'function_call') {
+      return this.fail('upstream finished with legacy function_call, which is not supported');
+    }
+    const partial = finishReason === 'length' || finishReason === 'content_filter';
+    if (!partial && finishReason === 'tool_calls' && this.toolItems.size === 0) {
+      return this.fail('upstream finished with tool_calls but sent no tool calls');
+    }
+    if (!partial) {
+      const problem = this.toolEvidenceProblem();
+      if (problem !== null) return this.fail(problem);
+    }
     let out = this.ensureStarted();
-    out += this.flushToolItems();
+    out += this.flushToolItems(!partial);
     const finals: { outputIndex: number; item: JsonObject }[] = [];
 
     const message = this.messageItem;
@@ -789,7 +907,7 @@ export class ResponsesFromChatStreamTranslator {
       const doneItem: JsonObject = {
         id: message.id,
         type: 'message',
-        status: 'completed',
+        status: partial ? 'incomplete' : 'completed',
         role: 'assistant',
         content: [{ type: 'output_text', text: message.text, annotations: [] }],
       };
@@ -802,7 +920,7 @@ export class ResponsesFromChatStreamTranslator {
     }
 
     for (const tool of this.toolItems.values()) {
-      out += this.startToolItem(tool);
+      if (tool.outputIndex < 0) continue;
       out += sseEvent('response.function_call_arguments.done', {
         type: 'response.function_call_arguments.done',
         item_id: tool.id,
@@ -812,7 +930,7 @@ export class ResponsesFromChatStreamTranslator {
       const doneItem: JsonObject = {
         id: tool.id,
         type: 'function_call',
-        status: 'completed',
+        status: partial ? 'incomplete' : 'completed',
         call_id: tool.callId,
         name: tool.name,
         arguments: tool.args,
@@ -826,7 +944,6 @@ export class ResponsesFromChatStreamTranslator {
     }
 
     finals.sort((a, b) => a.outputIndex - b.outputIndex);
-    const finishReason = this.finishReason;
     let status = 'completed';
     let incompleteDetails: JsonObject | undefined;
     if (finishReason === 'length') {
@@ -1171,9 +1288,17 @@ export class ChatFromResponsesStreamTranslator {
 
     if (type === 'response.completed' || type === 'response.incomplete') {
       const response = payload['response'];
-      if (isRecord(response)) {
-        out += this.finish(String(response['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), response);
+      if (!isRecord(response)) return this.fail('upstream returned a malformed terminal response');
+      const problem = responsesStreamTerminalProblem(type, response);
+      if (problem !== null) return this.fail(problem);
+      if (type === 'response.completed') {
+        const toolProblem = this.toolEvidenceProblem();
+        if (toolProblem !== null) return this.fail(toolProblem);
       }
+      out += this.finish(
+        String(response['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')),
+        response,
+      );
       return out;
     }
 
@@ -1190,6 +1315,18 @@ export class ChatFromResponsesStreamTranslator {
     }
 
     return out;
+  }
+
+  /** Tool calls streamed so far must be callable before a normal ending. */
+  private toolEvidenceProblem(): string | null {
+    for (const state of this.toolByItem.values()) {
+      if (state.name.trim().length === 0) return 'upstream streamed a function call without a name';
+      if (state.callId.trim().length === 0) return 'upstream streamed a function call without an id';
+      if (!argumentsAreJsonObject(state.arguments)) {
+        return 'upstream streamed function call arguments that are not a JSON object';
+      }
+    }
+    return null;
   }
 
   private finish(status: string, response: JsonObject): string {

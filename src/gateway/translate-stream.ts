@@ -1,5 +1,6 @@
 import { SseParser } from '../sse.js';
 import { anthropicError, anthropicUsage, messageIdFor, stopReasonOf } from './translate-response.js';
+import { argumentsAreJsonObject, responsesStreamTerminalProblem } from './response-fact.js';
 import type { JsonObject } from './types.js';
 
 /**
@@ -46,6 +47,10 @@ export class AnthropicStreamTranslator {
   private readonly blocks: BlockState[] = [];
   private readonly textBlocks = new Map<string, BlockState>();
   private readonly toolBlocks = new Map<string, BlockState>();
+  /** Tool calls whose name/arguments have not yet been confirmed. */
+  private readonly pendingToolMeta = new Map<string, { callId: string; name: string }>();
+  private readonly pendingToolArgs = new Map<string, string>();
+  private readonly itemIdByOutput = new Map<number, string>();
   private readonly itemOrder: string[] = [];
   private started = false;
   private messageId: string;
@@ -251,6 +256,7 @@ export class AnthropicStreamTranslator {
       if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
         const it = item as JsonObject;
         const itemId = typeof it['id'] === 'string' && it['id'].length > 0 ? it['id'] : `item_${this.itemOrder.length}`;
+        if (typeof payload['output_index'] === 'number') this.itemIdByOutput.set(payload['output_index'], itemId);
         if (!this.itemOrder.includes(itemId)) this.itemOrder.push(itemId);
         if (it['type'] === 'function_call') {
           const callId =
@@ -260,10 +266,22 @@ export class AnthropicStreamTranslator {
                 ? it['id']
                 : `toolu_${this.nextIndex}`;
           const name = typeof it['name'] === 'string' ? it['name'] : '';
-          const block = this.openToolBlock(itemId, callId, name);
-          out += this.blockStartEvent(block);
-          if (typeof it['arguments'] === 'string' && it['arguments'].length > 0) {
-            out += this.argumentsDelta(block, it['arguments']);
+          if (!this.toolBlocks.has(itemId)) {
+            if (name.trim().length === 0) {
+              // X7: never open a tool_use block with an empty name. Some
+              // upstreams state the name only on the done item; hold the call
+              // (and its argument fragments) until it is known.
+              this.pendingToolMeta.set(itemId, { callId, name });
+              if (typeof it['arguments'] === 'string' && it['arguments'].length > 0) {
+                this.pendingToolArgs.set(itemId, it['arguments']);
+              }
+            } else {
+              const block = this.openToolBlock(itemId, callId, name);
+              out += this.blockStartEvent(block);
+              if (typeof it['arguments'] === 'string' && it['arguments'].length > 0) {
+                out += this.argumentsDelta(block, it['arguments']);
+              }
+            }
           }
         }
       }
@@ -345,19 +363,33 @@ export class AnthropicStreamTranslator {
 
     if (type === 'response.function_call_arguments.delta') {
       out += this.emitStart();
-      const itemId = typeof payload['item_id'] === 'string' ? payload['item_id'] : `call_${payload['output_index'] ?? 0}`;
+      const outputIndex = typeof payload['output_index'] === 'number' ? payload['output_index'] : 0;
+      const itemId =
+        typeof payload['item_id'] === 'string'
+          ? payload['item_id']
+          : this.itemIdByOutput.get(outputIndex) ?? `call_${outputIndex}`;
       const delta = typeof payload['delta'] === 'string' ? payload['delta'] : '';
       const block = this.toolBlocks.get(itemId);
       if (block !== undefined && block.open && delta.length > 0) out += this.argumentsDelta(block, delta);
+      else if (block === undefined && delta.length > 0) {
+        this.pendingToolArgs.set(itemId, (this.pendingToolArgs.get(itemId) ?? '') + delta);
+      }
       return out;
     }
 
     if (type === 'response.function_call_arguments.done') {
-      const itemId = typeof payload['item_id'] === 'string' ? payload['item_id'] : `call_${payload['output_index'] ?? 0}`;
+      const outputIndex = typeof payload['output_index'] === 'number' ? payload['output_index'] : 0;
+      const itemId =
+        typeof payload['item_id'] === 'string'
+          ? payload['item_id']
+          : this.itemIdByOutput.get(outputIndex) ?? `call_${outputIndex}`;
       const block = this.toolBlocks.get(itemId);
       const full = typeof payload['arguments'] === 'string' ? payload['arguments'] : '';
       if (block !== undefined && block.open && full.length > block.arguments.length && full.startsWith(block.arguments)) {
         out += this.argumentsDelta(block, full.slice(block.arguments.length));
+      } else if (block === undefined && full.length > 0) {
+        const pending = this.pendingToolArgs.get(itemId) ?? '';
+        if (full.startsWith(pending)) this.pendingToolArgs.set(itemId, full);
       }
       return out;
     }
@@ -366,21 +398,55 @@ export class AnthropicStreamTranslator {
       const item = payload['item'];
       if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
         const it = item as JsonObject;
-        const itemId = typeof it['id'] === 'string' && it['id'].length > 0 ? it['id'] : `item_${payload['output_index'] ?? 0}`;
+        const outputIndex = typeof payload['output_index'] === 'number' ? payload['output_index'] : 0;
+        const itemId =
+          typeof it['id'] === 'string' && it['id'].length > 0
+            ? it['id']
+            : this.itemIdByOutput.get(outputIndex) ?? `item_${outputIndex}`;
         if (it['type'] === 'function_call') {
+          const pending = this.pendingToolMeta.get(itemId);
           let block = this.toolBlocks.get(itemId);
-          if (block === undefined) {
-            const callId = typeof it['call_id'] === 'string' && it['call_id'].length > 0 ? it['call_id'] : itemId;
-            block = this.openToolBlock(itemId, callId, typeof it['name'] === 'string' ? it['name'] : '');
-            out += this.emitStart() + this.blockStartEvent(block);
-          }
+          const name =
+            typeof it['name'] === 'string' && it['name'].trim().length > 0
+              ? it['name']
+              : block?.toolName ?? pending?.name ?? '';
+          const callId =
+            typeof it['call_id'] === 'string' && it['call_id'].length > 0
+              ? it['call_id']
+              : block?.toolCallId ?? pending?.callId ?? itemId;
           const full = typeof it['arguments'] === 'string' ? it['arguments'] : '';
+          const buffered = block !== undefined ? block.arguments : this.pendingToolArgs.get(itemId) ?? '';
+          const argsText = full.length > 0 ? full : buffered;
+          const itemStatus = typeof it['status'] === 'string' ? it['status'] : 'completed';
+          // X7: the done item is the last point where a call becomes
+          // callable. Without a name or JSON-object arguments (or an id) it is
+          // never emitted as a tool_use block.
+          if (itemStatus !== 'incomplete') {
+            if (name.trim().length === 0) return this.fail('upstream returned a function_call without a name');
+            if (callId.length === 0) return this.fail('upstream returned a function_call without an id');
+            if (!argumentsAreJsonObject(argsText)) {
+              return this.fail('upstream returned function_call arguments that are not a JSON object');
+            }
+          }
+          if (block === undefined) {
+            block = this.openToolBlock(itemId, callId, name);
+            out += this.emitStart() + this.blockStartEvent(block);
+            const held = this.pendingToolArgs.get(itemId) ?? '';
+            if (held.length > 0) out += this.argumentsDelta(block, held);
+          }
           if (block.open && full.length > block.arguments.length && full.startsWith(block.arguments)) {
             out += this.argumentsDelta(block, full.slice(block.arguments.length));
           }
           out += this.closeBlock(block);
+          this.pendingToolMeta.delete(itemId);
+          this.pendingToolArgs.delete(itemId);
         } else if (it['type'] === 'message') {
-          const parts = Array.isArray(it['content']) ? it['content'] : [];
+          const content = it['content'];
+          const parts = Array.isArray(content)
+            ? content
+            : typeof content === 'string'
+              ? [{ type: 'output_text', text: content }]
+              : [];
           const textParts = parts.filter(
             (p): p is JsonObject =>
               p !== null &&
@@ -419,11 +485,18 @@ export class AnthropicStreamTranslator {
 
     if (type === 'response.completed' || type === 'response.incomplete') {
       const response = payload['response'];
-      if (response !== null && typeof response === 'object' && !Array.isArray(response)) {
-        const r = response as JsonObject;
-        this.noteUsage(r['usage']);
-        out += this.finish(String(r['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), r);
+      if (response === null || typeof response !== 'object' || Array.isArray(response)) {
+        return this.fail('upstream returned a malformed terminal response');
       }
+      const r = response as JsonObject;
+      const problem = responsesStreamTerminalProblem(type, r);
+      if (problem !== null) return this.fail(problem);
+      if (type === 'response.completed') {
+        const toolProblem = this.translatedToolProblem();
+        if (toolProblem !== null) return this.fail(toolProblem);
+      }
+      this.noteUsage(r['usage']);
+      out += this.finish(String(r['status'] ?? (type === 'response.incomplete' ? 'incomplete' : 'completed')), r);
       return out;
     }
 
@@ -457,16 +530,32 @@ export class AnthropicStreamTranslator {
     return out;
   }
 
+  /** Tool calls streamed so far must be callable before a normal ending. */
+  private translatedToolProblem(): string | null {
+    for (const block of this.toolBlocks.values()) {
+      if (block.toolName.trim().length === 0) return 'upstream streamed a function call without a name';
+      if (block.toolCallId.trim().length === 0) return 'upstream streamed a function call without an id';
+      if (!argumentsAreJsonObject(block.arguments)) {
+        return 'upstream streamed function call arguments that are not a JSON object';
+      }
+    }
+    return null;
+  }
+
   private finish(status: string, response: JsonObject): string {
     if (this.finished || this.failed) return '';
     this.started = true;
     let out = '';
+    // Partial completions keep their text but never emit tool calls from the
+    // final payload: a truncated tool call is not executable evidence.
+    const partial = status === 'incomplete';
     // Flush content the upstream only stated in its final response object.
     const output = Array.isArray(response['output']) ? response['output'] : [];
     for (const rawItem of output) {
       if (rawItem === null || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
       const item = rawItem as JsonObject;
       if (item['type'] === 'function_call') {
+        if (partial) continue;
         const itemId = typeof item['id'] === 'string' && item['id'].length > 0 ? item['id'] : '';
         let block = itemId.length > 0 ? this.toolBlocks.get(itemId) : undefined;
         if (block === undefined) {
@@ -486,7 +575,12 @@ export class AnthropicStreamTranslator {
         }
       } else if (item['type'] === 'message') {
         const itemId = typeof item['id'] === 'string' && item['id'].length > 0 ? item['id'] : '';
-        const parts = Array.isArray(item['content']) ? item['content'] : [];
+        const content = item['content'];
+        const parts = Array.isArray(content)
+          ? content
+          : typeof content === 'string'
+            ? [{ type: 'output_text', text: content }]
+            : [];
         for (let i = 0; i < parts.length; i += 1) {
           const part = parts[i];
           if (part === null || typeof part !== 'object' || Array.isArray(part)) continue;

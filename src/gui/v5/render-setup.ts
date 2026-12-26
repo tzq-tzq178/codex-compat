@@ -8,8 +8,8 @@
  */
 import { esc } from './strings.js';
 import { renderV5Shell } from './render.js';
-import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyRecord } from './setup.js';
-import { checksFromRecord, evidenceRecordView, recordHasChecks } from './setup.js';
+import type { SetupCheck, SetupConfig, SetupFormErrors, SetupState, VerifyAssessment, VerifyRecord } from './setup.js';
+import { assessVerifyRecord, evidenceRecordView, verifyHeadline } from './setup.js';
 
 export interface V5SetupPageOptions {
   css: string;
@@ -168,7 +168,7 @@ function wizardFormHtml(options: V5SetupPageOptions): string {
     `<div class="field">` +
     `<label for="setupApiKey">API Key</label>` +
     `<input type="password" id="setupApiKey" name="apiKey" value="" placeholder="${esc(keyPlaceholder)}" autocomplete="off" spellcheck="false"${invalid(errors.apiKey)} aria-describedby="setupApiKeyHint${errors.apiKey === undefined ? '' : ' setupApiKeyError'}" />` +
-    `<p class="hint" id="setupApiKeyHint">Key 不回显、不写盘：界面只显示掩码；留空表示保留已保存的 Key，填新值表示替换。它只作为环境变量交给验证所用的子进程，不写进命令行、日志或报告。</p>` +
+    `<p class="hint" id="setupApiKeyHint">Key 不回显、不写盘：界面只显示掩码；留空表示保留已保存的 Key，填新值表示替换。它只作为环境变量交给验证所用的子进程，不写进命令行、日志或报告。短于 6 个字符的常见 Key 无法在误伤正常文字的风险下替换：诊断会记下警告，数据路径遇到包含它的回答会整段扣留，而不是假装正常。</p>` +
     keyError +
     `</div>` +
     `<div class="field">` +
@@ -350,34 +350,53 @@ export interface VerifyRecordPageOptions {
 
 export function verifyRecordTone(record: VerifyRecord): string {
   if (record.state === 'running' || record.state === 'pending') return 'running';
-  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? 'ok' : 'unknown';
-  if (record.state === 'completed' || record.ok === false) return 'bad';
-  return 'unknown';
+  const label = verifyRecordLabel(record);
+  return label === '通过' ? 'ok' : label === '失败' ? 'bad' : 'unknown';
+}
+
+export function evidenceNote(assessment: VerifyAssessment): string {
+  // R3-C (OBS-11): distinguish the two missing-evidence cases by issue prefix.
+  // A substring test on "缺少" also matched "记录缺少总体结果（ok）", which then
+  // told the reader that checks were missing when only the overall result was.
+  if (assessment.issues.some((issue) => issue.startsWith('记录缺少检查项'))) {
+    return '这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。';
+  }
+  if (assessment.issues.some((issue) => issue.startsWith('记录缺少总体结果'))) {
+    return '这份记录缺少总体结果：结论按「未知」处理，不按记录自报的字段补判。';
+  }
+  return '这份记录的证据对不上：结论按「未知」处理，不按记录自报的字段补判。';
 }
 
 export function verifyRecordLabel(record: VerifyRecord): string {
-  const view = evidenceRecordView(record);
   if (record.state === 'running' || record.state === 'pending') return '验证中';
-  if (record.state === 'completed' && record.ok === true) return recordHasChecks(record) ? '通过' : '未知';
-  if (record.state === 'completed' && record.ok === false) return '失败';
-  const failed = view.checks.some((check) => check.status === 'failed');
-  return failed ? '失败' : '未知';
+  const assessment = assessVerifyRecord(record);
+  if (assessment.resultWord === '通过' || assessment.resultWord === '失败') return assessment.resultWord;
+  if (assessment.resultWord === '未知') return '未知';
+  // An interrupted record has no conclusion of its own; a stored failed check is still a failure.
+  return assessment.checks.some((check) => check.status === 'failed') ? '失败' : '未知';
 }
 
 export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string {
   const { record } = options;
   const label = verifyRecordLabel(record);
   const tone = verifyRecordTone(record);
-  const checks = checksFromRecord(record);
+  const assessment = assessVerifyRecord(record);
+  const checks = assessment.checks;
   const stage =
     record.failureStage === null
       ? ''
       : `<p class="plain" id="verifyFailureStage">失败阶段：<strong>${esc(record.failureStage)}</strong></p>`;
-  const detail = record.detail === null ? '' : `<p class="plain">${esc(record.detail)}</p>`;
-  // OBS-1: ok:true with no checks is not a pass — say why the word is 未知 instead of 通过.
+  // OBS-5: only a trusted pass may show the record's own wording as the conclusion; for every
+  // other outcome the stored detail is labelled as the record's original text.
+  const detail =
+    record.detail === null
+      ? ''
+      : `<p class="plain" id="verifyDetail">${assessment.resultWord === '通过' ? '' : '记录原文：'}${esc(record.detail)}</p>`;
+  // A completed record whose stored evidence cannot support a conclusion says why it reads 未知
+  // instead of trusting the record's own ok field.
   const missingNote =
-    record.state === 'completed' && record.ok === true && !recordHasChecks(record)
-      ? `<p class="plain" id="verifyMissingNote">这份记录缺少检查项：结论按「未知」处理，不按记录自报的 ok 字段补判。</p>`
+    record.state === 'completed' && assessment.resultWord === '未知'
+      ? `<p class="plain" id="verifyMissingNote">${esc(evidenceNote(assessment))}</p>`
       : '';
   const source = evidenceRecordView(record).source;
   const sourceText =
@@ -388,7 +407,7 @@ export function renderVerifyRecordPage(options: VerifyRecordPageOptions): string
         : '未知';
   const html =
     `<p class="eyebrow">接入验证记录</p>` +
-    `<h1 class="result-headline" id="verifyHeadline">${esc(record.headline ?? (label === '验证中' ? '正在验证当前配置' : '接入验证'))}</h1>` +
+    `<h1 class="result-headline" id="verifyHeadline">${esc(verifyHeadline(record, assessment))}</h1>` +
     `<section class="panel conclusion" data-verify-state="${esc(tone)}" data-verify-label="${esc(label)}">` +
     `<p class="verdict-word" id="verifyLabel">${esc(label)}</p>` +
     missingNote +

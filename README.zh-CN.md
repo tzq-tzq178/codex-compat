@@ -302,6 +302,16 @@ Responses → Messages 与 Chat Completions → Messages 以 `400` 与 `unsuppor
 `role: "tool"` 消息；流式 `delta.tool_calls` 分片会按 `index` 依到达顺序转发，供客户端拼接参数。`--upstream-protocol` 与路由文件的
 `protocol` 都接受 `openai-chat-completions`。
 
+自 **0.8.1** 起，转换后的响应只有在其自身证据支持时才会被呈现为正常完成：终态与内部条目矛盾、
+`tool_calls` 结束却没有工具证据、工具参数不是合法 JSON 的响应，会用入口协议自己的错误（HTTP 502 或它的错误事件）拒绝，
+而不会再变成一个空的 `{}` 参数或 `end_turn`。合法的空完成、带 `max_output_tokens`/`max_tokens`/`content_filter`
+的 `incomplete` 部分完成、合法工具调用与普通单 choice 响应仍按原样保留。流式下，终态事件会与此前实际观察到的
+工具调用与文本对照。请求的已知凭据——入站密钥、环境变量给出的上游密钥与路由密钥——在会被回显的地方一律扣留：
+原始字节、JSON 转义值（含 Unicode 转义）、URL 编码与 base64 形态，覆盖错误正文、原生透传、转换产物、日志与验证记录。
+短于 6 个字符的凭据无法在不误伤正常文字的前提下替换，因此网关会记一条警告，并改为扣留任何包含它的响应或流；
+流式边界还会在每个文本、工具参数逻辑通道上保留一小段前缀，使分散在多个 SSE delta 里的凭据无法越过它。
+这些是对单次请求已知凭据的保护，不是通用 DLP 承诺。
+
 ```bash
 # 单个共享上游（flag 模式）；回环上游不需要 allow 开关
 npx codex-compat-cli@0.8.0 gateway --port 4570 \
@@ -321,8 +331,9 @@ npx codex-compat-cli@0.8.0 gateway --routes ./gateway-routes.json
 协议检测优先级、SSE 生命周期矩阵，以及真实 Claude Code 2.1.357 的端到端运行与归档会话记录；以及
 [docs/acceptance-0.6.md](docs/acceptance-0.6.md)：Chat Completions 入口的非流式与流式工具循环证据、路由矩阵和交付约定（工具循环在客户端）。
 它不是密钥保管库，也不对任何托管厂商下结论——端到端运行走的是本地回环上游。已知限制：Messages → Responses 翻译会丢弃
-`stop_sequences`、`metadata` 与 `thinking`；Responses 的 `function_call` 参数若不是合法 JSON，在 Messages 侧变成空 input 对象；
-WebSocket 续接仍未实现；Responses → Messages 与 Chat Completions → Messages 都是明确拒绝而不是翻译；Chat Completions 的工具循环
+`stop_sequences`、`metadata` 与 `thinking`；自 0.8.1 起 Responses 的 `function_call` 参数若不是合法 JSON，在 Messages 侧
+以 502 错误拒绝而不是变成空 input 对象；WebSocket 续接仍未实现；Responses → Messages 与 Chat Completions → Messages 都是明确拒绝而不是翻译；
+Chat Completions 的工具循环
 在客户端进行——网关转发 assistant 的 `tool_calls` 消息、每条 `role: "tool"` 结果和流式参数分片，自己不执行任何工具。
 
 ## 安全姿态
@@ -440,7 +451,7 @@ codex-compat/
 │   ├── report/         终端、JSON、Markdown、HTML 四种渲染
 │   ├── security/       请求限额、脱敏、URL 策略
 │   └── validators/     断言注册表、断言收集器、事件状态机
-├── tests/          vitest 全量测试（87 个文件、995 个用例）
+├── tests/          vitest 全量测试（96 个文件、1164 个用例）
 ├── fixtures/       每个场景要重放的线上报文（手工构造）
 ├── examples/       归档的两次离线运行（mock 证据）
 ├── scripts/        npm run inventory / check:* / examples 背后的脚本

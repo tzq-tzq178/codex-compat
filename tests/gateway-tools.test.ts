@@ -81,14 +81,15 @@ describe('T01 single tool call (non-streaming)', () => {
     }
   });
 
-  it('falls back to an empty object when the upstream arguments are not valid JSON', async () => {
+  it('rejects upstream arguments that are not valid JSON instead of inventing an empty object', async () => {
     const f = await fixture((_req, res) => {
       jsonReply(res, 200, responsesEnvelope('resp_badargs', 'completed', [functionCallItem('read_file', 'call_1', '{"path":')]));
     });
     try {
       const response = await postMessages(f.gateway, { model: 'claude-sonnet', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] });
+      expect(response.status).toBe(502);
       const body = (await response.json()) as Record<string, unknown>;
-      expect((body['content'] as Array<Record<string, unknown>>)[0]?.['input']).toEqual({});
+      expect(body['content']).toBeUndefined();
     } finally {
       await teardown(f);
     }

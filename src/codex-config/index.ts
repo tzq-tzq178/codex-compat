@@ -101,7 +101,19 @@ function hostLabel(baseUrl: string): string {
 export function buildCodexConfig(input: CodexConfigInput): CodexConfigSnippet | null {
   let host: string;
   try {
-    host = new URL(input.baseUrl).host;
+    const parsed = new URL(input.baseUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    // Credentials, query strings and fragments would be written verbatim into config.toml and
+    // from there into history and exports: refuse the address instead of emitting a snippet.
+    if (
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== '' ||
+      /[?#]/.test(input.baseUrl)
+    )
+      return null;
+    host = parsed.host;
   } catch {
     return null;
   }

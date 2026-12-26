@@ -9,6 +9,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { parseToml, tomlString, type TomlDocument } from '../doctor/toml.js';
+import { secretForms } from '../security/secret-forms.js';
 
 export type CodexVerifyKind =
   | 'ok'
@@ -85,10 +86,23 @@ function clip(text: string, limit: number): string {
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
 
-/** Remove the key literal and any bearer-looking token from a string that will be displayed. */
+/**
+ * Remove the key — literal, JSON-escaped, `\uXXXX`, URL-encoded, base64 — and
+ * any bearer-looking token from a string that will be displayed.
+ *
+ * The verification summary shares the gateway's credential forms instead of
+ * keeping an independent, looser threshold. Short credentials are replaced
+ * here too: the output is a diagnostic string, not a protocol body.
+ */
 function redact(text: string, key: string): string {
+  const trimmed = key.trim();
   let out = text;
-  if (key.length >= 4) out = out.split(key).join('[已脱敏]');
+  if (trimmed.length > 0) {
+    for (const form of secretForms(trimmed)) {
+      if (form.length === 0 || !out.includes(form)) continue;
+      out = out.split(form).join('[已脱敏]');
+    }
+  }
   out = out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [已脱敏]');
   return out;
 }
@@ -148,7 +162,7 @@ function textFromContent(content: unknown): string | null {
   return parts.length === 0 ? null : parts.join('');
 }
 
-/** Pull the reply text out of the three shapes the Responses API (and the compatible ones) use. */
+/** Pull the reply text out of the Responses shapes: the flat output_text, or message content parts. */
 export function replyTextFrom(json: unknown): string | null {
   if (json === null || typeof json !== 'object') return null;
   const record = json as Record<string, unknown>;
@@ -161,25 +175,110 @@ export function replyTextFrom(json: unknown): string | null {
       const text = textFromContent(entry.content);
       if (text !== null) parts.push(text);
     }
-    if (parts.length > 0) return parts.join('\n');
-  }
-  if (Array.isArray(record.choices)) {
-    const first = record.choices[0];
-    if (first !== null && typeof first === 'object') {
-      const message = (first as Record<string, unknown>).message;
-      if (message !== null && typeof message === 'object') {
-        const text = textFromContent((message as Record<string, unknown>).content);
-        if (text !== null) return text;
-      }
-    }
+    const joined = parts.join('\n');
+    if (joined.trim() !== '') return joined;
   }
   return null;
 }
 
-function looksLikeResponsesJson(json: unknown): boolean {
-  if (json === null || typeof json !== 'object') return false;
+type ReplyVerdict =
+  | { ok: true; reply: string }
+  | { ok: false; headline: string; detail: string; reply: string | null };
+
+function errorMessageOf(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value !== null && typeof value === 'object') {
+    const message = (value as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '（无法序列化的错误对象）';
+    }
+  }
+  return String(value);
+}
+
+/**
+ * Decide whether a 2xx body from POST …/responses is success evidence.
+ *
+ * Explicit failure beats any success-looking field: an error object, a failed / cancelled /
+ * incomplete / still-running status, a Chat-shaped body or an empty reply are failures even when
+ * the JSON also carries output fields. A simplified Responses body (`{ output_text: "pong" }`,
+ * no `status`) stays accepted — that is the shape already-compatible gateways return.
+ */
+function judgeVerifyReply(json: unknown, key: string): ReplyVerdict {
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+    return {
+      ok: false,
+      headline: '端点回了 HTTP 200，但返回的不是一个 JSON 对象',
+      detail: 'Responses 接口的回应应该是一个对象；数组或标量不能构成成功证据。',
+      reply: null,
+    };
+  }
   const record = json as Record<string, unknown>;
-  return Array.isArray(record.output) || typeof record.output_text === 'string' || Array.isArray(record.choices);
+  const errorValue = record.error;
+  if (errorValue !== undefined && errorValue !== null) {
+    const message = clip(redact(errorMessageOf(errorValue), key), 200);
+    return {
+      ok: false,
+      headline: '端点回了 HTTP 200，但响应里带着错误',
+      detail: `错误对象优先于表面的成功结构：「${message}」`,
+      reply: null,
+    };
+  }
+  const status = typeof record.status === 'string' ? record.status : null;
+  if (status === 'failed' || status === 'cancelled' || status === 'canceled') {
+    return {
+      ok: false,
+      headline: `端点回了 HTTP 200，但这次响应没有完成（status: ${status}）`,
+      detail: '记录里的完成状态明确是失败或取消，不按成功处理。',
+      reply: null,
+    };
+  }
+  if (status === 'incomplete') {
+    const incomplete = record.incomplete_details;
+    const reason =
+      incomplete !== null && typeof incomplete === 'object' && typeof (incomplete as { reason?: unknown }).reason === 'string'
+        ? clip(redact(String((incomplete as { reason?: unknown }).reason), key), 120)
+        : null;
+    const reply = replyTextFrom(json);
+    return {
+      ok: false,
+      headline: '端点回了 HTTP 200，但模型只完成了部分响应（status: incomplete）',
+      detail:
+        reason === null
+          ? '响应没有完整完成，所以不能算完整成功；部分内容已保留供参考。'
+          : `响应没有完整完成（原因：${reason}），所以不能算完整成功；部分内容已保留供参考。`,
+      reply: reply === null ? null : clip(redact(reply, key), CLIP),
+    };
+  }
+  if (status !== null && status !== 'completed') {
+    return {
+      ok: false,
+      headline: `端点回了 HTTP 200，但响应还停在 ${clip(redact(status, key), 40)}，不能算完成`,
+      detail: '一个仍在排队或进行中的响应没有形成可确认的模型调用结果。',
+      reply: null,
+    };
+  }
+  if (Array.isArray(record.choices)) {
+    return {
+      ok: false,
+      headline: '端点回了 HTTP 200，但返回的是 Chat Completions 的结构',
+      detail: '这条最小验证走的是 Responses 接口（POST …/responses）；choices 结构不能算这个接口的原生成功。',
+      reply: null,
+    };
+  }
+  const reply = replyTextFrom(json);
+  if (reply === null) {
+    return {
+      ok: false,
+      headline: '端点回了 HTTP 200，但没有可读的模型回复',
+      detail: '返回的 JSON 里没有非空的 output / output_text 文本；空数组、空字符串或只有字段名都不构成成功证据。',
+      reply: null,
+    };
+  }
+  return { ok: true, reply };
 }
 
 function failure(
@@ -437,6 +536,28 @@ export async function verifyCodexConfig(input: CodexVerifyInput): Promise<CodexV
       fixes: ['回到结果页检查地址并重新执行「写入配置」。'],
     });
   }
+  if (
+    endpoint.username !== '' ||
+    endpoint.password !== '' ||
+    endpoint.search !== '' ||
+    endpoint.hash !== '' ||
+    /[?#]/.test(baseUrl)
+  ) {
+    // A config written by an older build can still carry the secret in the address. Never send it,
+    // and never copy it into a fresh record: everything below only ever sees origin + pathname.
+    return failure({
+      ...base,
+      model,
+      baseUrl: `${endpoint.protocol}//${endpoint.host}${endpoint.pathname}`,
+      kind: 'config-invalid',
+      requestSent: false,
+      status: null,
+      headline: '配置里的 base_url 带了凭据、查询串或片段',
+      detail: '这些内容会随请求和配置一起落盘，所以没有发出请求。请把地址改成只写到接口基础路径的样子（例如 https://网关.example/v1），Key 用环境变量传。',
+      reply: null,
+      fixes: ['回到结果页检查地址并重新执行「写入配置」；Key 只写在环境变量名称里，不要拼进地址。'],
+    });
+  }
   if (!input.consent) {
     return failure({
       ...base,
@@ -452,7 +573,9 @@ export async function verifyCodexConfig(input: CodexVerifyInput): Promise<CodexV
     });
   }
 
-  const requestUrl = `${baseUrl.replace(/\/+$/, '')}/responses`;
+  // Built from the parsed URL so a path, an encoded slash or a stray suffix cannot change where
+  // the request lands the way string concatenation can.
+  const requestUrl = new URL(`${endpoint.pathname.replace(/\/+$/, '')}/responses`, endpoint.origin).toString();
   const body = JSON.stringify({
     model,
     input: 'Reply with exactly one word and nothing else: pong',
@@ -565,7 +688,8 @@ export async function verifyCodexConfig(input: CodexVerifyInput): Promise<CodexV
       ],
     });
   }
-  if (!looksLikeResponsesJson(parsed)) {
+  const verdict = judgeVerifyReply(parsed, key);
+  if (!verdict.ok) {
     return failure({
       ...base,
       model,
@@ -573,17 +697,16 @@ export async function verifyCodexConfig(input: CodexVerifyInput): Promise<CodexV
       kind: 'bad-shape',
       requestSent: true,
       status,
-      headline: `端点回了 HTTP ${status}，但不像 Responses 接口的返回`,
-      detail: '返回的 JSON 里没有 output、output_text 或 choices 这类字段。',
-      reply: null,
+      headline: verdict.headline,
+      detail: verdict.detail,
+      reply: verdict.reply,
       fixes: [
         '确认网关提供的是 Responses 接口；只支持 Chat Completions 的网关不能直接给 Codex 用。',
-        '确认 base_url 的路径前缀是否正确（常见写法是 https://主机/v1）。',
+        '检查端点是不是在 HTTP 200 里返回了错误对象、失败或未完成的 status，或者空的输出；这类回应不算通过。',
       ],
     });
   }
-  const reply = replyTextFrom(parsed);
-  const shown = reply === null ? null : clip(redact(reply, key), CLIP);
+  const shown = clip(redact(verdict.reply, key), CLIP);
   return {
     ok: true,
     kind: 'ok',
@@ -592,10 +715,7 @@ export async function verifyCodexConfig(input: CodexVerifyInput): Promise<CodexV
     model,
     baseUrl,
     headline: `最小调用成功（HTTP ${status}）`,
-    detail:
-      shown === null
-        ? '端点按 Responses 接口的格式回了 JSON（没有可读的文本回复）。'
-        : `端点按 Responses 接口的格式回了内容，模型回复：「${shown}」`,
+    detail: `端点按 Responses 接口的格式回了内容，模型回复：「${shown}」`,
     reply: shown,
     fixes: [],
   };

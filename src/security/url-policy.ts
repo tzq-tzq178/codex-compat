@@ -92,8 +92,11 @@ export function isPrivateNetworkAddress(hostname: string): boolean {
  * - ends with `/v1` (or `/v1/`)       -> `<that>/responses`
  * - anything else                     -> `<that>/v1/responses`
  *
- * Query strings and fragments are dropped: a Responses endpoint has no query
- * parameters, and silently forwarding a `?key=...` would be a leak vector.
+ * Query strings, fragments and embedded credentials are refused, not silently
+ * stripped: a Responses endpoint takes no query parameters, and dropping a
+ * `?key=...` would leave the operator believing the address was accepted as
+ * written. The failure message never repeats the raw input, which may itself
+ * carry a credential.
  */
 export function normalizeBaseUrl(
   input: string,
@@ -106,13 +109,21 @@ export function normalizeBaseUrl(
   try {
     parsed = new URL(withScheme);
   } catch {
-    throw new UrlPolicyError(`cannot parse base URL: ${trimmed}`);
+    throw new UrlPolicyError('cannot parse base URL — check the scheme and host');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new UrlPolicyError(`unsupported protocol "${parsed.protocol}" — use http or https`);
   }
-  parsed.search = '';
-  parsed.hash = '';
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new UrlPolicyError(
+      'base URL contains embedded credentials — remove them and pass the key through an environment variable instead',
+    );
+  }
+  if (parsed.search !== '' || parsed.hash !== '' || /[?#]/.test(trimmed)) {
+    throw new UrlPolicyError(
+      'base URL must not carry a query string or fragment — point at the API base path (for example https://gateway.example.com/v1) and pass the key through an environment variable',
+    );
+  }
 
   const path = parsed.pathname.replace(/\/+$/, '');
   let finalPath: string;
