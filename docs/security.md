@@ -114,6 +114,34 @@ boundary is what clients rely on when the upstream is somebody else's service. S
   an abort, a timeout or an unfinished converter is logged as `error`/`timeout`/`aborted`/`unconfirmed`,
   never as success. A Chat error followed by `[DONE]` is not accepted as a normal end.
 
+## Saved keys stay bound to their target
+
+The GUI keeps a setup key only for the address it was entered for. `sameSetupTarget`
+(`src/gui/v5/setup.ts:225`) compares the scheme, the host as written, the effective port and the base
+path after `normalizeBaseUrlInput` — a trailing slash is the only thing normalization drops, so
+`http://h:8/v1/` and `http://h:8/v1` are the same target, while another host name (even an alias of
+the same address), another scheme, another port or another base path never is. Every path that may
+reuse a stored key — saving setup, the verify start, the model list and the saved-key run — goes
+through `savedKeyForTarget` (`scripts/gui-run.mjs:1956`); a different target asks for the key again
+instead of sending the stored one, and the setup form says so. A key typed into the form wins, and
+is itself stored bound to the address it was submitted with.
+
+## The local admin surface
+
+The GUI server binds `127.0.0.1` only, and every request passes a uniform guard before the dispatcher
+(`adminGuard`, `scripts/gui-run.mjs:1407`). Three checks, in order: the `Host` header must name a
+loopback name the server answers to (`127.0.0.1`, `localhost`, `[::1]`) at the port actually bound,
+including after a fallback port; an `Origin` header, when present, must be that same loopback origin
+(non-browser callers may omit it, and still need checks 1 and 3); and every method other than
+`GET`/`HEAD` must carry this process's random CSRF token — 32 random bytes, base64url, minted at
+start and compared in constant time — as the `x-csrf-token` header or as `_csrf` in the form or JSON
+body. Pages serve the token in a meta tag and a hidden field, add it to same-origin fetches, and a
+missing or wrong token is answered with `403` before any route logic runs. The token is never put in
+a URL or a log, and a restart invalidates old pages. `/api/setup/models` accepts only
+`application/json` (otherwise `415`), and a body over the GUI's 1 MB limit is refused with `413`
+before the token check. A cross-site page or a DNS-rebinding name therefore cannot reach any
+state-changing route, including the init apply and verify endpoints.
+
 ## URL policy
 
 `normalizeBaseUrl` (`src/security/url-policy.ts:60-94`) turns a base URL into the final request URL:
@@ -191,6 +219,16 @@ a `Location` header and a redirect loop are both reported as errors rather than 
 Values above the hard ceiling are clamped with a warning, and a non-positive or non-numeric value falls
 back to the default with a warning (`src/config.ts:252`). `--max-requests`, `--timeout`,
 `--idle-timeout` and `--max-response-bytes` are the four flags that reach these limits.
+
+Untrusted documents are also bounded before Zod parses them, so a syntactically valid but adversarial
+response or baseline cannot multiply parsing work (`src/validators/schemas.ts`,
+`src/report/baseline.ts`). `validationBudgetProblem` walks a value once per root and rejects more
+than 20 000 nodes, an array or object with more than 5 000 items, nesting deeper than 200, or a
+string longer than 16 MiB; one budget is shared by the envelope check and the per-item re-parses of
+the same root. Validation error text is cut to 240 characters instead of echoing an unbounded issue
+list. Unknown extra fields are still accepted — these limits bound work, not the shape a legitimate
+response may take. A baseline file is read through an 8 MiB ceiling before JSON parsing, so an
+oversized local file is refused rather than loaded.
 
 Neither deadline is cleared when the response headers arrive. That distinction is the fix for the P0
 defect found in review: clearing the timer as soon as `fetch` resolved left the body unguarded, so a
