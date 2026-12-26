@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm } from './support/gui-admin.js';
 
 const REPO = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 /*
@@ -168,7 +169,11 @@ describe('reconnecting to a record on disk', () => {
   });
 
   it('refuses to stop a run that is only a record', async () => {
-    const response = await fetch(`http://127.0.0.1:${PORT}/api/run/${FRESH}/stop`, { method: 'POST' });
+    const response = await fetch(`http://127.0.0.1:${PORT}/api/run/${FRESH}/stop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: await adminForm(`http://127.0.0.1:${PORT}`, {}),
+    });
     expect(response.status).toBe(409);
     expect(await response.text()).toContain('不能停止');
   });

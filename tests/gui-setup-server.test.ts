@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { adminForm, adminJsonHeaders } from './support/gui-admin.js';
 import { checksFromVerify } from '../src/gui/v5/setup.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
@@ -64,12 +65,12 @@ async function waitForState(
   return state;
 }
 
-function postForm(path: string, fields: Record<string, string>): Promise<Response> {
+async function postForm(path: string, fields: Record<string, string>): Promise<Response> {
   return fetch(`${base}${path}`, {
     method: 'POST',
     redirect: 'manual',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields).toString(),
+    body: await adminForm(base, fields),
   });
 }
 
@@ -317,7 +318,7 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
   it('model list: loads when available, explains when not, and a typed model still verifies', async () => {
     const listed = await fetch(`${base}/api/setup/models`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: await adminJsonHeaders(base),
       body: JSON.stringify({ baseUrl: upstreamUrl, apiKey: GOOD_KEY }),
     });
     expect(listed.status).toBe(200);
@@ -332,7 +333,7 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
 
     const failedList = await fetch(`${base}/api/setup/models`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: await adminJsonHeaders(base),
       body: JSON.stringify({ baseUrl: `http://127.0.0.1:${String(closedPort)}/v1`, apiKey: GOOD_KEY }),
     });
     const failedBody = (await failedList.json()) as { state: string; reasonText: string | null };
@@ -434,10 +435,12 @@ describe('0.8 setup wizard: one form for URL, key and model', { timeout: 120_000
     // the saved key is kept when the key field is left empty
     expect(setupConfigOnDisk().keyFingerprint).toBe(setupConfigOnDisk().keyFingerprint);
 
-    // URL change, key kept empty
+    // Same target again: the saved key can still be reused.
     await saveConfig({ baseUrl: `http://127.0.0.1:${String(upstreamPort)}/v1`, apiKey: '', model: 'gpt-5-codex-mini' });
-    // A different path on the same host is a different configuration.
-    await saveConfig({ baseUrl: `http://127.0.0.1:${String(upstreamPort)}/alt/v1`, apiKey: '', model: 'gpt-5-codex-mini' });
+    // A different path on the same host is a different configuration: A1 binds the saved key to its
+    // target, so the operator re-enters the key for the new path.
+    const afterUrl = await saveConfig({ baseUrl: `http://127.0.0.1:${String(upstreamPort)}/alt/v1`, apiKey: GOOD_KEY, model: 'gpt-5-codex-mini' });
+    expect(afterUrl.status).toBe(303);
     const urlState = await getState();
     expect(urlState.label).toBe('待验证');
     expect(String(setupConfigOnDisk().baseUrl)).toContain('/alt/v1');

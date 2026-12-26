@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm, adminJsonHeaders } from './support/gui-admin.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const ROOT = mkdtempSync(join(tmpdir(), 'trust-url-gui-'));
@@ -31,10 +32,6 @@ function walk(dir: string): string[] {
     else files.push(path);
   }
   return files;
-}
-
-function form(fields: Record<string, string>): URLSearchParams {
-  return new URLSearchParams(fields);
 }
 
 async function waitForPassed(): Promise<{ word: string; checks: Array<{ id: string; status: string }> }> {
@@ -114,7 +111,7 @@ describe('A16 the GUI routes refuse a secret in the address and keep it out of f
     const save = await fetch(`${base}/setup/save`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form({ baseUrl: dirty, model: 'gpt-5-codex', apiKey: KEY }),
+      body: await adminForm(base, { baseUrl: dirty, model: 'gpt-5-codex', apiKey: KEY }),
     });
     expect(save.status).toBe(400);
     const saveText = await save.text();
@@ -124,14 +121,14 @@ describe('A16 the GUI routes refuse a secret in the address and keep it out of f
     const verify = await fetch(`${base}/setup/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form({ baseUrl: dirty, model: 'gpt-5-codex', apiKey: KEY }),
+      body: await adminForm(base, { baseUrl: dirty, model: 'gpt-5-codex', apiKey: KEY }),
     });
     expect(verify.status).toBe(400);
     expect(await verify.text()).not.toContain(SECRET);
 
     const models = await fetch(`${base}/api/setup/models`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: await adminJsonHeaders(base),
       body: JSON.stringify({ baseUrl: dirty, apiKey: KEY }),
     });
     expect(models.status).toBe(200);
@@ -146,7 +143,7 @@ describe('A16 the GUI routes refuse a secret in the address and keep it out of f
     const saved = await fetch(`${base}/setup/save`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form({ baseUrl: upstreamUrl, model: 'gpt-5-codex', apiKey: KEY }),
+      body: await adminForm(base, { baseUrl: upstreamUrl, model: 'gpt-5-codex', apiKey: KEY }),
       redirect: 'manual',
     });
     expect(saved.status).toBe(303);
@@ -154,7 +151,7 @@ describe('A16 the GUI routes refuse a secret in the address and keep it out of f
     const verify = await fetch(`${base}/setup/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form({ useSaved: '1' }),
+      body: await adminForm(base, { useSaved: '1' }),
       redirect: 'manual',
     });
     expect(verify.status).toBe(303);

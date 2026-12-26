@@ -11,6 +11,7 @@
  * Every route-level case enters through real HTTP: GET preview → HTTP state change → POST apply.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm } from './support/gui-admin.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
   chmodSync,
@@ -187,7 +188,7 @@ describe('ST matrix: POST /init/:runId/apply binds to the confirmed preview plan
   }
 
   async function apply(runId: string, token: string | null): Promise<ApplyResult> {
-    const body = token === null ? '' : `planToken=${encodeURIComponent(token)}`;
+    const body = await adminForm(gui.base, token === null ? {} : { planToken: token });
     const response = await fetch(`${gui.base}/init/${runId}/apply`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -459,7 +460,7 @@ describe('ST-12: plan tokens expire', { timeout: 120_000 }, () => {
     const response = await fetch(`${gui.base}/init/st12/apply`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: `planToken=${encodeURIComponent(token)}`,
+      body: await adminForm(gui.base, { planToken: token }),
     });
     expect(response.status).toBe(409);
     expect(response.headers.get('x-codex-compat-error')).toBe('PLAN_EXPIRED');

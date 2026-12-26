@@ -174,26 +174,125 @@ export function safeJsonParse(text: string): unknown {
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** Validation work limits for one untrusted value (see validationBudgetProblem). */
+const MAX_VALIDATION_NODES = 20_000;
+const MAX_VALIDATION_ARRAY_ITEMS = 5_000;
+const MAX_VALIDATION_DEPTH = 200;
+const MAX_VALIDATION_STRING_LENGTH = 16 * 1024 * 1024;
+const MAX_PARSE_ERROR_CHARS = 240;
+
+interface ValidationBudget {
+  nodes: number;
+}
+
+/**
+ * Parsing work spent on one untrusted root object is cumulative: the same response object is parsed by
+ * the envelope check and again per item, so each root carries one budget instead of resetting per call.
+ */
+const validationBudgets = new WeakMap<object, ValidationBudget>();
+
+function budgetFor(value: unknown): ValidationBudget {
+  if (value !== null && typeof value === 'object') {
+    const known = validationBudgets.get(value);
+    if (known !== undefined) return known;
+    const fresh: ValidationBudget = { nodes: 0 };
+    validationBudgets.set(value, fresh);
+    return fresh;
+  }
+  return { nodes: 0 };
+}
+
+/**
+ * Bounded, iterative pre-check run before Zod sees untrusted data. Zod walks the whole value; a body
+ * from a hostile or broken gateway could otherwise dictate an unbounded amount of validation work.
+ * Returns a short deterministic problem string, or null when the value is within budget. Unknown extra
+ * fields are never rejected here — only size, array length, nesting and total node count are bounded.
+ */
+export function validationBudgetProblem(value: unknown): string | null {
+  const budget = budgetFor(value);
+  const stack: Array<{ value: unknown; depth: number }> = [];
+  const push = (item: unknown, depth: number): string | null => {
+    budget.nodes += 1;
+    if (budget.nodes > MAX_VALIDATION_NODES) return `value exceeds the validation work budget of ${MAX_VALIDATION_NODES} nodes`;
+    if (depth > MAX_VALIDATION_DEPTH) return `value exceeds the nesting depth limit of ${MAX_VALIDATION_DEPTH}`;
+    stack.push({ value: item, depth });
+    return null;
+  };
+  const rootProblem = push(value, 0);
+  if (rootProblem !== null) return rootProblem;
+  while (stack.length > 0) {
+    const frame = stack.pop() as { value: unknown; depth: number };
+    const current = frame.value;
+    if (typeof current === 'string') {
+      if (current.length > MAX_VALIDATION_STRING_LENGTH) return `value contains a string longer than ${MAX_VALIDATION_STRING_LENGTH} characters`;
+      continue;
+    }
+    if (current === null || typeof current !== 'object') continue;
+    if (Array.isArray(current)) {
+      if (current.length > MAX_VALIDATION_ARRAY_ITEMS) return `value contains an array longer than ${MAX_VALIDATION_ARRAY_ITEMS} items`;
+      for (let index = current.length - 1; index >= 0; index -= 1) {
+        const problem = push(current[index], frame.depth + 1);
+        if (problem !== null) return problem;
+      }
+      continue;
+    }
+    const keys = Object.keys(current);
+    if (keys.length > MAX_VALIDATION_ARRAY_ITEMS) return `value contains an object with more than ${MAX_VALIDATION_ARRAY_ITEMS} keys`;
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      const key = keys[index];
+      if (key === undefined) continue;
+      const problem = push((current as Record<string, unknown>)[key], frame.depth + 1);
+      if (problem !== null) return problem;
+    }
+  }
+  return null;
+}
+
+/** Issue text is bounded: a failed validation must not echo an unbounded path/issue list back. */
+function formatIssues(error: z.ZodError): string {
+  let text = '';
+  for (const issue of error.issues) {
+    const part = `${issue.path.join('.')}: ${issue.message}`;
+    const separator = text.length === 0 ? '' : '; ';
+    if (text.length + separator.length + part.length > MAX_PARSE_ERROR_CHARS) {
+      const room = MAX_PARSE_ERROR_CHARS - text.length - separator.length - 1;
+      if (room > 0) text += `${separator}${part.slice(0, room)}…`;
+      else if (text.length < MAX_PARSE_ERROR_CHARS - 1) text += '…';
+      break;
+    }
+    text += `${separator}${part}`;
+  }
+  return text;
+}
+
 export function parseResponseEnvelope(value: unknown): ParseResult<z.infer<typeof ResponseEnvelopeSchema>> {
+  const excessive = validationBudgetProblem(value);
+  if (excessive !== null) return { ok: false, error: excessive };
   const result = ResponseEnvelopeSchema.safeParse(value);
-  if (!result.success) return { ok: false, error: result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+  if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }
 
 export function parseMessageItem(value: unknown): ParseResult<z.infer<typeof MessageItemSchema>> {
+  const excessive = validationBudgetProblem(value);
+  if (excessive !== null) return { ok: false, error: excessive };
   const result = MessageItemSchema.safeParse(value);
-  if (!result.success) return { ok: false, error: result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+  if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }
 
 export function parseFunctionCallItem(value: unknown): ParseResult<z.infer<typeof FunctionCallItemSchema>> {
+  const excessive = validationBudgetProblem(value);
+  if (excessive !== null) return { ok: false, error: excessive };
   const result = FunctionCallItemSchema.safeParse(value);
-  if (!result.success) return { ok: false, error: result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+  if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }
 
 export function parseErrorEnvelope(value: unknown): ParseResult<z.infer<typeof ErrorEnvelopeSchema>> {
+  const excessive = validationBudgetProblem(value);
+  if (excessive !== null) return { ok: false, error: excessive };
   const result = ErrorEnvelopeSchema.safeParse(value);
-  if (!result.success) return { ok: false, error: result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+  if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }

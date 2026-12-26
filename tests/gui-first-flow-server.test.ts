@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm } from './support/gui-admin.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const HISTORY = mkdtempSync(join(tmpdir(), 'gui-first-flow-'));
@@ -46,7 +47,7 @@ async function post(path: string, form: Record<string, string>): Promise<Respons
   return fetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(form).toString(),
+    body: await adminForm(base, form),
     redirect: 'manual',
   });
 }

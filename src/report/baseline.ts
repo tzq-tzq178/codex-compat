@@ -10,12 +10,45 @@
  * hand-edited. It is validated (shape and schema version), and an unusable baseline stops the run with a
  * clear message instead of producing a comparison that quietly means nothing.
  */
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { z } from 'zod';
 
 import { REPORT_SCHEMA_VERSION } from '../constants.js';
 import type { BaselineComparison, Level, ReportEnvelope, Status, Verdict } from '../types.js';
+import { validationBudgetProblem } from '../validators/schemas.js';
 import { compareVerdicts, verdictRank } from '../verdict.js';
+
+/** A baseline is a file the user picked: read it with a hard byte cap, not to EOF. */
+const MAX_BASELINE_BYTES = 8 * 1024 * 1024;
+
+function readBaselineText(path: string): string {
+  let descriptor: number;
+  try {
+    descriptor = openSync(path, 'r');
+  } catch (error) {
+    throw new BaselineError(`cannot read ${path}: ${(error as Error).message}`);
+  }
+  try {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunk = Buffer.alloc(64 * 1024);
+    for (;;) {
+      const bytesRead = readSync(descriptor, chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > MAX_BASELINE_BYTES) {
+        throw new BaselineError(`${path} exceeds the ${MAX_BASELINE_BYTES}-byte baseline size limit`);
+      }
+      chunks.push(Buffer.from(chunk.subarray(0, bytesRead)));
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
+  } catch (error) {
+    if (error instanceof BaselineError) throw error;
+    throw new BaselineError(`cannot read ${path}: ${(error as Error).message}`);
+  } finally {
+    closeSync(descriptor);
+  }
+}
 
 /** A baseline that cannot be used, with the reason a user can act on. */
 export class BaselineError extends Error {
@@ -76,18 +109,18 @@ export interface BaselineReport {
  * different schema version
  */
 export function readBaseline(path: string): BaselineReport {
-  let text: string;
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch (error) {
-    throw new BaselineError(`cannot read ${path}: ${(error as Error).message}`);
-  }
+  const text = readBaselineText(path);
 
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch (error) {
     throw new BaselineError(`${path} is not JSON: ${(error as Error).message}`);
+  }
+
+  const excessive = validationBudgetProblem(json);
+  if (excessive !== null) {
+    throw new BaselineError(`${path} is not a codex-compat JSON report (${excessive})`);
   }
 
   const parsed = baselineSchema.safeParse(json);

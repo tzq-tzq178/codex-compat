@@ -9,6 +9,7 @@
  *    rerun button only exists for mock records.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { adminForm } from './support/gui-admin.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -551,7 +552,7 @@ describe('§0.4 routes: history and init as a browser sees them', { timeout: 120
       await fetch(`${base}/init/runA/apply`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: `planToken=${encodeURIComponent(token)}`,
+        body: await adminForm(base, { planToken: token }),
       })
     ).text();
     expect(page).toContain('id="initApplied"');
@@ -567,7 +568,7 @@ describe('§0.4 routes: history and init as a browser sees them', { timeout: 120
       await fetch(`${base}/init/runA/verify`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: 'apiKey=sk-test-secret-value',
+        body: await adminForm(base, { apiKey: 'sk-test-secret-value' }),
       })
     ).text();
     expect(page).toContain('id="verifyResult"');
@@ -580,7 +581,7 @@ describe('§0.4 routes: history and init as a browser sees them', { timeout: 120
     const rerun = await fetch(`${base}/history/rerun`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'runId=runA',
+      body: await adminForm(base, { runId: 'runA' }),
     });
     expect(rerun.status).toBe(400);
     expect(await rerun.text()).toContain('只有模拟记录可以一键重新验证');

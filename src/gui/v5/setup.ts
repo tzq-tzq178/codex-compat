@@ -192,6 +192,42 @@ export function normalizeBaseUrlInput(raw: string | null | undefined): Normalize
   return { ok: true, value: value.endsWith('/') ? value.slice(0, -1) : value, loopback };
 }
 
+/**
+ * The identity a saved key is bound to: scheme, host as written, effective port and base path.
+ * A trailing slash is the only thing normalization drops, so `http://h:8/v1/` and
+ * `http://h:8/v1` are the same target, while another host name, another port, another
+ * scheme or another base path never is.
+ */
+export interface SetupTargetIdentity {
+  value: string;
+  origin: string;
+  hostname: string;
+  port: string;
+  scheme: 'http' | 'https';
+  basePath: string;
+}
+
+export function setupTargetIdentity(raw: string | null | undefined): SetupTargetIdentity | null {
+  const normalized = normalizeBaseUrlInput(raw);
+  if (!normalized.ok) return null;
+  const parsed = new URL(normalized.value);
+  return {
+    value: normalized.value,
+    origin: parsed.origin,
+    hostname: parsed.hostname,
+    port: parsed.port,
+    scheme: parsed.protocol === 'https:' ? 'https' : 'http',
+    basePath: parsed.pathname,
+  };
+}
+
+/** True only when both addresses are valid and normalize to the very same target. */
+export function sameSetupTarget(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = setupTargetIdentity(a);
+  const right = setupTargetIdentity(b);
+  return left !== null && right !== null && left.value === right.value;
+}
+
 export interface SetupFormInput {
   baseUrl: string | null | undefined;
   model: string | null | undefined;
