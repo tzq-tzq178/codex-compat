@@ -181,25 +181,62 @@ const MAX_VALIDATION_DEPTH = 200;
 const MAX_VALIDATION_STRING_LENGTH = 16 * 1024 * 1024;
 const MAX_PARSE_ERROR_CHARS = 240;
 
-interface ValidationBudget {
+interface StructureInspection {
   nodes: number;
+  problem: string | null;
 }
 
 /**
- * Parsing work spent on one untrusted root object is cumulative: the same response object is parsed by
- * the envelope check and again per item, so each root carries one budget instead of resetting per call.
+ * Bounded, iterative inspection of one value tree. The walk is deliberately pure: repeating it, doing
+ * it in a different order, or re-entering it from a getter can never change an answer. The optional
+ * member set only records identities for a single response's validation scope; it never stores the
+ * budget or the parse result, so a changed object is not mistaken for a previously accepted one.
  */
-const validationBudgets = new WeakMap<object, ValidationBudget>();
-
-function budgetFor(value: unknown): ValidationBudget {
-  if (value !== null && typeof value === 'object') {
-    const known = validationBudgets.get(value);
-    if (known !== undefined) return known;
-    const fresh: ValidationBudget = { nodes: 0 };
-    validationBudgets.set(value, fresh);
-    return fresh;
+function inspectStructure(value: unknown, members?: WeakSet<object>): StructureInspection {
+  let nodes = 0;
+  const stack: Array<{ value: unknown; depth: number }> = [];
+  const push = (item: unknown, depth: number): string | null => {
+    nodes += 1;
+    if (nodes > MAX_VALIDATION_NODES) return `value exceeds the validation work budget of ${MAX_VALIDATION_NODES} nodes`;
+    if (depth > MAX_VALIDATION_DEPTH) return `value exceeds the nesting depth limit of ${MAX_VALIDATION_DEPTH}`;
+    stack.push({ value: item, depth });
+    return null;
+  };
+  const rootProblem = push(value, 0);
+  if (rootProblem !== null) return { nodes, problem: rootProblem };
+  while (stack.length > 0) {
+    const frame = stack.pop() as { value: unknown; depth: number };
+    const current = frame.value;
+    if (typeof current === 'string') {
+      if (current.length > MAX_VALIDATION_STRING_LENGTH) {
+        return { nodes, problem: `value contains a string longer than ${MAX_VALIDATION_STRING_LENGTH} characters` };
+      }
+      continue;
+    }
+    if (current === null || typeof current !== 'object') continue;
+    members?.add(current);
+    if (Array.isArray(current)) {
+      if (current.length > MAX_VALIDATION_ARRAY_ITEMS) {
+        return { nodes, problem: `value contains an array longer than ${MAX_VALIDATION_ARRAY_ITEMS} items` };
+      }
+      for (let index = current.length - 1; index >= 0; index -= 1) {
+        const problem = push(current[index], frame.depth + 1);
+        if (problem !== null) return { nodes, problem };
+      }
+      continue;
+    }
+    const keys = Object.keys(current);
+    if (keys.length > MAX_VALIDATION_ARRAY_ITEMS) {
+      return { nodes, problem: `value contains an object with more than ${MAX_VALIDATION_ARRAY_ITEMS} keys` };
+    }
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      const key = keys[index];
+      if (key === undefined) continue;
+      const problem = push((current as Record<string, unknown>)[key], frame.depth + 1);
+      if (problem !== null) return { nodes, problem };
+    }
   }
-  return { nodes: 0 };
+  return { nodes, problem: null };
 }
 
 /**
@@ -207,45 +244,118 @@ function budgetFor(value: unknown): ValidationBudget {
  * from a hostile or broken gateway could otherwise dictate an unbounded amount of validation work.
  * Returns a short deterministic problem string, or null when the value is within budget. Unknown extra
  * fields are never rejected here — only size, array length, nesting and total node count are bounded.
+ *
+ * This is a *structure* check, not a usage counter: no state is attached to the value, so one parser
+ * call cannot consume another call's budget. For envelope + item validation, use ValidationScope.
  */
 export function validationBudgetProblem(value: unknown): string | null {
-  const budget = budgetFor(value);
-  const stack: Array<{ value: unknown; depth: number }> = [];
-  const push = (item: unknown, depth: number): string | null => {
-    budget.nodes += 1;
-    if (budget.nodes > MAX_VALIDATION_NODES) return `value exceeds the validation work budget of ${MAX_VALIDATION_NODES} nodes`;
-    if (depth > MAX_VALIDATION_DEPTH) return `value exceeds the nesting depth limit of ${MAX_VALIDATION_DEPTH}`;
-    stack.push({ value: item, depth });
-    return null;
-  };
-  const rootProblem = push(value, 0);
-  if (rootProblem !== null) return rootProblem;
+  return inspectStructure(value).problem;
+}
+
+/** Count every node below an already-inspected value; iterative for the same reason as the pre-check. */
+function countNodes(value: unknown): number {
+  let nodes = 0;
+  const stack: unknown[] = [value];
   while (stack.length > 0) {
-    const frame = stack.pop() as { value: unknown; depth: number };
-    const current = frame.value;
-    if (typeof current === 'string') {
-      if (current.length > MAX_VALIDATION_STRING_LENGTH) return `value contains a string longer than ${MAX_VALIDATION_STRING_LENGTH} characters`;
-      continue;
-    }
-    if (current === null || typeof current !== 'object') continue;
+    const current = stack.pop();
+    nodes += 1;
+    if (typeof current === 'string' || current === null || typeof current !== 'object') continue;
     if (Array.isArray(current)) {
-      if (current.length > MAX_VALIDATION_ARRAY_ITEMS) return `value contains an array longer than ${MAX_VALIDATION_ARRAY_ITEMS} items`;
-      for (let index = current.length - 1; index >= 0; index -= 1) {
-        const problem = push(current[index], frame.depth + 1);
-        if (problem !== null) return problem;
-      }
+      for (let index = current.length - 1; index >= 0; index -= 1) stack.push(current[index]);
       continue;
     }
     const keys = Object.keys(current);
-    if (keys.length > MAX_VALIDATION_ARRAY_ITEMS) return `value contains an object with more than ${MAX_VALIDATION_ARRAY_ITEMS} keys`;
     for (let index = keys.length - 1; index >= 0; index -= 1) {
       const key = keys[index];
       if (key === undefined) continue;
-      const problem = push((current as Record<string, unknown>)[key], frame.depth + 1);
-      if (problem !== null) return problem;
+      stack.push((current as Record<string, unknown>)[key]);
     }
   }
-  return null;
+  return nodes;
+}
+
+/** The largest union below is message.content's three alternatives. A bound must include that factor. */
+const MAX_SCHEMA_UNION_BRANCHES = 3;
+
+export interface ValidationScopeWork {
+  /** Nodes counted before the root inspection completed or rejected the structure. */
+  readonly rootNodes: number;
+  /** Number of Zod safeParse calls charged in this scope. */
+  readonly schemaCalls: number;
+  /** Nodes in the inputs handed to those calls. Envelope and item subtrees are charged separately. */
+  readonly schemaInputNodes: number;
+  /** Conservative ceiling: every charged input node may be visited once per union branch. */
+  readonly schemaWorkCeiling: number;
+  readonly maxUnionBranches: number;
+}
+
+/**
+ * Short-lived validation state for one untrusted root and its items.
+ *
+ * The root is inspected exactly once. Every parser call in the scope then reuses that bounded
+ * structure, while Zod still validates each item itself. The work counter is diagnostic: it records
+ * what was actually handed to Zod. A message item is parsed at most once by its caller, so the total
+ * work is at most root nodes (envelope) + the disjoint item nodes (items), times the fixed union
+ * factor — never a sum of repeated subtree budgets. The scope is not a cache, is never global, and
+ * rejects objects that were not part of the inspected root.
+ */
+export class ValidationScope {
+  private readonly rootValue: unknown;
+  private readonly inspected: StructureInspection;
+  private readonly members = new WeakSet<object>();
+  private schemaCalls = 0;
+  private schemaInputNodes = 0;
+  private rootEntered = false;
+
+  constructor(root: unknown) {
+    this.rootValue = root;
+    this.inspected = inspectStructure(root, this.members);
+  }
+
+  /** Non-null when the root itself failed the structure check; all parses in the scope then fail. */
+  get problem(): string | null {
+    return this.inspected.problem;
+  }
+
+  get work(): ValidationScopeWork {
+    return {
+      rootNodes: this.inspected.nodes,
+      schemaCalls: this.schemaCalls,
+      schemaInputNodes: this.schemaInputNodes,
+      schemaWorkCeiling: this.schemaInputNodes * MAX_SCHEMA_UNION_BRANCHES,
+      maxUnionBranches: MAX_SCHEMA_UNION_BRANCHES,
+    };
+  }
+
+  /** Charge the one root parse. The caller must pass the exact value the scope was built for. */
+  enterRoot(value: unknown): string | null {
+    if (this.inspected.problem !== null) return this.inspected.problem;
+    if (value !== this.rootValue) return 'value is not the root of this validation scope';
+    if (this.rootEntered) return 'validation scope has already parsed its root';
+    this.rootEntered = true;
+    this.charge(this.inspected.nodes);
+    return null;
+  }
+
+  /** Charge one item parse. The item must be an identity discovered during the root inspection. */
+  enterChild(value: unknown): string | null {
+    if (this.inspected.problem !== null) return this.inspected.problem;
+    if (value !== null && typeof value === 'object' && !this.members.has(value)) {
+      return 'value is not part of the validated response';
+    }
+    this.charge(countNodes(value));
+    return null;
+  }
+
+  private charge(nodes: number): void {
+    this.schemaCalls += 1;
+    this.schemaInputNodes += nodes;
+  }
+}
+
+function beginValidation(value: unknown, scope: ValidationScope | undefined, root: boolean): string | null {
+  if (scope !== undefined) return root ? scope.enterRoot(value) : scope.enterChild(value);
+  return validationBudgetProblem(value);
 }
 
 /** Issue text is bounded: a failed validation must not echo an unbounded path/issue list back. */
@@ -265,24 +375,33 @@ function formatIssues(error: z.ZodError): string {
   return text;
 }
 
-export function parseResponseEnvelope(value: unknown): ParseResult<z.infer<typeof ResponseEnvelopeSchema>> {
-  const excessive = validationBudgetProblem(value);
+export function parseResponseEnvelope(
+  value: unknown,
+  scope?: ValidationScope,
+): ParseResult<z.infer<typeof ResponseEnvelopeSchema>> {
+  const excessive = beginValidation(value, scope, true);
   if (excessive !== null) return { ok: false, error: excessive };
   const result = ResponseEnvelopeSchema.safeParse(value);
   if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }
 
-export function parseMessageItem(value: unknown): ParseResult<z.infer<typeof MessageItemSchema>> {
-  const excessive = validationBudgetProblem(value);
+export function parseMessageItem(
+  value: unknown,
+  scope?: ValidationScope,
+): ParseResult<z.infer<typeof MessageItemSchema>> {
+  const excessive = beginValidation(value, scope, false);
   if (excessive !== null) return { ok: false, error: excessive };
   const result = MessageItemSchema.safeParse(value);
   if (!result.success) return { ok: false, error: formatIssues(result.error) };
   return { ok: true, value: result.data };
 }
 
-export function parseFunctionCallItem(value: unknown): ParseResult<z.infer<typeof FunctionCallItemSchema>> {
-  const excessive = validationBudgetProblem(value);
+export function parseFunctionCallItem(
+  value: unknown,
+  scope?: ValidationScope,
+): ParseResult<z.infer<typeof FunctionCallItemSchema>> {
+  const excessive = beginValidation(value, scope, false);
   if (excessive !== null) return { ok: false, error: excessive };
   const result = FunctionCallItemSchema.safeParse(value);
   if (!result.success) return { ok: false, error: formatIssues(result.error) };

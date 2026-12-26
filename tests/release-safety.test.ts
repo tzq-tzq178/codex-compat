@@ -8,7 +8,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { REPORT_SCHEMA_VERSION } from '../src/constants.js';
 import { BaselineError, readBaseline } from '../src/report/baseline.js';
 import { sameSetupTarget } from '../src/gui/v5/setup.js';
-import { parseMessageItem, parseResponseEnvelope, validationBudgetProblem } from '../src/validators/schemas.js';
+import { parseMessageItem, parseResponseEnvelope, ValidationScope, validationBudgetProblem } from '../src/validators/schemas.js';
 import { adminForm, adminJsonHeaders, adminToken } from './support/gui-admin.js';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
@@ -90,6 +90,37 @@ function rawPost(path: string, options: { host?: string; headers?: Record<string
     );
     request.on('error', reject);
     request.end(payload);
+  });
+}
+
+/**
+ * A real HTTP/1.x exchange with control over repeated header fields. Node's fetch/http.request helpers
+ * collapse or replace duplicates before they reach the server, which would hide exactly the cases the
+ * admin guard must reject from the raw header list.
+ */
+function rawSocketRequest(startLine: string, headerLines: string[], body = ''): Promise<{ status: number; raw: string }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    const chunks: Buffer[] = [];
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const match = /^HTTP\/1\.[01] (\d{3})/.exec(raw);
+      resolve({ status: match?.[1] === undefined ? 0 : Number(match[1]), raw });
+    };
+    socket.setTimeout(10_000, () => socket.destroy(new Error('raw HTTP exchange timed out')));
+    socket.on('connect', () => {
+      const lines = [startLine, ...headerLines, '', body];
+      socket.write(lines.join('\r\n'));
+    });
+    socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+    socket.on('end', finish);
+    socket.on('close', finish);
+    socket.on('error', (error) => {
+      if (!settled) reject(error);
+    });
   });
 }
 
@@ -195,15 +226,80 @@ describe('A3: untrusted values are bounded before Zod walks them', () => {
     expect(result ?? '').toContain('nesting depth');
   });
 
-  it('counts repeated parses of the same root against one budget', () => {
-    // Each item is two nodes (object + its string), so one parse spends ~8000 of the 20000 budget.
+  it('re-parses the same valid root deterministically without a shared usage budget', () => {
+    // This tree is under the 20,000-node structural bound on every parse. A previous parse must not
+    // turn the same bytes into a later rejection, and a changed root is a fresh question.
     const item = { type: 'message', role: 'assistant', content: new Array<unknown>(4000).fill({ type: 'x' }) };
     const outcomes: boolean[] = [];
     for (let index = 0; index < 5; index += 1) outcomes.push(parseMessageItem(item).ok);
-    expect(outcomes.slice(0, 2)).toEqual([true, true]);
-    expect(outcomes[2]).toBe(false);
-    expect(outcomes[3]).toBe(false);
-    expect(outcomes[4]).toBe(false);
+    expect(outcomes).toEqual([true, true, true, true, true]);
+
+    const changed = { ...item, vendor_field: 'changed' };
+    expect(parseMessageItem(changed).ok).toBe(true);
+    expect(parseMessageItem(JSON.parse(JSON.stringify(item)) as unknown).ok).toBe(true);
+  });
+
+  it('charges a response and its disjoint items once, with a fixed union factor', () => {
+    const items = Array.from({ length: 8 }, (_, index) => ({
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'output_text', text: `item ${String(index)}` }],
+    }));
+    const root = { id: 'resp_1', object: 'response', status: 'completed', model: 'm', output: items };
+    const scope = new ValidationScope(root);
+    expect(scope.problem).toBeNull();
+
+    const envelope = parseResponseEnvelope(root, scope);
+    expect(envelope.ok).toBe(true);
+    for (const item of items) expect(parseMessageItem(item, scope).ok).toBe(true);
+
+    const work = scope.work;
+    expect(work.schemaCalls).toBe(1 + items.length);
+    // Root parse plus the disjoint items: the item sum cannot exceed the already-counted root nodes.
+    expect(work.schemaInputNodes).toBeGreaterThan(work.rootNodes);
+    expect(work.schemaInputNodes).toBeLessThanOrEqual(work.rootNodes * 2);
+    expect(work.schemaWorkCeiling).toBe(work.schemaInputNodes * 3);
+    expect(work.maxUnionBranches).toBe(3);
+  });
+
+  it('does not lend one scope to a changed root', () => {
+    const items: unknown[] = [];
+    const root = { id: 'resp_1', object: 'response', status: 'completed', output: items };
+    const scope = new ValidationScope(root);
+    expect(parseResponseEnvelope(root, scope).ok).toBe(true);
+    items.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'added later' }] });
+
+    const changed = parseResponseEnvelope(root, scope);
+    expect(changed.ok).toBe(false);
+    if (!changed.ok) expect(changed.error).toContain('already parsed its root');
+
+    const fresh = new ValidationScope(root);
+    expect(parseResponseEnvelope(root, fresh).ok).toBe(true);
+  });
+
+  it('rejects an item that was not part of the inspected response', () => {
+    const root = { id: 'resp_1', object: 'response', status: 'completed', output: [] };
+    const scope = new ValidationScope(root);
+    expect(parseResponseEnvelope(root, scope).ok).toBe(true);
+
+    const foreign = parseMessageItem({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'x' }] }, scope);
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) expect(foreign.error).toContain('not part of the validated response');
+
+    const otherRoot = { ...root };
+    const otherScope = new ValidationScope(root);
+    const wrongRoot = parseResponseEnvelope(otherRoot, otherScope);
+    expect(wrongRoot.ok).toBe(false);
+    if (!wrongRoot.ok) expect(wrongRoot.error).toContain('not the root of this validation scope');
+  });
+
+  it('fails every scoped parse when the root itself exceeds the structure bound', () => {
+    const root = { id: 'resp_1', object: 'response', status: 'completed', output: new Array<unknown>(5001).fill(null) };
+    const scope = new ValidationScope(root);
+    expect(scope.problem ?? '').toContain('longer than 5000');
+    expect(parseResponseEnvelope(root, scope).ok).toBe(false);
+    expect(parseMessageItem({ type: 'message', role: 'assistant', content: [] }, scope).ok).toBe(false);
+    expect(scope.work.schemaCalls).toBe(0);
   });
 
   it('keeps unknown extra fields on a valid message item', () => {
@@ -367,6 +463,167 @@ describe('A2: admin routes require trusted host, same origin, media type and ses
 
     const loopbackName = await rawPost('/setup/save', { host: `localhost:${String(port)}`, headers: bare, body: fields });
     expect(loopbackName.status).not.toBe(403);
+  });
+
+  it('matches Origin exactly against the validated Host, not any loopback alias', async () => {
+    const token = await adminToken(base);
+    const fields = new URLSearchParams({ _csrf: token }).toString();
+    const origins = [
+      `http://localhost:${String(port)}`,
+      `http://[::1]:${String(port)}`,
+      `http://127.0.0.1.:${String(port)}`,
+      `http://127.0.0.1:${String(port + 1)}`,
+      'null',
+      `http://127.0.0.1:${String(port)}/path`,
+      `http://user@127.0.0.1:${String(port)}`,
+      `http://127.0.0.1:${String(port)}?query`,
+    ];
+    for (const origin of origins) {
+      const response = await fetch(`${base}/setup/save`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { ...bare, origin },
+        body: fields,
+      });
+      expect(response.status, `origin ${origin}`).toBe(403);
+      expect(await response.text()).toContain('同源');
+    }
+
+    const hostAliasMismatch = await rawSocketRequest(
+      'POST /setup/save HTTP/1.1',
+      [
+        `Host: localhost:${String(port)}`,
+        `Origin: http://127.0.0.1:${String(port)}`,
+        'Content-Type: application/x-www-form-urlencoded',
+        `Content-Length: ${String(Buffer.byteLength(fields))}`,
+        'Connection: close',
+      ],
+      fields,
+    );
+    expect(hostAliasMismatch.status).toBe(403);
+    expect(hostAliasMismatch.raw).toContain('同源');
+
+    const sameWithCaseAndOws = await rawSocketRequest(
+      'POST /setup/save HTTP/1.1',
+      [
+        `Host:  LOCALHOST:${String(port)}  `,
+        `Origin: http://LOCALHOST:${String(port)}`,
+        'Content-Type: application/x-www-form-urlencoded',
+        `Content-Length: ${String(Buffer.byteLength(fields))}`,
+        'Connection: close',
+      ],
+      fields,
+    );
+    expect(sameWithCaseAndOws.status).not.toBe(403);
+  });
+
+  it('rejects duplicate, missing and malformed Host fields from the raw request headers', async () => {
+    const token = await adminToken(base);
+    const body = JSON.stringify({ baseUrl: stubAUrl });
+    const common = [
+      `Origin: ${base}`,
+      'Content-Type: application/json',
+      `x-csrf-token: ${token}`,
+      `Content-Length: ${String(Buffer.byteLength(body))}`,
+      'Connection: close',
+    ];
+    const before = stubARequests.length;
+
+    const duplicateSame = await rawSocketRequest(
+      'POST /api/setup/models HTTP/1.1',
+      [`Host: 127.0.0.1:${String(port)}`, `Host: 127.0.0.1:${String(port)}`, ...common],
+      body,
+    );
+    expect([400, 403]).toContain(duplicateSame.status);
+
+    const duplicateDifferent = await rawSocketRequest(
+      'POST /api/setup/models HTTP/1.1',
+      [`Host: 127.0.0.1:${String(port)}`, `Host: localhost:${String(port)}`, ...common],
+      body,
+    );
+    expect([400, 403]).toContain(duplicateDifferent.status);
+
+    const missing = await rawSocketRequest(
+      'POST /api/setup/models HTTP/1.0',
+      common,
+      body,
+    );
+    expect([400, 403]).toContain(missing.status);
+
+    for (const host of [
+      `127.0.0.1.:${String(port)}`,
+      `127.0.0.1:${String(port)}, 127.0.0.1:${String(port)}`,
+      `127.0.0.1:${String(port)}/path`,
+    ]) {
+      const malformed = await rawSocketRequest(
+        'POST /api/setup/models HTTP/1.1',
+        [`Host: ${host}`, ...common],
+        body,
+      );
+      expect([400, 403], `host ${host}`).toContain(malformed.status);
+    }
+
+    const duplicateOrigin = await rawSocketRequest(
+      'POST /api/setup/models HTTP/1.1',
+      [`Host: 127.0.0.1:${String(port)}`, `Origin: ${base}`, `Origin: ${base}`, ...common.slice(1)],
+      body,
+    );
+    expect([400, 403]).toContain(duplicateOrigin.status);
+
+    expect(stubARequests).toHaveLength(before);
+  });
+
+  it('uses exact application/json for routing and body-token extraction alike', async () => {
+    const token = await adminToken(base);
+    const validHeaders = (contentType: string, tokenInHeader: boolean): Record<string, string> => ({
+      'content-type': contentType,
+      ...(tokenInHeader ? { 'x-csrf-token': token } : {}),
+    });
+    const before = stubARequests.length;
+
+    for (const contentType of ['application/json; charset=utf-8', 'Application/JSON; Charset="UTF-8"']) {
+      const response = await postJson('/api/setup/models', { baseUrl: stubAUrl }, validHeaders(contentType, true));
+      expect(response.status, contentType).toBe(200);
+    }
+    const bodyToken = await postJson('/api/setup/models', { baseUrl: stubAUrl, _csrf: token }, validHeaders('application/json', false));
+    expect(bodyToken.status).toBe(200);
+    expect(stubARequests).toHaveLength(before + 3);
+
+    for (const contentType of [
+      'application/jsonp',
+      'application/json-foo',
+      'application/json, application/json',
+      'application/x-json',
+      'text/plain',
+      'application/json; charset=latin1',
+      'application/json;',
+      'application/json; charset=utf-8; charset=utf-8',
+      'application/json; foo=bar',
+    ]) {
+      const withHeaderToken = await postJson('/api/setup/models', { baseUrl: stubAUrl }, validHeaders(contentType, true));
+      expect(withHeaderToken.status, `header token ${contentType}`).toBe(415);
+
+      const withBodyToken = await postJson('/api/setup/models', { baseUrl: stubAUrl, _csrf: token }, validHeaders(contentType, false));
+      expect(withBodyToken.status, `body token ${contentType}`).toBe(403);
+    }
+    expect(stubARequests).toHaveLength(before + 3);
+
+    const body = JSON.stringify({ baseUrl: stubAUrl });
+    const duplicateContentType = await rawSocketRequest(
+      'POST /api/setup/models HTTP/1.1',
+      [
+        `Host: 127.0.0.1:${String(port)}`,
+        `Origin: ${base}`,
+        'Content-Type: application/json',
+        'Content-Type: application/json',
+        `x-csrf-token: ${token}`,
+        `Content-Length: ${String(Buffer.byteLength(body))}`,
+        'Connection: close',
+      ],
+      body,
+    );
+    expect(duplicateContentType.status).toBe(415);
+    expect(stubARequests).toHaveLength(before + 3);
   });
 });
 

@@ -1307,6 +1307,58 @@ let activePort = null;
 /** JSON endpoints must say application/json — a text/plain body from a cross-site page is refused. */
 const JSON_POST_PATHS = new Set(['/api/setup/models']);
 
+/** Count the raw header fields, before Node's headers object may merge or keep only the first value. */
+function rawHeaderCount(request, name) {
+  const raw = request.rawHeaders;
+  if (!Array.isArray(raw)) return 0;
+  let count = 0;
+  for (let index = 0; index + 1 < raw.length; index += 2) {
+    if (String(raw[index]).toLowerCase() === name) count += 1;
+  }
+  return count;
+}
+
+/**
+ * One raw field, or null when it is duplicated or Node could not represent it as a string. The
+ * boolean keeps "absent" distinct from "present but invalid", which matters for Origin.
+ */
+function oneHeader(request, name) {
+  const count = rawHeaderCount(request, name);
+  if (count === 0) return { present: false, value: null };
+  if (count !== 1) return { present: true, value: null };
+  const value = request.headers[name];
+  return { present: true, value: typeof value === 'string' ? value : null };
+}
+
+/** Exact Content-Type media type recognition, shared by token extraction and the JSON route gate. */
+function isJsonMediaType(value) {
+  if (typeof value !== 'string') return false;
+  const parts = value.split(';');
+  if (parts[0]?.trim().toLowerCase() !== 'application/json') return false;
+  let seenCharset = false;
+  for (let index = 1; index < parts.length; index += 1) {
+    const parameter = parts[index].trim();
+    if (parameter === '') return false;
+    const equal = parameter.indexOf('=');
+    if (equal <= 0) return false;
+    const name = parameter.slice(0, equal).trim().toLowerCase();
+    if (name !== 'charset' || seenCharset) return false;
+    let parameterValue = parameter.slice(equal + 1).trim();
+    if (parameterValue.length >= 2 && parameterValue.startsWith('"') && parameterValue.endsWith('"')) {
+      parameterValue = parameterValue.slice(1, -1);
+    }
+    const charset = parameterValue.toLowerCase();
+    if (charset !== 'utf-8' && charset !== 'utf8') return false;
+    seenCharset = true;
+  }
+  return true;
+}
+
+function requestHasJsonMediaType(request) {
+  if (rawHeaderCount(request, 'content-type') !== 1) return false;
+  return isJsonMediaType(request.headers['content-type']);
+}
+
 /** A request body can only be consumed once; the guard reads it first and routes reuse the promise. */
 const requestBodyPromises = new WeakMap();
 
@@ -1351,17 +1403,59 @@ function trustedHostOf(rawHost) {
   return { hostname, port };
 }
 
-function originMatchesAdmin(rawOrigin) {
-  if (typeof rawOrigin !== 'string') return true;
+/**
+ * Same-origin under URL semantics: the Origin's scheme, host and effective port must equal the
+ * validated Host header's http origin. Loopback aliases are different origins, and a path, query,
+ * fragment or embedded credentials makes an Origin value malformed rather than merely unequal.
+ *
+ * The host is compared from the raw authority instead of a normalised URL: WHATWG URL parsing
+ * silently turns `127.0.0.1.` into `127.0.0.1`, which would erase a trailing-dot spelling that this
+ * contract keeps distinct. Host/scheme case and the default HTTP port remain equivalent, as in a
+ * browser's origin comparison.
+ */
+function originMatchesAdmin(rawOrigin, rawHost) {
+  const trusted = trustedHostOf(rawHost);
+  if (trusted === null || typeof rawOrigin !== 'string') return false;
   if (rawOrigin === '' || rawOrigin === 'null') return false;
-  let parsed;
-  try {
-    parsed = new URL(rawOrigin);
-  } catch {
-    return false;
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(rawOrigin);
+  if (scheme === null || scheme[1]?.toLowerCase() !== 'http') return false;
+  let authority = rawOrigin.slice(scheme[0].length);
+  const suffixAt = authority.search(/[/?#]/);
+  if (suffixAt >= 0) {
+    if (authority.slice(suffixAt) !== '/') return false;
+    authority = authority.slice(0, suffixAt);
   }
-  if (parsed.protocol !== 'http:') return false;
-  return trustedHostOf(parsed.host) !== null;
+  if (authority === '' || authority.includes('@')) return false;
+
+  let hostname;
+  let portText;
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']');
+    if (close <= 0) return false;
+    hostname = authority.slice(0, close + 1).toLowerCase();
+    const rest = authority.slice(close + 1);
+    if (rest === '') portText = '';
+    else if (rest.startsWith(':')) portText = rest.slice(1);
+    else return false;
+  } else {
+    const colon = authority.indexOf(':');
+    if (colon !== authority.lastIndexOf(':')) return false;
+    hostname = (colon >= 0 ? authority.slice(0, colon) : authority).toLowerCase();
+    portText = colon >= 0 ? authority.slice(colon + 1) : '';
+  }
+  if (hostname === '' || hostname.endsWith('.') || hostname.includes('%')) return false;
+  if (hostname !== trusted.hostname) return false;
+
+  let port;
+  if (portText === '') {
+    if (trusted.port !== 80) return false;
+    port = 80;
+  } else {
+    if (!/^[0-9]{1,5}$/.test(portText)) return false;
+    port = Number(portText);
+    if (port < 1 || port > 65535) return false;
+  }
+  return port === trusted.port;
 }
 
 function adminTextReject(response, status, message) {
@@ -1377,11 +1471,14 @@ function csrfTokenMatches(raw) {
 }
 
 function tokenFromRequest(request, rawBody) {
+  if (rawHeaderCount(request, 'x-csrf-token') > 1) return null;
   const header = request.headers['x-csrf-token'];
   const headerToken = Array.isArray(header) ? header[0] : header;
   if (typeof headerToken === 'string' && headerToken !== '') return headerToken;
-  const contentType = String(request.headers['content-type'] ?? '').toLowerCase();
-  if (contentType.startsWith('application/json')) {
+  const contentTypeHeader = oneHeader(request, 'content-type');
+  if (contentTypeHeader.present && contentTypeHeader.value === null) return null;
+  const contentType = contentTypeHeader.value ?? '';
+  if (contentTypeHeader.present && isJsonMediaType(contentType)) {
     try {
       const parsed = rawBody === '' ? null : JSON.parse(rawBody);
       if (parsed !== null && typeof parsed === 'object' && typeof parsed._csrf === 'string') return parsed._csrf;
@@ -1390,7 +1487,7 @@ function tokenFromRequest(request, rawBody) {
     }
     return null;
   }
-  if (contentType === '' || contentType.startsWith('application/x-www-form-urlencoded')) {
+  if (!contentTypeHeader.present || contentType === '' || contentType.toLowerCase().startsWith('application/x-www-form-urlencoded')) {
     try {
       return new URLSearchParams(rawBody).get('_csrf');
     } catch {
@@ -1405,11 +1502,13 @@ function tokenFromRequest(request, rawBody) {
  * answered and the caller must return without touching state or the network.
  */
 async function adminGuard(request, response, path) {
-  if (trustedHostOf(request.headers.host) === null) {
+  const host = oneHeader(request, 'host');
+  if (!host.present || host.value === null || trustedHostOf(host.value) === null) {
     adminTextReject(response, 403, '仅接受本机受信地址的请求。\n');
     return false;
   }
-  if (!originMatchesAdmin(request.headers.origin)) {
+  const origin = oneHeader(request, 'origin');
+  if (origin.present && (origin.value === null || !originMatchesAdmin(origin.value, host.value))) {
     adminTextReject(response, 403, '仅接受同源管理页面发出的请求。\n');
     return false;
   }
@@ -1427,12 +1526,9 @@ async function adminGuard(request, response, path) {
     adminTextReject(response, 403, '禁止访问：缺少或无效的会话令牌。\n');
     return false;
   }
-  if (JSON_POST_PATHS.has(path)) {
-    const contentType = String(request.headers['content-type'] ?? '').toLowerCase();
-    if (!contentType.startsWith('application/json')) {
-      adminTextReject(response, 415, '此接口只接受 application/json。\n');
-      return false;
-    }
+  if (JSON_POST_PATHS.has(path) && !requestHasJsonMediaType(request)) {
+    adminTextReject(response, 415, '此接口只接受 application/json。\n');
+    return false;
   }
   return true;
 }
